@@ -204,11 +204,14 @@
   white-space: normal;
 }
 
-@media (max-width: 44em) {
-  .catalog-products-page .data-table-cell.catalog-sku-column {
-    padding-top: 15px;
-    vertical-align: top;
-  }
+.catalog-row-mobile {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: normal;
+}
+.catalog-row-mobile .catalog-product-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .catalog-row-category .catalog-label-chip,

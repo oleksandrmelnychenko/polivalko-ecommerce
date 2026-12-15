@@ -1,3 +1,4 @@
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { Button, SegmentedControl } from '@mantine/core'
 import { IconArrowDown, IconArrowsSort, IconArrowUp, IconCalendarStats, IconChartDots, IconChartLine, IconChevronRight, IconPackages, IconWaveSine } from '@tabler/icons-react'
 import { useState } from 'react'
@@ -139,7 +140,9 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
                       show(row)
                     }}
                   >
-                    <th scope="row"><button type="button" aria-haspopup="dialog" onClick={() => show(row)}>{cleanProductName(row.name)}<IconChevronRight size={14} aria-hidden="true" /></button></th>
+                    <th scope="row"><button type="button" aria-haspopup="dialog" onClick={() => show(row)}>{cleanProductName(row.name)}<IconChevronRight size={14} aria-hidden="true" /></button>
+                      {row.kind === 'sku' && <ProductMeta id={row.product} code={row.code} sku={row.sku} />}
+                    </th>
                     <td>{orgs.get(row.org) ?? row.org}<small>{stores.get(row.store) ?? row.store}</small></td>
                     <td>{formatUnitLabel(row.unit, 'од.')}</td>
                     <td className="app-number">{formatValue(row.weeks.length ? row.weeks.reduce((sum, week) => sum + week.value, 0) : null)}</td>

@@ -140,6 +140,8 @@ export function ProductsPage() {
             id: row.id,
             name: productName(row),
             sku: row.sku,
+            internalCode: row.internalCode,
+            article: row.supplierSku,
             barcode: null,
             price: Number.isFinite(parsed) ? parsed : null,
             unit: 'шт',

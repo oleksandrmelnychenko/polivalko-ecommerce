@@ -1,4 +1,4 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { IconBoxMultiple, IconPackage, IconPencil, IconTruckDelivery } from '@tabler/icons-react'
 import { Alert, Badge, Button, Group, Stack, Table, Text } from '@mantine/core'
 import { useMemo, useState } from 'react'
@@ -242,7 +242,7 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
                         <a className="order-product-name" href={siteUrl(`/product/${item.slug}`)} target="_blank" rel="noopener noreferrer">
                           {item.name}
                         </a>
-                        <ProductCode id={item.productId} /><span className="order-product-sku">{item.sku}</span>
+                        <ProductMeta id={item.productId} sku={item.sku} />
                         {showReservationSplit && (
                           <Group className="order-no-print" gap={4} mt={3} wrap="wrap">
                             <Badge size="xs" variant="light" color={reservedQty > 0 ? 'teal' : 'gray'}>

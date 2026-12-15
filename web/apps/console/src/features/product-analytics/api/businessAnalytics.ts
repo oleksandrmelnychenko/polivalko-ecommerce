@@ -45,6 +45,8 @@ export type Series = {
   org: string
   store: string
   product: string | null
+  code?: string | null
+  sku?: string | null
   category: string
   name: string
   unit: string

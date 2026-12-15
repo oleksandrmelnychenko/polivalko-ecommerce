@@ -1,4 +1,4 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductCode, ProductMeta } from '@/shared/ui/ProductCode'
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconCopy, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
 import { lazy, Suspense, useContext, useMemo, useState, type FormEvent } from 'react'
@@ -495,7 +495,7 @@ export function InvoiceActions({
             {source.data && recovery.data && <Grid columns={['Позиція поставки', 'До передачі', 'Можна повернути за поставкою']}>
               {recovery.data.lines.map(line => {
                 const original = source.data?.lines.find(item => item.position === line.position)
-                return <Table.Tr key={line.position}><Table.Td>№ {line.position} · {original?.title}</Table.Td>
+                return <Table.Tr key={line.position}><Table.Td>№ {line.position} · {original?.title}<ProductMeta id={original?.productId} sku={original?.sku} /></Table.Td>
                   <Table.Td>{qtyFmt.format(line.quantity)}</Table.Td><Table.Td>{original ? qtyFmt.format(original.remainingQuantity) : '—'}</Table.Td></Table.Tr>
               })}
             </Grid>}

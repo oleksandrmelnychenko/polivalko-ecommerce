@@ -1,4 +1,4 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { memo } from 'react'
 import { Button, Skeleton, Text } from '@mantine/core'
 import { IconCheck, IconPackage, IconPlus, IconX } from '@tabler/icons-react'
@@ -77,7 +77,7 @@ const PosProductTile = memo(function PosProductTile({ item, inCartQty, onAdd }: 
         <div className="pos-product-name" title={item.name}>
           {item.name}
         </div>
-        <ProductCode id={item.id} /><div className="pos-product-sku">{item.sku}</div>
+        <ProductMeta id={item.id} sku={item.sku} />
       </div>
 
       <div className="pos-product-foot">

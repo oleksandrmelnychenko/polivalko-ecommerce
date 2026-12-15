@@ -1,4 +1,3 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
 import { Accordion, Alert, Button, Group, Modal, Stack, Table, Text } from '@mantine/core'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -88,7 +87,7 @@ export function InactiveProductCards({ reportUrl, reloadRows }: { reportUrl: str
                         {row.code}
                       </Link>
                     </Table.Td>
-                    <Table.Td><ProductCode id={row.productId} code={row.code} />{row.title}</Table.Td>
+                    <Table.Td>{row.title}</Table.Td>
                     <Table.Td>
                       {row.quantity} {row.unit}
                     </Table.Td>

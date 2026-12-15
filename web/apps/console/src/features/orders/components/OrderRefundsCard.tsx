@@ -110,7 +110,7 @@ function RefundRow({ row }: { row: OrderRefund }) {
       <ul className="order-refund-lines">
         {row.lines.map((line) => (
           <li key={line.productId}>
-            <ProductCode id={line.productId} /><span className="order-refund-line-name">{line.name}</span>
+            <span className="order-refund-line-name">{line.name}<ProductCode id={line.productId} /></span>
             <span className="order-refund-line-qty">× {line.quantity}</span>
             <span className="order-refund-line-sum money">{formatMoney(line.amount)}</span>
           </li>

@@ -1,3 +1,4 @@
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { Tooltip } from '@mantine/core'
 import { IconArrowUpRight } from '@tabler/icons-react'
 import { Link, useLocation } from 'react-router-dom'
@@ -161,13 +162,12 @@ export const productsColumns: DataTableColumn<ProductRow>[] = [
 ]
 
 export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [
-  { ...codeColumn, width: 68 },
-  { ...skuColumn, width: 78 },
   {
     id: 'product', header: 'Товар', width: 146, fill: true,
     cell: (row) => (
       <div className="catalog-row-mobile">
         <ProductIdentity row={row} />
+        <ProductMeta code={row.internalCode} sku={row.supplierSku} />
         <CategoryAndLabels row={row} />
         <dl className="catalog-row-figures">
           <div><dt>Ціна</dt><dd><Money value={row.price} /></dd></div>

@@ -1,4 +1,4 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { IconChevronDown } from '@tabler/icons-react'
 import { Button } from '@mantine/core'
 import { Link } from 'react-router-dom'
@@ -71,7 +71,7 @@ export function BudgetBySupplier({ budget, count, through, days, cover, seasonal
                     {item.name}
                   </Link>
                   <div className="dash-compact-meta">
-                    <ProductCode id={item.id} />{item.sku && <span>Арт. {item.sku}</span>}
+                    <ProductMeta id={item.id} sku={item.sku} />
                     <PurchaseInvoice id={item.receiptId} day={item.priceDay} />
                     {seasonal && <SeasonIndicator season={item.season} />}
                   </div>
@@ -122,6 +122,7 @@ export function BudgetBySupplier({ budget, count, through, days, cover, seasonal
               <tr key={item.id}>
                 <td>
                   <div className="app-cell-title">{item.name}</div>
+                  <ProductMeta id={item.id} sku={item.sku} />
                   <div className="dash-compact-meta"><PurchaseInvoice id={item.receiptId} day={item.priceDay} /></div>
                 </td>
                 <td><TableChip tone={supplier ? 'document' : 'neutral'} value={supplier || 'Уточнити постачальника'} /></td>

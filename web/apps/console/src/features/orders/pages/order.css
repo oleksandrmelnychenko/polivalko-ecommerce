@@ -780,6 +780,11 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 44em) {
+  .order-refund-lines li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .order-refund-line-name { grid-column: 1 / -1; }
+}
+
 .order-refund-line-qty {
   color: var(--mantine-color-gray-8);
   font-size: 13px;

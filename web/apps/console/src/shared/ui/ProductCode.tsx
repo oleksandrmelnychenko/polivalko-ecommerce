@@ -42,7 +42,24 @@ function lookup(id: string) {
   return request
 }
 
-export function ProductCode({ id, code }: { id?: string | null; code?: string | null }) {
+type CodeProps = { id?: string | null; code?: string | null }
+
+export function ProductMeta({ id, code, sku }: CodeProps & { sku?: string | null }) {
+  const value = useProductCode(id, code)
+  return (
+    <span className="staff-product-meta" translate="no">
+      {value && <span className="staff-product-code">Код {value}</span>}
+      {sku && sku !== value && <span>Арт. {sku}</span>}
+    </span>
+  )
+}
+
+export function ProductCode({ id, code }: CodeProps) {
+  const value = useProductCode(id, code)
+  return value ? <small translate="no" className="staff-product-code">Код {value}</small> : null
+}
+
+function useProductCode(id?: string | null, code?: string | null) {
   const ref = code && uuid.test(code) ? code : undefined
   const key = (id || ref)?.toLowerCase()
   const known = ref ? null : code
@@ -53,6 +70,5 @@ export function ProductCode({ id, code }: { id?: string | null; code?: string | 
     void lookup(key).then(value => { if (active) setRow({ key, value }) })
     return () => { active = false }
   }, [key, known])
-  const value = known || (row && row.key === key ? row.value : null)
-  return value ? <small translate="no" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}>Код {value}</small> : null
+  return known || (row && row.key === key ? row.value : null)
 }

@@ -1,4 +1,4 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductCode, ProductMeta } from '@/shared/ui/ProductCode'
 import {
   ActionIcon,
   Alert,
@@ -292,6 +292,7 @@ const PriceTableRow = memo(function PriceTableRow({
             <Link to={productHref(row.id)} className="prices-product-link">
               {productName(snapshot)}
             </Link>
+            <span className="prices-mobile-meta"><ProductMeta code={snapshot.internalCode} sku={snapshot.supplierSku} /></span>
             {conflictMsg ? <span className="prices-row-conflict">Конфлікт: {conflictMsg}</span> : null}
             {!conflictMsg && risks.length > 0 ? (
               <span className="prices-row-risk">{risks.map((r) => r.message).join(' · ')}</span>
@@ -299,7 +300,7 @@ const PriceTableRow = memo(function PriceTableRow({
           </div>
         </div>
       </td>
-      <td className="prices-sku-cell"><ProductCode id={snapshot.id} />{snapshot.sku || '—'}</td>
+      <td className="prices-sku-cell"><ProductCode code={snapshot.internalCode} />{snapshot.supplierSku || '—'}</td>
       <td className="prices-cat-cell">{snapshot.categoryName || '—'}</td>
       <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
       <td className="num">
@@ -1373,7 +1374,7 @@ export function PricesPage() {
                     {sortIcon('name_asc', 'name_desc')}
                   </button>
                 </th>
-                <th>Артикул</th>
+                <th className="prices-sku-cell">Код / Артикул</th>
                 <th>Категорія</th>
                 <th className="num" aria-sort={sort === 'stock_asc' ? 'ascending' : sort === 'stock_desc' ? 'descending' : 'none'}>
                   <button

@@ -768,6 +768,35 @@
   white-space: nowrap;
 }
 
+.pos-lookup-info {
+  grid-column: 2;
+  min-width: 0;
+}
+
+@media (max-width: 44em) {
+  .pos-lookup-row {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 5px 8px;
+  }
+  .pos-lookup-row .pos-lookup-thumb { width: 32px; height: 32px; }
+  .pos-lookup-row .pos-lookup-right {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    text-align: left;
+  }
+  .pos-lookup-name { white-space: normal; overflow-wrap: anywhere; }
+}
+
+.pos-lookup-meta > * {
+  flex: 0 0 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .pos-lookup-meta {
   font-size: 12px;
   color: var(--mantine-color-dimmed);

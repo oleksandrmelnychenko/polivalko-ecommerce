@@ -1,3 +1,4 @@
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { ActionIcon, Button, Checkbox, Group, NumberInput, Select, Stack, Switch, Table, Text } from '@mantine/core'
 import { IconBarcode, IconMinus, IconPlus, IconPrinter } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
@@ -6,6 +7,9 @@ import { AppEditorModal } from './AppEditorModal'
 import { MetricLabel } from './MetricCard'
 
 export type LabelPrintItem = {
+  productId?: string | null
+  internalCode?: string | null
+  article?: string | null
   id: string
   name: string
   sku: string
@@ -14,6 +18,11 @@ export type LabelPrintItem = {
   oldPrice?: number | null
   unit?: string | null
   quantity: number
+}
+
+function labelArticle(item: LabelPrintItem) {
+  const article = item.article === undefined ? item.sku : item.article
+  return article && article !== item.internalCode ? article.trim() : ''
 }
 
 type LabelFormatKey =
@@ -233,7 +242,7 @@ function buildBlisterHtml(
           : ''
         priceHtml = `${oldHtml}<div class="b-price-line"><span class="b-num" style="font-size:${numSize}">${escapeHtml(formatted.text)}</span><span class="b-cur" style="font-size:${curSize}">грн</span></div>`
       }
-      const skuHtml = options.showSku && item.sku.trim() ? `<div class="b-sku-text">Код: ${escapeHtml(item.sku.trim())}</div>` : ''
+      const skuHtml = options.showSku && labelArticle(item) ? `<div class="b-sku-text">Арт. ${escapeHtml(labelArticle(item))}</div>` : ''
       return `<table class="blister" cellspacing="0" cellpadding="0">
         <tbody>
           <tr class="b-name"><td><div class="b-name-text" style="font-size:${nameSize}">${escapeHtml(item.name)}</div></td></tr>
@@ -382,7 +391,7 @@ function buildShelfClassicHtml(
         priceHtml = `${oldHtml}<div class="sh-price-line">${prefixHtml}<span class="sh-num" style="font-size:${numSize}">${escapeHtml(formatted.text)} грн</span></div>`
       }
 
-      const skuHtml = options.showSku && item.sku.trim() ? `<div class="sh-sku-text">Код: ${escapeHtml(item.sku.trim())}</div>` : ''
+      const skuHtml = options.showSku && labelArticle(item) ? `<div class="sh-sku-text">Арт. ${escapeHtml(labelArticle(item))}</div>` : ''
 
       return `<table class="shelf-card" cellspacing="0" cellpadding="0">
         <colgroup><col style="width:${leftMm}mm" /><col style="width:${rightMm}mm" /></colgroup>
@@ -539,7 +548,7 @@ function buildShowcaseA6Html(
           : ''
         priceHtml = `${oldHtml}<div class="s-price-line"><span class="s-num" style="font-size:${numSize}">${escapeHtml(formatted.text)}</span><span class="s-cur" style="font-size:${curSize}"> грн</span></div>`
       }
-      const skuHtml = options.showSku && item.sku.trim() ? `<div class="s-sku-text">Код: ${escapeHtml(item.sku.trim())}</div>` : ''
+      const skuHtml = options.showSku && labelArticle(item) ? `<div class="s-sku-text">Арт. ${escapeHtml(labelArticle(item))}</div>` : ''
 
       return `<table class="showcase" cellspacing="0" cellpadding="0">
         <colgroup><col style="width:49.5mm" /><col style="width:49.5mm" /></colgroup>
@@ -809,7 +818,7 @@ function buildLabelHtml(
       return `<article class="label label-shelf">
         <div class="shelf-head">
           ${options.showShopName ? '<span class="shop">POLI-VALKO</span>' : '<span></span>'}
-          ${options.showSku && item.sku ? `<span class="sku">Арт. ${escapeHtml(item.sku)}</span>` : ''}
+          ${options.showSku && labelArticle(item) ? `<span class="sku">Арт. ${escapeHtml(labelArticle(item))}</span>` : ''}
         </div>
         <div class="name">${escapeHtml(item.name)}</div>
         <div class="shelf-bottom">
@@ -824,7 +833,7 @@ function buildLabelHtml(
     return `<article class="label ${isSmall ? 'label-compact' : ''}">
       <div class="top-row">
         ${options.showShopName && !isSmall ? '<span class="shop">POLI-VALKO</span>' : ''}
-        ${options.showSku && item.sku ? `<span class="sku">${escapeHtml(item.sku)}</span>` : ''}
+        ${options.showSku && labelArticle(item) ? `<span class="sku">${escapeHtml(labelArticle(item))}</span>` : ''}
       </div>
       <div class="name">${escapeHtml(item.name)}</div>
       ${priceStr ? `<div class="price">${escapeHtml(priceStr)}${unitStr ? `<span class="unit">${unitStr}</span>` : ''}</div>` : ''}
@@ -981,7 +990,7 @@ function LabelPreview({
             textOverflow: 'ellipsis',
           }}
         >
-          {showSku && item.sku ? `Код: ${item.sku}` : ''}
+          {showSku && labelArticle(item) ? `Арт. ${labelArticle(item)}` : ''}
         </div>
       </div>
     )
@@ -1097,7 +1106,7 @@ function LabelPreview({
               wordBreak: 'break-word',
             }}
           >
-            {showSku && item.sku ? `Код: ${item.sku}` : ''}
+            {showSku && labelArticle(item) ? `Арт. ${labelArticle(item)}` : ''}
           </div>
         </div>
       </div>
@@ -1214,7 +1223,7 @@ function LabelPreview({
               wordBreak: 'break-word',
             }}
           >
-            {showSku && item.sku ? `Код: ${item.sku}` : ''}
+            {showSku && labelArticle(item) ? `Арт. ${labelArticle(item)}` : ''}
           </div>
         </div>
       </div>
@@ -1317,7 +1326,7 @@ function LabelPreview({
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#555' }}>
         <span>{showShopName ? 'POLI-VALKO' : ''}</span>
-        <span style={{ fontFamily: 'var(--font-money)' }}>{showSku ? item.sku : ''}</span>
+        <span style={{ fontFamily: 'var(--font-money)' }}>{showSku ? labelArticle(item) : ''}</span>
       </div>
       <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.25 }}>{item.name}</div>
       {showPrice && item.price !== null ? (
@@ -1428,7 +1437,7 @@ export function LabelPrintModal({
           />
           <Group gap="md" pb={4}>
             <Switch label="Ціна" checked={showPrice} onChange={(e) => setShowPrice(e.currentTarget.checked)} />
-            <Switch label="Код / артикул" checked={showSku} onChange={(e) => setShowSku(e.currentTarget.checked)} />
+            <Switch label="Артикул / підпис штрихкоду" checked={showSku} onChange={(e) => setShowSku(e.currentTarget.checked)} />
             {!classic ? (
               <Switch label="Poli-Valko" checked={showShopName} onChange={(e) => setShowShopName(e.currentTarget.checked)} />
             ) : null}
@@ -1523,7 +1532,7 @@ export function LabelPrintModal({
                   ) : null}
                   <Table.Td>
                     <Text size="sm" fw={500}>{item.name}</Text>
-                    {item.sku ? <Text size="xs" c="dimmed">Код: {item.sku}</Text> : null}
+                    <ProductMeta id={item.productId ?? item.id} code={item.internalCode} sku={labelArticle(item)} />
                   </Table.Td>
                   <Table.Td>
                     <Text size="xs" ff="monospace">

@@ -148,6 +148,8 @@
   white-space: nowrap;
 }
 
+.prices-sku-cell .staff-product-code { white-space: nowrap; }
+
 .prices-cat-cell {
   color: var(--mantine-color-gray-7);
   font-size: 11px;
@@ -305,4 +307,14 @@
 
 .prices-risk-list li {
   margin-bottom: 4px;
+}
+.prices-mobile-meta { display: none; }
+@media (max-width: 44em) {
+  .prices-mobile-meta { display: block; }
+  .prices-table .prices-sku-cell { display: none; }
+  .prices-product-row {
+    min-width: 0;
+    width: min(360px, calc(100vw - 120px));
+  }
+  .prices-product-link { white-space: normal; overflow-wrap: anywhere; }
 }

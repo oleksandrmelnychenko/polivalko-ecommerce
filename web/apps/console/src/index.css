@@ -212,3 +212,23 @@ select {
     transition-duration: 0.01ms !important;
   }
 }
+.staff-product-meta, .staff-product-code {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.staff-product-code { display: block; }
+.staff-product-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--mantine-color-gray-7);
+  text-align: left;
+}
+.staff-product-meta > * { min-width: 0; max-width: 100%; }
+.staff-product-meta:empty { display: none; }

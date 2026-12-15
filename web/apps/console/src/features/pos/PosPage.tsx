@@ -1,4 +1,4 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductCode, ProductMeta } from '@/shared/ui/ProductCode'
 import {
   ActionIcon,
   Alert,
@@ -284,10 +284,10 @@ const PosLookupRow = memo(function PosLookupRow({ item, index, active, onHighlig
           <IconPackage size={18} />
         </div>
       )}
-      <div style={{ minWidth: 0 }}>
+      <div className="pos-lookup-info">
         <div className="pos-lookup-name">{item.name}</div>
         <div className="pos-lookup-meta">
-          <ProductCode id={item.id} /><span>Артикул: {item.sku}</span>
+          <ProductMeta id={item.id} sku={item.sku} />
           {item.barcode ? <span>Штрихкод: {item.barcode}</span> : null}
         </div>
       </div>
@@ -317,8 +317,7 @@ const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCa
         <div style={{ minWidth: 0 }}>
           <div className="pos-cart-item-title">{item.name}</div>
           <div className="pos-cart-item-sub">
-            <ProductCode id={item.productId} /><span className="pos-cart-item-sku">{item.sku}</span>
-            {' · '}
+            <ProductMeta id={item.productId} sku={item.sku} />
             <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
               На складі: {formatQty(item.stock)} {item.unit}
             </span>
@@ -4430,10 +4429,10 @@ export function PosPage() {
                         <IconPackage size={18} />
                       </div>
                     )}
-                    <div style={{ minWidth: 0 }}>
+                    <div className="pos-lookup-info">
                       <div className="pos-lookup-name">{item.name}</div>
                       <div className="pos-lookup-meta">
-                        <ProductCode id={item.id} /><span>Артикул: {item.sku}</span>
+                        <ProductMeta id={item.id} sku={item.sku} />
                         {item.barcode ? <span>Зараз штрихкод: {item.barcode}</span> : null}
                       </div>
                     </div>
