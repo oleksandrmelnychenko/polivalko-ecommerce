@@ -65,9 +65,9 @@ internal static class OrderSearch
                 || (o.Comment != null && (o.Comment.Contains(compactDigits) || EF.Functions.ILike(o.Comment, rawPattern, SqlLike.Escape)))
                 || (o.InternalNote != null && (o.InternalNote.Contains(compactDigits) || EF.Functions.ILike(o.InternalNote, rawPattern, SqlLike.Escape)))
                 || o.Items.Any(i =>
-                    EF.Functions.ILike(i.Sku, digitsPattern, SqlLike.Escape)
-                    || (i.InternalCode != null && EF.Functions.ILike(i.InternalCode, digitsPattern, SqlLike.Escape))
-                    || (i.SupplierSku != null && EF.Functions.ILike(i.SupplierSku, digitsPattern, SqlLike.Escape))
+                    EF.Functions.ILike(i.Sku.Replace("-", "").Replace(" ", ""), digitsPattern, SqlLike.Escape)
+                    || (i.InternalCode != null && EF.Functions.ILike(i.InternalCode.Replace("-", "").Replace(" ", ""), digitsPattern, SqlLike.Escape))
+                    || (i.SupplierSku != null && EF.Functions.ILike(i.SupplierSku.Replace("-", "").Replace(" ", ""), digitsPattern, SqlLike.Escape))
                     || EF.Functions.ILike(i.Name, rawPattern, SqlLike.Escape)));
         }
 
@@ -101,6 +101,17 @@ internal static class OrderSearch
             {
                 var anyItemPred = AnyItem(itemPred);
                 tokenPred = tokenPred is null ? anyItemPred : OrElse(tokenPred, anyItemPred);
+            }
+
+            var compact = token.Compact;
+            if (compact.Length >= 3 && compact.Any(char.IsAsciiDigit))
+            {
+                var compactPattern = SqlLike.Contains(compact);
+                Expression<Func<Order, bool>> codeMatch = o => o.Items.Any(i =>
+                    EF.Functions.ILike(i.Sku.Replace("-", "").Replace(" ", ""), compactPattern, SqlLike.Escape)
+                    || (i.SupplierSku != null && EF.Functions.ILike(i.SupplierSku.Replace("-", "").Replace(" ", ""), compactPattern, SqlLike.Escape))
+                    || (i.InternalCode != null && EF.Functions.ILike(i.InternalCode.Replace("-", "").Replace(" ", ""), compactPattern, SqlLike.Escape)));
+                tokenPred = tokenPred is null ? codeMatch : OrElse(tokenPred, codeMatch);
             }
 
             var tokenPhone = SearchTextNormalizer.ExtractPhoneSearchDigits(token.Original);

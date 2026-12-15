@@ -1313,6 +1313,12 @@ public sealed class SearchCorpus<TKey>
 
     private static bool MatchesBarcodePartial(ParsedDocument doc, string[] barcodeCandidates, string compactCode)
     {
+        if (compactCode.Length >= 8 && compactCode.All(char.IsAsciiDigit)
+            && doc.CompactCodes.Any(code => code.Contains(compactCode, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
         if (doc.BarcodeKeys.Length == 0)
         {
             return false;

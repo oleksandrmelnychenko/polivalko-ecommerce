@@ -246,8 +246,11 @@ public sealed class PosCatalogTests(ApiFactory api)
         byDoubleScan.ShouldContain(x => x.Id == napalm.Id && x.ExactMatch);
 
         // Scanning 13-digit Fiskars EAN-13 hits 15-digit SKU+truncated-EAN13 with exactMatch = true.
-        var bySkuPrefixTrunc = await admin.ReadAsync<List<PosLookupItemDto>>($"{PosRoot}/lookup?q=6411501311990");
+        var bySkuPrefixTrunc = await admin.ReadAsync<List<PosLookupItemDto>>($"{PosRoot}/lookup?q=6411501311993");
         bySkuPrefixTrunc.ShouldContain(x => x.Id == shovel.Id && x.ExactMatch);
+
+        var mistyped = await admin.ReadAsync<List<PosLookupItemDto>>($"{PosRoot}/lookup?q=6411501311990");
+        mistyped.ShouldContain(x => x.Id == shovel.Id && !x.ExactMatch);
 
         // Scanning manufacturer SKU attribute (with or without dashes) returns exactMatch = true.
         var byMfrSku = await admin.ReadAsync<List<PosLookupItemDto>>($"{PosRoot}/lookup?q={Uri.EscapeDataString(mfrSku.Replace("-", ""))}");

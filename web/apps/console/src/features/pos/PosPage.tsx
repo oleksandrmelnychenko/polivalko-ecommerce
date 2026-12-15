@@ -103,7 +103,7 @@ import {
   type PosShiftStatus,
   type PosStoreShiftState,
 } from './posApi'
-import { parseBarcodeScan, uniqueScanMatch } from './barcodeScanner'
+import { currentLookup, parseBarcodeScan, scaleFallback, uniqueScanMatch } from './barcodeScanner'
 import {
   formatPosDateTime,
   formatPosMoney,
@@ -425,7 +425,14 @@ export function PosPage() {
   const [confirmCloseShift, setConfirmCloseShift] = useState(false)
 
   const [query, setQuery] = useState('')
-  const [lookupResults, setLookupResults] = useState<PosLookupItem[]>([])
+  const [lookupBatch, setLookupBatch] = useState<{
+    query: string
+    items: PosLookupItem[]
+    quantity: number
+    store: string | null
+    org: string | null
+  } | null>(null)
+  const searchRevision = useRef(0)
   const [lookupOpen, setLookupOpen] = useState(false)
   const [lookupLoading, setLookupLoading] = useState(false)
   const keyboardChoice = useRef<string | null>(null)
@@ -1047,19 +1054,26 @@ export function PosPage() {
     return () => document.removeEventListener('mousedown', onPointerDown)
   }, [])
 
+  const activeLookup = lookupBatch?.store === effectiveStoreId && lookupBatch.org === effectiveOrgId
+    ? currentLookup(lookupBatch, query)
+    : null
+  const lookupResults = activeLookup?.items ?? []
+
   // Debounced live product search.
   useEffect(() => {
     const trimmed = query.trim()
-    if (!trimmed) return
+    if (!trimmed || activeLookup) return
+    const revision = searchRevision.current
 
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
+      if (revision !== searchRevision.current) return
       setLookupLoading(true)
       try {
         const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveOrgId, controller.signal)
-        if (!controller.signal.aborted && res.data) {
+        if (!controller.signal.aborted && revision === searchRevision.current && res.data) {
           keyboardChoice.current = null
-          setLookupResults(res.data)
+          setLookupBatch({ query, items: res.data, quantity: 1, store: effectiveStoreId, org: effectiveOrgId })
           setHighlightedIdx(0)
           setLookupOpen(true)
         }
@@ -1074,7 +1088,7 @@ export function PosPage() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [query, effectiveStoreId, effectiveOrgId])
+  }, [query, effectiveStoreId, effectiveOrgId, activeLookup])
 
   const addItemToCart = useCallback(
     (item: PosLookupItem, options?: { keepSearch?: boolean; quantity?: number }) => {
@@ -1104,12 +1118,20 @@ export function PosPage() {
       })
       if (!options?.keepSearch) {
         setQuery('')
-        setLookupResults([])
+        setLookupBatch(null)
         scannerRef.current?.focus()
       }
       setLookupOpen(false)
     },
     [],
+  )
+
+  const addLookupItem = useCallback(
+    (item: PosLookupItem) => {
+      searchRevision.current++
+      addItemToCart(item, { quantity: activeLookup?.quantity })
+    },
+    [addItemToCart, activeLookup?.quantity],
   )
 
   const handleCatalogAddProduct = useCallback(
@@ -1122,13 +1144,14 @@ export function PosPage() {
       const parsed = parseBarcodeScan(rawCode)
       if (!parsed.code) return
 
+      const revision = ++searchRevision.current
       const displayCode = parsed.rescuedFromPrefix ? rawCode.trim() : parsed.code
       const formatTag = parsed.format === 'SCALE' ? 'Ваговий · ' : ''
 
       // Clear glued stale prefix like "газоно611698159668" immediately so the next scan starts clean.
       if (parsed.rescuedFromPrefix) {
         setQuery('')
-        setLookupResults([])
+        setLookupBatch(null)
         setLookupOpen(false)
       }
 
@@ -1140,14 +1163,14 @@ export function PosPage() {
         let matchedQty = 1
 
         // Fallback for weighted EAN-13 scale labels (20..29): look up by PLU and apply parsed weight.
-        if (items.length === 0 && parsed.format === 'SCALE' && parsed.scalePlu) {
-          res = await lookupPosProducts(parsed.scalePlu, effectiveStoreId, effectiveOrgId)
+        const scale = scaleFallback(parsed)
+        if (items.length === 0 && scale) {
+          res = await lookupPosProducts(scale.code, effectiveStoreId, effectiveOrgId)
           items = res.data ?? []
-          if (items.length > 0 && parsed.scaleWeightKg && parsed.scaleWeightKg > 0) {
-            matchedQty = parsed.scaleWeightKg
-          }
+          matchedQty = scale.quantity
         }
 
+        if (!fromHardwareScanner && revision !== searchRevision.current) return
         const qtyBadge = matchedQty === 1 ? '+1' : `+${formatQty(matchedQty)}`
 
         const exactMatches = items.filter((item) => item.exactMatch)
@@ -1159,6 +1182,8 @@ export function PosPage() {
           showScanFeedback('ok', `${qtyBadge} ${exact.name}`, `${formatTag}${exact.barcode ?? exact.sku}`)
           return
         }
+        if (revision !== searchRevision.current) return
+        const batch = { query: displayCode, items, quantity: matchedQty, store: effectiveStoreId, org: effectiveOrgId }
         if (!fromHardwareScanner && !parsed.rescuedFromPrefix && items.length === 1) {
           setUnmatchedBarcode(null)
           addItemToCart(items[0], { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
@@ -1169,9 +1194,9 @@ export function PosPage() {
         if (!fromHardwareScanner && !parsed.rescuedFromPrefix && exactMatches.length === 0 && items.length > 0 && lookupOpen && highlightedIdx < items.length) {
           const chosen = items[highlightedIdx]
           setUnmatchedBarcode(null)
-          addItemToCart(chosen)
+          addItemToCart(chosen, { quantity: matchedQty })
           if (soundEnabled) playScanSuccess()
-          showScanFeedback('ok', `+1 ${chosen.name}`, `${formatTag}${chosen.barcode ?? chosen.sku}`)
+          showScanFeedback('ok', `${qtyBadge} ${chosen.name}`, `${formatTag}${chosen.barcode ?? chosen.sku}`)
           return
         }
 
@@ -1180,7 +1205,7 @@ export function PosPage() {
           keyboardChoice.current = null
           setQuery(displayCode)
           setCenterTab('catalog')
-          setLookupResults(items)
+          setLookupBatch(batch)
           setHighlightedIdx(0)
           setLookupOpen(true)
           scannerRef.current?.focus()
@@ -1190,7 +1215,7 @@ export function PosPage() {
           return
         }
 
-        setLookupResults(items)
+        setLookupBatch(batch)
         setLookupOpen(items.length > 0)
         if (items.length === 0) {
           const looksBindable = parsed.format !== 'SKU' || /^\d{6,15}$/.test(displayCode)
@@ -1219,7 +1244,7 @@ export function PosPage() {
     if (lookupOpen && selected && keyboardChoice.current === query) {
       keyboardChoice.current = null
       setUnmatchedBarcode(null)
-      addItemToCart(selected)
+      addLookupItem(selected)
       if (soundEnabled) playScanSuccess()
       return
     }
@@ -1234,8 +1259,9 @@ export function PosPage() {
   )
 
   const clearScannerInputForBurst = useCallback(() => {
+    searchRevision.current++
     setQuery('')
-    setLookupResults([])
+    setLookupBatch(null)
     setLookupOpen(false)
   }, [])
 
@@ -1624,7 +1650,9 @@ export function PosPage() {
     setCertPanelOpen(false)
     setIssueFiscalReceipt(true)
     setSubmitError('')
+    searchRevision.current++
     setQuery('')
+    setLookupBatch(null)
     clearPickupOrder(false)
     window.setTimeout(() => scannerRef.current?.focus(), 40)
   }, [clearPickupOrder])
@@ -2306,8 +2334,10 @@ export function PosPage() {
                           size="sm"
                           aria-label="Очистити пошук"
                           onClick={() => {
+                            searchRevision.current++
                             setQuery('')
-                            setLookupResults([])
+                            setLookupBatch(null)
+                            setLookupLoading(false)
                             setLookupOpen(false)
                             scannerRef.current?.focus()
                           }}
@@ -2320,10 +2350,11 @@ export function PosPage() {
                     onChange={(e) => {
                       const next = e.currentTarget.value
                       keyboardChoice.current = null
+                      searchRevision.current++
+                      setLookupBatch(null)
                       setQuery(next)
                       setCenterTab('catalog')
                       if (!next.trim()) {
-                        setLookupResults([])
                         setLookupOpen(false)
                         setLookupLoading(false)
                       }
@@ -2365,7 +2396,7 @@ export function PosPage() {
                             index={idx}
                             active={idx === highlightedIdx}
                             onHighlight={setHighlightedIdx}
-                            onAdd={addItemToCart}
+                            onAdd={addLookupItem}
                           />
                         ))
                       )}

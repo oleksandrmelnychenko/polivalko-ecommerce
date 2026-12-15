@@ -207,6 +207,11 @@ internal static class InventoryReview
                                              OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
                                          )
                                    )
+                                   OR EXISTS (
+                                       SELECT 1 FROM accounting.supplier_offers so
+                                       WHERE so.product_id = p.id AND {compactCode} <> ''
+                                         AND regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode}
+                                   )
                                ))
                            ) AS exact_code,
                            translate(lower(concat_ws(' ',
@@ -228,6 +233,7 @@ internal static class InventoryReview
                                coalesce(p.display_name, ''),
                                coalesce(p.sku, ''),
                                coalesce(p.brand, ''),
+                               (SELECT string_agg(so.supplier_sku, ' ') FROM accounting.supplier_offers so WHERE so.product_id = p.id),
                                p.source_code,
                                coalesce(p.navkolo_id, ''),
                                coalesce(cp.path_text, cat.name, ''),
@@ -265,6 +271,11 @@ internal static class InventoryReview
                            ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
                            (
                                ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.codes_compact, {compactCode}) > 0)
+                               OR (length({compactCode}) >= 3 AND EXISTS (
+                                   SELECT 1 FROM accounting.supplier_offers so
+                                   WHERE so.product_id = pr.product_id
+                                     AND strpos(regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {compactCode}) > 0
+                               ))
                                OR (length({lower}) >= 2 AND strpos(pr.internal_code, {lower}) = 1)
                                OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.codes_compact, {altCompactCode}) > 0)
                                OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.codes_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)

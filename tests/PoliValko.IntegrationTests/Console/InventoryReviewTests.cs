@@ -80,6 +80,23 @@ public sealed class InventoryReviewTests(ApiFactory api)
         ready.Title.ShouldBe("Товар");
         ready.ProductName.ShouldBe("Секатор для перевірки залишків");
         (await admin.ReadAsync<InventoryPage>(url+"?org="+org+"&q="+Uri.EscapeDataString("для перевірки"))).Items.Single().Position.ShouldBe(ready.Position);
+        var partner = new NewPartner(Guid.NewGuid(), $"Склад {source}", "juridical", "Постачальники");
+        (await admin.PostAsJsonAsync(Root + "/partners", partner, Ct)).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"{Root}/partners/{partner.Id}/offers",
+            new UpsertSupplierOfferRequest(product.Id, 20m, 10m, "9898-765412", null, 1), Ct)).EnsureSuccessStatusCode();
+        foreach (var term in new[] { "9898765412", "98987654" })
+        {
+            (await admin.ReadAsync<InventoryPage>(url+"?org="+org+"&q="+term)).Items.Single().Position.ShouldBe(ready.Position);
+        }
+        var other = await api.AddProductAsync("ruchnyi-instrument", "Інший товар для сканування", 12m);
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO catalog.product_attributes(id,product_id,name,value,sort_order)
+            VALUES ({Guid.NewGuid()}, {other.Id}, 'Штрихкод', '9898765412', 0)
+            """, Ct));
+        var hits = await admin.ReadAsync<List<PoliValko.Console.Features.Pos.PosLookupItemDto>>("/api/v1/console/pos/lookup?q=9898765412");
+        hits.ShouldContain(hit => hit.Id == product.Id && hit.ExactMatch);
+        hits.ShouldContain(hit => hit.Id == other.Id && hit.ExactMatch);
+
         var request=new ConfirmInventory(org,store,[new(ready.Position,product.Id,3.25m)]);
         (await admin.PostAsJsonAsync(url+"/confirm",request with {Lines=[..request.Lines!,new(3,product.Id,2)]},Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root+"/warehouse?store="+store)).Total.ShouldBe(0);

@@ -99,8 +99,7 @@ public static partial class SearchBarcodeParser
             var prefixChar = cleanedLower[trailingMatch.Index - 1];
             var digits = trailingMatch.Groups[1].Value;
             if (digits.Length >= 12 && trailingMatch.Index >= 3
-                && cleanedLower[..trailingMatch.Index].All(char.IsLetter)
-                && cleanedLower[..trailingMatch.Index].Any(c => !char.IsAscii(c)))
+                && cleanedLower[..trailingMatch.Index].All(c => c is >= 'а' and <= 'я' or 'і' or 'ї' or 'є' or 'ґ'))
             {
                 rescuedGlued = true;
                 barcodeSet.Clear();
@@ -210,7 +209,13 @@ public static partial class SearchBarcodeParser
 
         target.Add(digits);
 
-        if (digits[0] == '0')
+        // Internal numbers remain searchable literally. Never repair a mistyped GTIN.
+        if (digits.Length != 15 && !IsValidGtinChecksum(digits))
+        {
+            return;
+        }
+
+        if (digits.Length != 15 && digits[0] == '0')
         {
             var stripped = digits.TrimStart('0');
             if (stripped.Length >= 8)

@@ -9,7 +9,27 @@ import {
   physicalKeyFromCode,
   sanitizeBarcode,
   uniqueScanMatch,
+  currentLookup,
+  scaleFallback,
 } from './barcodeScanner.ts'
+
+test('invalid GTIN never invents a different code, mixed script prefixes remain literal', () => {
+  for (const raw of ['14821234567893', '4821234567890', 'ABВ4821234567895']) {
+    const scan = parseBarcodeScan(raw)
+    assert.equal(scan.rescuedFromPrefix, false)
+    assert.equal(scan.candidates.some(value => /^\d+$/.test(value) && value !== raw), false)
+  }
+  assert.equal(parseBarcodeScan('АБВ4821234567895').rescuedFromPrefix, true)
+})
+
+test('a cashier choice keeps the label weight and cannot reuse an earlier query', () => {
+  const scale = scaleFallback(parseBarcodeScan('2012345007505'))
+  assert.deepEqual(scale, { code: '12345', quantity: 0.75 })
+  const batch = { query: '2012345007505', items: ['a', 'b'], quantity: scale.quantity }
+  assert.equal(currentLookup(batch, batch.query).quantity, 0.75)
+  assert.equal(currentLookup(batch, '12345'), null)
+  assert.equal(scaleFallback(parseBarcodeScan('2012345000001')), null)
+})
 
 test('sanitizeBarcode strips control prefixes/suffixes and trims', () => {
   assert.equal(sanitizeBarcode('  4820012345678\r\n'), '4820012345678')

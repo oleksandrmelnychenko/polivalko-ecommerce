@@ -6,6 +6,26 @@ namespace PoliValko.UnitTests.Platform;
 
 public sealed class SharedSearchEngineTests
 {
+    [Fact]
+    public void Invalid_check_digits_and_mixed_prefixes_do_not_invent_a_barcode()
+    {
+        SearchBarcodeParser.ExpandBarcodeVariants("14821234567893").ShouldHaveSingleItem().ShouldBe("14821234567893");
+        SearchBarcodeParser.Parse("abв4821234567895").RescuedGluedPrefix.ShouldBeFalse();
+        SearchBarcodeParser.Parse("абв4821234567895").RescuedGluedPrefix.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Long_numeric_part_of_an_article_is_partial_and_never_beats_an_exact_code()
+    {
+        var item = new SearchDocumentInput<Guid>(Guid.NewGuid(), "Томат", PrimaryCode: "У-0000001304",
+            Fields: [new(SearchFieldKind.DisplayName, "Томат")]);
+        var partial = SearchCorpus<Guid>.Build([item]).Search("0000001304").Hits.ShouldHaveSingleItem();
+        partial.Key.ShouldBe(item.Key);
+        partial.IsExactCode.ShouldBeFalse();
+        var exact = item with { Key = Guid.NewGuid(), PrimaryCode = "0000001304" };
+        SearchCorpus<Guid>.Build([item, exact]).Search("0000001304").Hits.ShouldHaveSingleItem().Key.ShouldBe(exact.Key);
+    }
+
     [Theory]
     [InlineData("GRÜNTEK", "gruntek")]
     [InlineData("Ґрунт  для  розсади", "грунт для розсади")]

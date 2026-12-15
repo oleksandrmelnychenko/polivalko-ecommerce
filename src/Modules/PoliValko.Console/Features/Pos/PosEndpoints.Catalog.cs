@@ -58,7 +58,7 @@ public static partial class PosEndpoints
         List<LookupSqlRow> rows;
         if (parsed.IsBarcodeOnlyIntent)
         {
-            // Fast indexed exact-match lookup via ix_product_attributes_barcode_norm & ix_products_sku_compact (<1ms for barcode scans).
+            // Collect all owners before choosing a unique match, including supplier articles.
             rows = await db.Database.SqlQuery<LookupSqlRow>($"""
                 WITH exact_candidates AS MATERIALIZED (
                     SELECT a.product_id AS id, true AS exact_barcode, false AS exact_sku
@@ -69,7 +69,15 @@ public static partial class PosEndpoints
                               'штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'gtin-13', 'gtin13', 'upc',
                               'артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku'
                           )
-                      AND replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                      AND (replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                           OR ({compactCode} <> '' AND lower(btrim(a.name)) = ANY({SearchBarcodeParser.CodeAttributeNames})
+                               AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode}))
+                    UNION ALL
+                    SELECT so.product_id, false, true
+                    FROM accounting.supplier_offers so
+                    WHERE nullif(btrim(so.supplier_sku), '') IS NOT NULL
+                      AND (replace(lower(btrim(so.supplier_sku)), ' ', '') = ANY({barcodeCandidates})
+                           OR ({compactCode} <> '' AND regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode}))
                     UNION ALL
                     SELECT p.id, false, true
                     FROM catalog.products p
@@ -150,6 +158,8 @@ public static partial class PosEndpoints
 
             if (rows.Count == 0)
             {
+                // A truncated legacy label cannot confirm a mistyped GTIN.
+                var validScan = barcodeCandidates.Any(code => SearchBarcodeParser.IsValidGtinChecksum(code));
                 rows = await db.Database.SqlQuery<LookupSqlRow>($"""
                 WITH prepared AS (
                     SELECT
@@ -288,7 +298,7 @@ public static partial class PosEndpoints
                     (SELECT img.url FROM catalog.product_images img
                      WHERE img.product_id = t.id
                      ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
-                    (t.exact_barcode OR t.exact_sku) AS exact_match
+                    (({validScan} AND t.exact_barcode) OR t.exact_sku) AS exact_match
                 FROM numbered t
                 LEFT JOIN catalog.product_prices pp ON pp.product_id = t.id
                 LEFT JOIN catalog.product_stock ps ON ps.product_id = t.id

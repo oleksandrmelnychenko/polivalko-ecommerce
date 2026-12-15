@@ -229,7 +229,8 @@ function addGtin14PackagingVariants(set: Set<string>, body12: string): void {
 
 function addNumericVariants(set: Set<string>, digits: string): void {
   set.add(digits)
-  if (digits.startsWith('0')) {
+  if (digits.length !== 15 && !isValidGtinChecksum(digits)) return
+  if (digits.length !== 15 && digits.startsWith('0')) {
     const stripped = digits.replace(/^0+/, '')
     if (stripped.length >= 8) set.add(stripped)
   }
@@ -352,6 +353,16 @@ export function isEditableEventTarget(target: EventTarget | null): boolean {
   if (el.isContentEditable) return true
   const tag = el.tagName?.toUpperCase()
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
+export function currentLookup<T>(batch: { query: string; items: T[]; quantity: number } | null, query: string) {
+  return batch?.query === query ? batch : null
+}
+
+export function scaleFallback(scan: ReturnType<typeof parseBarcodeScan>) {
+  return scan.format === 'SCALE' && scan.scalePlu && scan.scaleWeightKg
+    ? { code: scan.scalePlu, quantity: scan.scaleWeightKg }
+    : null
 }
 
 // Partial matches and inferred numeric suffixes require a cashier's choice.
