@@ -42048,6 +42048,18 @@
               "null",
               "string"
             ]
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supplierSku": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -42140,18 +42152,6 @@
             "format": "uuid"
           },
           "alt": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "internalCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "supplierSku": {
             "type": [
               "null",
               "string"
@@ -42780,6 +42780,18 @@
               "null",
               "string"
             ]
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supplierSku": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -42939,18 +42951,6 @@
             ]
           },
           "phone": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "internalCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "supplierSku": {
             "type": [
               "null",
               "string"
