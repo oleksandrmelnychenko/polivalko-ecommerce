@@ -59,7 +59,7 @@ export function BenchmarkKpiStrip({
       >
         <div className="pb-kpi-head">
           <span className="pb-kpi-icon is-neutral">
-            <IconLink size={15} />
+            <IconLink size={13} />
           </span>
           <span className="pb-kpi-label">Покриття сайтів</span>
         </div>
@@ -82,13 +82,12 @@ export function BenchmarkKpiStrip({
       >
         <div className="pb-kpi-head">
           <span className="pb-kpi-icon is-good">
-            <IconArrowDownRight size={15} />
+            <IconArrowDownRight size={13} />
           </span>
           <span className="pb-kpi-label">Дешевші / в ринку</span>
         </div>
         <div className="pb-kpi-value-row">
           <strong className="pb-kpi-value is-good">{intFmt.format(metrics.cheaperCount)}</strong>
-          <span className="pb-kpi-sub">вигідна ціна</span>
         </div>
       </button>
 
@@ -99,7 +98,7 @@ export function BenchmarkKpiStrip({
       >
         <div className="pb-kpi-head">
           <span className="pb-kpi-icon is-warn">
-            <IconArrowUpRight size={15} />
+            <IconArrowUpRight size={13} />
           </span>
           <span className="pb-kpi-label">Дорожчі за ринок</span>
         </div>
@@ -109,9 +108,7 @@ export function BenchmarkKpiStrip({
           </strong>
           {metrics.severePricierCount > 0 ? (
             <span className="pb-kpi-pill is-danger">суттєво: {intFmt.format(metrics.severePricierCount)}</span>
-          ) : (
-            <span className="pb-kpi-sub">вище мін. конкурента</span>
-          )}
+          ) : null}
         </div>
       </button>
 
@@ -122,7 +119,7 @@ export function BenchmarkKpiStrip({
       >
         <div className="pb-kpi-head">
           <span className="pb-kpi-icon is-danger">
-            <IconAlertTriangle size={15} />
+            <IconAlertTriangle size={13} />
           </span>
           <span className="pb-kpi-label">Контроль маржі</span>
         </div>
@@ -130,11 +127,9 @@ export function BenchmarkKpiStrip({
           <strong className={`pb-kpi-value ${metrics.marginWarningCount > 0 ? 'is-danger' : ''}`}>
             {intFmt.format(metrics.marginWarningCount)}
           </strong>
-          <span className="pb-kpi-sub">
-            {metrics.currentAvgMarginPct !== null
-              ? `сер. маржа ${metrics.currentAvgMarginPct.toFixed(1)}%`
-              : 'нижче мін. порогу'}
-          </span>
+          {metrics.currentAvgMarginPct !== null ? (
+            <span className="pb-kpi-pill is-neutral">сер. {metrics.currentAvgMarginPct.toFixed(1)}%</span>
+          ) : null}
         </div>
       </button>
 
@@ -145,7 +140,7 @@ export function BenchmarkKpiStrip({
       >
         <div className="pb-kpi-head">
           <span className="pb-kpi-icon is-brand">
-            <IconCheck size={15} />
+            <IconCheck size={13} />
           </span>
           <span className="pb-kpi-label">Чернетка змін</span>
         </div>
@@ -153,11 +148,9 @@ export function BenchmarkKpiStrip({
           <strong className="pb-kpi-value">{intFmt.format(metrics.dirtyCount)}</strong>
           {metrics.dirtyCount > 0 && marginDeltaPct !== null ? (
             <span className={`pb-kpi-pill ${marginDeltaPct >= 0 ? 'is-good' : 'is-warn'}`}>
-              маржа {formatSignedPercent(marginDeltaPct)} ({signedUahFmt.format(metrics.projectedMarginDeltaUah)} ₴)
+              {formatSignedPercent(marginDeltaPct)} ({signedUahFmt.format(metrics.projectedMarginDeltaUah)} ₴)
             </span>
-          ) : (
-            <span className="pb-kpi-sub">готово до запису</span>
-          )}
+          ) : null}
         </div>
       </button>
     </div>

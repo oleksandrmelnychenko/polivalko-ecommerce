@@ -1277,175 +1277,11 @@ export function PriceBenchmarksPage() {
         }
       />
 
-      {/* Top Saved Workspaces & Workbench Toolbar */}
-      <div className="pb-workbench-bar">
-        <div className="pb-workspace-switcher">
-          <Select
-            aria-label="Збережена таблиця звірки"
-            placeholder="Оберіть таблицю"
-            searchable
-            filter={smartOptionsFilter}
-            allowDeselect={false}
-            w={265}
-            value={activeWorkspaceId}
-            data={workspaces.map((w) => ({
-              value: w.id,
-              label: `${w.name} (${w.siteCount} сайт.)`,
-            }))}
-            onChange={selectWorkspace}
-          />
-
-          {canMutate ? (
-            <>
-              <Tooltip label="Налаштувати фільтри товарів і сайти цієї таблиці">
-                <ActionIcon
-                  variant="default"
-                  size={36}
-                  radius="md"
-                  aria-label="Налаштування таблиці"
-                  disabled={!serverWorkspace}
-                  onClick={() => {
-                    setWorkspaceModalError(null)
-                    setWorkspaceModalMode('edit')
-                  }}
-                >
-                  <IconAdjustmentsHorizontal size={16} />
-                </ActionIcon>
-              </Tooltip>
-
-              <Tooltip label="Створити нову збережену таблицю звірки">
-                <Button
-                  variant="subtle"
-                  color="gray"
-                  size="xs"
-                  leftSection={<IconPlus size={14} />}
-                  onClick={() => {
-                    setWorkspaceModalError(null)
-                    setWorkspaceModalMode('create')
-                  }}
-                >
-                  Нова таблиця
-                </Button>
-              </Tooltip>
-            </>
-          ) : null}
-        </div>
-
-        <div className="pb-workbench-tools">
-          <TextInput
-            size="xs"
-            w={220}
-            leftSection={<IconSearch size={14} />}
-            placeholder="Швидкий пошук у таблиці..."
-            value={searchText}
-            onChange={(e) => setSearchText(e.currentTarget.value)}
-            rightSection={
-              searchText ? (
-                <ActionIcon
-                  size="xs"
-                  variant="subtle"
-                  color="gray"
-                  aria-label="Очистити пошук"
-                  onClick={() => setSearchText('')}
-                >
-                  <IconX size={12} />
-                </ActionIcon>
-              ) : null
-            }
-          />
-
-          <Select
-            size="xs"
-            w={215}
-            clearable
-            searchable
-            filter={smartOptionsFilter}
-            aria-label="Сортування рядків таблиці"
-            placeholder="Сортування…"
-            value={sortState && !sortState.key.startsWith('site:') ? `${sortState.key}:${sortState.dir}` : null}
-            data={MATRIX_SORT_OPTIONS}
-            onChange={(val) => {
-              if (!val) {
-                setSortState(null)
-                return
-              }
-              const idx = val.lastIndexOf(':')
-              if (idx > 0) {
-                setSortState({
-                  key: val.slice(0, idx) as BenchmarkSortKey,
-                  dir: val.slice(idx + 1) === 'desc' ? 'desc' : 'asc',
-                })
-              }
-            }}
-          />
-
-          <Switch
-            size="xs"
-            color="brand"
-            label="Лише з прив’язками"
-            checked={onlyLinkedFilter}
-            onChange={(e) => setOnlyLinkedFilter(e.currentTarget.checked)}
-          />
-
-          {canMutate ? (
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<IconRadar size={14} />}
-              disabled={allSites.length === 0}
-              onClick={() => setBulkModalOpen(true)}
-            >
-              Завантажити прайс / категорію
-            </Button>
-          ) : null}
-
-          <Button
-            size="xs"
-            variant="default"
-            leftSection={<IconWorld size={14} />}
-            onClick={() => setSitesModalOpen(true)}
-          >
-            Сайти ({allSites.length})
-          </Button>
-
-          <Button
-            size="xs"
-            variant={configDirty ? 'light' : 'default'}
-            color={configDirty ? 'brand' : 'dark'}
-            leftSection={<IconLayoutColumns size={14} />}
-            onClick={() => setConstructorOpen(true)}
-          >
-            Конструктор таблиці
-          </Button>
-        </div>
-      </div>
-
       {/* Interactive Market Position & Margin KPI Strip */}
       <BenchmarkKpiStrip
         metrics={kpiMetrics}
         activeFilter={kpiFilter}
         onSelectFilter={setKpiFilter}
-      />
-
-      {/* Visual Formula & Rule Constructor */}
-      <FormulaConstructorPanel
-        formula={activeFormula}
-        sites={matrixSites}
-        canEdit={canMutate}
-        formulaDirty={formulaDirty}
-        savingFormula={savingWorkspaceMeta}
-        selectedCount={visibleSelectedCount}
-        applicableCount={formulaApplicableCount}
-        dirtyRowsCount={dirtyRows.length}
-        onChange={setFormula}
-        onSaveFormula={() =>
-          void persistCurrentWorkspace({
-            formula: activeFormula,
-            silentMessage: 'Формулу ціноутворення збережено у таблицю',
-          })
-        }
-        onFillDraftFromFormula={handleFillDraftFromFormula}
-        onResetDrafts={() => setDrafts({})}
       />
 
       {invalidDirtyCount > 0 ? (
@@ -1454,12 +1290,181 @@ export function PriceBenchmarksPage() {
         </Alert>
       ) : null}
 
-      {/* Main Sticky Price Comparison Matrix */}
+      {/* Unified Workbench Card: Toolbar + Formula Constructor + Sticky Matrix */}
       <ListPageBody>
         <div
           className={`pb-matrix-card is-density-${activeTableConfig.density}`}
           data-fetching={matrixQuery.isFetching || undefined}
         >
+          {/* Saved Workspaces & Workbench Toolbar */}
+          <div className="pb-workbench-bar">
+            <div className="pb-workspace-switcher">
+              <Select
+                size="xs"
+                aria-label="Збережена таблиця звірки"
+                placeholder="Оберіть таблицю"
+                searchable
+                filter={smartOptionsFilter}
+                allowDeselect={false}
+                w={250}
+                value={activeWorkspaceId}
+                data={workspaces.map((w) => ({
+                  value: w.id,
+                  label: `${w.name} (${w.siteCount} сайт.)`,
+                }))}
+                onChange={selectWorkspace}
+              />
+
+              {canMutate ? (
+                <>
+                  <Tooltip label="Налаштувати фільтри товарів і сайти цієї таблиці">
+                    <ActionIcon
+                      variant="default"
+                      size={34}
+                      radius="xl"
+                      aria-label="Налаштування таблиці"
+                      disabled={!serverWorkspace}
+                      onClick={() => {
+                        setWorkspaceModalError(null)
+                        setWorkspaceModalMode('edit')
+                      }}
+                    >
+                      <IconAdjustmentsHorizontal size={15} />
+                    </ActionIcon>
+                  </Tooltip>
+
+                  <Tooltip label="Створити нову збережену таблицю звірки">
+                    <Button
+                      variant="default"
+                      size="xs"
+                      radius="xl"
+                      leftSection={<IconPlus size={14} />}
+                      onClick={() => {
+                        setWorkspaceModalError(null)
+                        setWorkspaceModalMode('create')
+                      }}
+                    >
+                      Нова таблиця
+                    </Button>
+                  </Tooltip>
+                </>
+              ) : null}
+            </div>
+
+            <div className="pb-workbench-tools">
+              <TextInput
+                size="xs"
+                w={215}
+                leftSection={<IconSearch size={14} />}
+                placeholder="Пошук у таблиці..."
+                value={searchText}
+                onChange={(e) => setSearchText(e.currentTarget.value)}
+                rightSection={
+                  searchText ? (
+                    <ActionIcon
+                      size="xs"
+                      variant="subtle"
+                      color="gray"
+                      radius="xl"
+                      aria-label="Очистити пошук"
+                      onClick={() => setSearchText('')}
+                    >
+                      <IconX size={12} />
+                    </ActionIcon>
+                  ) : null
+                }
+              />
+
+              <Select
+                size="xs"
+                w={205}
+                clearable
+                searchable
+                filter={smartOptionsFilter}
+                aria-label="Сортування рядків таблиці"
+                placeholder="Сортування…"
+                value={sortState && !sortState.key.startsWith('site:') ? `${sortState.key}:${sortState.dir}` : null}
+                data={MATRIX_SORT_OPTIONS}
+                onChange={(val) => {
+                  if (!val) {
+                    setSortState(null)
+                    return
+                  }
+                  const idx = val.lastIndexOf(':')
+                  if (idx > 0) {
+                    setSortState({
+                      key: val.slice(0, idx) as BenchmarkSortKey,
+                      dir: val.slice(idx + 1) === 'desc' ? 'desc' : 'asc',
+                    })
+                  }
+                }}
+              />
+
+              <Switch
+                size="xs"
+                color="brand"
+                label="Лише з прив’язками"
+                checked={onlyLinkedFilter}
+                onChange={(e) => setOnlyLinkedFilter(e.currentTarget.checked)}
+              />
+
+              {canMutate ? (
+                <Button
+                  size="xs"
+                  radius="xl"
+                  variant="default"
+                  leftSection={<IconRadar size={14} />}
+                  disabled={allSites.length === 0}
+                  onClick={() => setBulkModalOpen(true)}
+                >
+                  Завантажити прайс / категорію
+                </Button>
+              ) : null}
+
+              <Button
+                size="xs"
+                radius="xl"
+                variant="default"
+                leftSection={<IconWorld size={14} />}
+                onClick={() => setSitesModalOpen(true)}
+              >
+                Сайти ({allSites.length})
+              </Button>
+
+              <Button
+                size="xs"
+                radius="xl"
+                variant={configDirty ? 'light' : 'default'}
+                color={configDirty ? 'brand' : 'dark'}
+                leftSection={<IconLayoutColumns size={14} />}
+                onClick={() => setConstructorOpen(true)}
+              >
+                Конструктор таблиці
+              </Button>
+            </div>
+          </div>
+
+          {/* Visual Formula & Rule Constructor */}
+          <FormulaConstructorPanel
+            formula={activeFormula}
+            sites={matrixSites}
+            canEdit={canMutate}
+            formulaDirty={formulaDirty}
+            savingFormula={savingWorkspaceMeta}
+            selectedCount={visibleSelectedCount}
+            applicableCount={formulaApplicableCount}
+            dirtyRowsCount={dirtyRows.length}
+            onChange={setFormula}
+            onSaveFormula={() =>
+              void persistCurrentWorkspace({
+                formula: activeFormula,
+                silentMessage: 'Формулу ціноутворення збережено у таблицю',
+              })
+            }
+            onFillDraftFromFormula={handleFillDraftFromFormula}
+            onResetDrafts={() => setDrafts({})}
+          />
+
           <div className="pb-matrix-scroll">
             <table className="pb-matrix-table" aria-label="Таблиця звірки цін">
               <thead>
@@ -1901,7 +1906,7 @@ export function PriceBenchmarksPage() {
                                                 />
                                               ) : (
                                                 <span className="pb-prod-thumb is-placeholder" aria-hidden="true">
-                                                  <IconPackage size={15} />
+                                                  <IconPackage size={13} />
                                                 </span>
                                               )}
                                               <div className="pb-prod-meta">
@@ -1937,9 +1942,9 @@ export function PriceBenchmarksPage() {
                                               <span className="pb-cat-name" title={row.categoryName}>
                                                 {row.categoryName}
                                               </span>
-                                              <span className="pb-cat-brand">
-                                                {row.brandName || 'Без бренду'}
-                                              </span>
+                                              {row.brandName ? (
+                                                <span className="pb-cat-brand">{row.brandName}</span>
+                                              ) : null}
                                             </div>
                                           </td>
                                         )
@@ -2129,7 +2134,9 @@ export function PriceBenchmarksPage() {
                                                     </span>
                                                   </Tooltip>
                                                 ) : (
-                                                  <span className="pb-draft-no-cost">без собівартості</span>
+                                                  <span className="pb-draft-no-cost" title="Немає собівартості">
+                                                    —
+                                                  </span>
                                                 )}
 
                                                 {canMutate ? (

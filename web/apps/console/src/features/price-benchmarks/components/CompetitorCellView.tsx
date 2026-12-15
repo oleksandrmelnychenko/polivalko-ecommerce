@@ -390,14 +390,16 @@ export function CompetitorCellView({
               <TextInput
                 label="Посилання на товар"
                 size="xs"
+                radius="md"
                 value={editUrl}
                 onChange={(e) => setEditUrl(e.currentTarget.value)}
                 placeholder="https://..."
               />
               <Group align="flex-end" gap={6} wrap="nowrap">
                 <TextInput
-                  label="Ручна ціна (якщо сайт блокує автооновлення), грн"
+                  label="Ручна ціна, грн"
                   size="xs"
+                  radius="md"
                   style={{ flex: 1 }}
                   inputMode="decimal"
                   placeholder="Автоматично із сайту"
@@ -407,6 +409,7 @@ export function CompetitorCellView({
                 {manualInput ? (
                   <Button
                     size="xs"
+                    radius="xl"
                     variant="subtle"
                     color="gray"
                     onClick={() => setManualInput('')}
@@ -442,6 +445,7 @@ export function CompetitorCellView({
             <Group justify="space-between" mt={2}>
               <Button
                 size="xs"
+                radius="xl"
                 color="red"
                 variant="subtle"
                 leftSection={<IconTrash size={13} />}
@@ -456,6 +460,7 @@ export function CompetitorCellView({
               <Group gap={6}>
                 <Button
                   size="xs"
+                  radius="xl"
                   variant="default"
                   loading={busy}
                   disabled={!looksLikeHttpUrl(editUrl)}
@@ -465,13 +470,14 @@ export function CompetitorCellView({
                 </Button>
                 <Button
                   size="xs"
+                  radius="xl"
                   color="brand"
                   leftSection={<IconCheck size={13} />}
                   loading={busy}
                   disabled={!looksLikeHttpUrl(editUrl)}
                   onClick={() => void handleSavePopover(true)}
                 >
-                  Зберегти й оновити
+                  Оновити
                 </Button>
               </Group>
             </Group>

@@ -87,7 +87,7 @@ export function MarketRangeSummary({
   highlightThresholdPct: number
 }) {
   if (stats.validPriceCount === 0 || stats.min === null || stats.max === null || stats.avg === null) {
-    return <span className="pb-muted-dash">Немає цін</span>
+    return <span className="pb-muted-dash">—</span>
   }
 
   const diffMin = stats.diffVsMinPct ?? 0

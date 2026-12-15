@@ -5,7 +5,6 @@ import {
   NumberInput,
   Select,
   Switch,
-  Text,
 } from '@mantine/core'
 import {
   IconCalculator,
@@ -202,6 +201,29 @@ export function FormulaConstructorPanel({
 
   const siteOptions = sites.map((s) => ({ value: s.id, label: s.name }))
 
+  const activePreset =
+    formula.baseSource === 'min_competitor' &&
+    formula.adjustmentPercent === -1 &&
+    formula.adjustmentFixed === 0 &&
+    formula.roundingMode === '9'
+      ? 'undercut_1pct'
+      : formula.baseSource === 'min_competitor' &&
+          formula.adjustmentPercent === 0 &&
+          formula.adjustmentFixed === 0 &&
+          formula.roundingMode === 'int'
+        ? 'parity'
+        : formula.baseSource === 'avg_competitor' &&
+            formula.adjustmentPercent === -2 &&
+            formula.adjustmentFixed === 0 &&
+            formula.roundingMode === '9'
+          ? 'avg_market'
+          : formula.baseSource === 'purchase_cost' &&
+              formula.adjustmentPercent === 35 &&
+              formula.adjustmentFixed === 0 &&
+              formula.roundingMode === '9'
+            ? 'cost_plus_35'
+            : null
+
   return (
     <section className="pb-formula-panel" aria-label="Правила ціноутворення">
       <div className="pb-formula-header">
@@ -212,19 +234,20 @@ export function FormulaConstructorPanel({
           aria-expanded={expanded}
         >
           <span className="pb-formula-badge-icon">
-            <IconCalculator size={15} />
+            <IconCalculator size={13} />
           </span>
-          <span className="pb-formula-title">Правила ціноутворення</span>
+          <span className="pb-formula-title">Формула</span>
           <span className="pb-formula-equation">{summarizeFormula(formula, sites)}</span>
-          {expanded ? <IconChevronUp size={15} /> : <IconChevronDown size={15} />}
+          {expanded ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
         </button>
 
-        <Group gap={8} wrap="wrap">
+        <Group gap={6} wrap="wrap">
           {canEdit && formulaDirty ? (
             <Button
               size="xs"
+              radius="xl"
               variant="default"
-              leftSection={<IconDeviceFloppy size={14} />}
+              leftSection={<IconDeviceFloppy size={13} />}
               loading={savingFormula}
               onClick={onSaveFormula}
             >
@@ -234,23 +257,25 @@ export function FormulaConstructorPanel({
           {canEdit && dirtyRowsCount > 0 ? (
             <Button
               size="xs"
+              radius="xl"
               variant="subtle"
               color="gray"
-              leftSection={<IconRotate2 size={14} />}
+              leftSection={<IconRotate2 size={13} />}
               onClick={onResetDrafts}
             >
-              Скинути чернетку ({dirtyRowsCount})
+              Скинути ({dirtyRowsCount})
             </Button>
           ) : null}
           {canEdit ? (
             <Button
               size="xs"
+              radius="xl"
               color="brand"
-              leftSection={<IconWand size={14} />}
+              leftSection={<IconWand size={13} />}
               disabled={applicableCount === 0}
               onClick={onFillDraftFromFormula}
             >
-              Заповнити нову ціну за формулою
+              Заповнити за формулою
               {selectedCount > 0 ? ` (${selectedCount})` : applicableCount > 0 ? ` (${applicableCount})` : ''}
             </Button>
           ) : null}
@@ -260,36 +285,34 @@ export function FormulaConstructorPanel({
       <Collapse expanded={expanded}>
         <div className="pb-formula-body">
           <div className="pb-formula-presets">
-            <Text size="xs" c="dimmed" fw={600}>
-              Швидкі стратегії:
-            </Text>
+            <span className="pb-formula-presets-label">Стратегії:</span>
             <button
               type="button"
-              className="pb-preset-chip"
+              className={`pb-preset-chip ${activePreset === 'undercut_1pct' ? 'is-selected' : ''}`}
               disabled={!canEdit}
               onClick={() => applyQuickPreset('undercut_1pct')}
             >
-              На 1% дешевше за мін. (...9 ₴)
+              −1% від мін. (...9 ₴)
             </button>
             <button
               type="button"
-              className="pb-preset-chip"
+              className={`pb-preset-chip ${activePreset === 'parity' ? 'is-selected' : ''}`}
               disabled={!canEdit}
               onClick={() => applyQuickPreset('parity')}
             >
-              На рівні мін. ціни конкурента
+              На рівні мін.
             </button>
             <button
               type="button"
-              className="pb-preset-chip"
+              className={`pb-preset-chip ${activePreset === 'avg_market' ? 'is-selected' : ''}`}
               disabled={!canEdit}
               onClick={() => applyQuickPreset('avg_market')}
             >
-              Середня ринку −2%
+              Середня −2%
             </button>
             <button
               type="button"
-              className="pb-preset-chip"
+              className={`pb-preset-chip ${activePreset === 'cost_plus_35' ? 'is-selected' : ''}`}
               disabled={!canEdit}
               onClick={() => applyQuickPreset('cost_plus_35')}
             >
@@ -301,7 +324,7 @@ export function FormulaConstructorPanel({
               color="brand"
               ml="auto"
               disabled={!canEdit}
-              label="Не враховувати товари «Немає в наявності» у конкурентів"
+              label="Ігнорувати «Немає в наявності»"
               checked={formula.ignoreOutOfStockCompetitors}
               onChange={(e) => patch({ ignoreOutOfStockCompetitors: e.currentTarget.checked })}
             />
@@ -338,7 +361,7 @@ export function FormulaConstructorPanel({
             />
 
             <FormulaNumberField
-              label="Додати / відняти, ± грн"
+              label="Коригування, ± грн"
               placeholder="0"
               disabled={!canEdit}
               value={formula.adjustmentFixed}
@@ -346,8 +369,8 @@ export function FormulaConstructorPanel({
             />
 
             <FormulaNumberField
-              label="Мін. маржа від собівартості, %"
-              placeholder="Не обмежено"
+              label="Мін. маржа, %"
+              placeholder="—"
               nullable
               disabled={!canEdit}
               value={formula.minMarginPercent}
@@ -356,7 +379,7 @@ export function FormulaConstructorPanel({
 
             <FormulaNumberField
               label="Мін. націнка, грн"
-              placeholder="Не обмежено"
+              placeholder="—"
               nullable
               disabled={!canEdit}
               value={formula.minMarkupFixed}
@@ -364,8 +387,8 @@ export function FormulaConstructorPanel({
             />
 
             <FormulaNumberField
-              label="Макс. крок зміни, ±%"
-              placeholder="Без ліміту"
+              label="Макс. крок, ±%"
+              placeholder="—"
               nullable
               allowNegative={false}
               disabled={!canEdit}
@@ -374,7 +397,7 @@ export function FormulaConstructorPanel({
             />
 
             <Select
-              label="Округлення ціни"
+              label="Округлення"
               size="xs"
               disabled={!canEdit}
               data={ROUNDING_MODE_OPTIONS}
@@ -383,7 +406,7 @@ export function FormulaConstructorPanel({
             />
 
             <Select
-              label="Стара (перекреслена) ціна"
+              label="Стара ціна"
               size="xs"
               disabled={!canEdit}
               data={OLD_PRICE_RULE_OPTIONS}
