@@ -31,7 +31,9 @@ public sealed record ConsoleProductListItemDto(
     MoneyDto? LastPurchasePrice = null,
     DateOnly? LastPurchaseDay = null,
     DateTimeOffset? EditedAt = null,
-    string? EditedBy = null);
+    string? EditedBy = null,
+    string? InternalCode = null,
+    string? SupplierSku = null);
 
 public sealed record ConsoleProductLabelDto(Guid Id, string Name, LabelTone Tone, LabelKind Kind);
 
@@ -50,7 +52,7 @@ public sealed record ConsoleProductQuery(
     [FromQuery(Name = "archived")] bool? Archived = null,
     [property: Description("zero | sale | below_cost")] [FromQuery(Name = "price")] string? Price = null,
     [property: Description("auto | warehouse_only | force_in_stock | force_out_of_stock")] [FromQuery(Name = "availabilityMode")] string? AvailabilityMode = null,
-    [property: Description("relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)")] [FromQuery(Name = "sort")] string? Sort = null,
+    [property: Description("relevance | name_asc | name_desc | code_asc | code_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)")] [FromQuery(Name = "sort")] string? Sort = null,
     [property: Description("asc | desc")] [FromQuery(Name = "sortDir")] string? SortDir = null,
     [FromQuery(Name = "priceMin")] decimal? PriceMin = null,
     [FromQuery(Name = "priceMax")] decimal? PriceMax = null,
@@ -62,6 +64,8 @@ public static class ConsoleProductSort
     public const string Relevance = "relevance";
     public const string NameAsc = "name_asc";
     public const string NameDesc = "name_desc";
+    public const string CodeAsc = "code_asc";
+    public const string CodeDesc = "code_desc";
     public const string SkuAsc = "sku_asc";
     public const string SkuDesc = "sku_desc";
     public const string PriceAsc = "price_asc";
@@ -83,7 +87,7 @@ public static class ConsoleProductSort
 
     public static readonly string[] All =
     [
-        Relevance, NameAsc, NameDesc, SkuAsc, SkuDesc, PriceAsc, PriceDesc,
+        Relevance, NameAsc, NameDesc, CodeAsc, CodeDesc, SkuAsc, SkuDesc, PriceAsc, PriceDesc,
         StockAsc, StockDesc, TotalStockAsc, TotalStockDesc,
         UpdatedDesc, UpdatedAsc, EditedDesc, EditedAsc, CreatedDesc, CreatedAsc,
         CategoryAsc, CategoryDesc, VisibleAsc, VisibleDesc,
@@ -117,6 +121,7 @@ public static class ConsoleProductSort
         var mapped = key switch
         {
             "name" => suffix == "desc" ? NameDesc : NameAsc,
+            "code" => suffix == "desc" ? CodeDesc : CodeAsc,
             "sku" => suffix == "desc" ? SkuDesc : SkuAsc,
             "price" => suffix == "desc" ? PriceDesc : PriceAsc,
             "stock" or "available" => suffix == "desc" ? StockDesc : StockAsc,

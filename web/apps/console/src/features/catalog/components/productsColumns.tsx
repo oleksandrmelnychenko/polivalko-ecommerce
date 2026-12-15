@@ -106,16 +106,26 @@ function EditedDateCell({ row }: { row: ProductRow }) {
   )
 }
 
+const codeColumn: DataTableColumn<ProductRow> = {
+  id: 'code',
+  header: 'Код',
+  width: 84,
+  enableSorting: true,
+  className: 'catalog-sku-column',
+  cell: (row) => <span className="catalog-row-sku">{row.internalCode ?? '—'}</span>,
+}
+
 const skuColumn: DataTableColumn<ProductRow> = {
   id: 'sku',
   header: 'Артикул',
   width: 92,
   enableSorting: true,
   className: 'catalog-sku-column',
-  cell: (row) => <span className="catalog-row-sku">{row.sku}</span>,
+  cell: (row) => <span className="catalog-row-sku">{row.supplierSku ?? '—'}</span>,
 }
 
 export const productsColumns: DataTableColumn<ProductRow>[] = [
+  codeColumn,
   skuColumn,
   { id: 'name', header: 'Товар', width: 228, fill: true, enableSorting: true, cell: (row) => <ProductIdentity row={row} /> },
   { id: 'edited', header: 'Редагування', width: 138, enableSorting: true, sortDescFirst: true, cell: (row) => <EditedStatus row={row} /> },
@@ -151,7 +161,8 @@ export const productsColumns: DataTableColumn<ProductRow>[] = [
 ]
 
 export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [
-  { ...skuColumn, width: 80 },
+  { ...codeColumn, width: 68 },
+  { ...skuColumn, width: 78 },
   {
     id: 'product', header: 'Товар', width: 146, fill: true,
     cell: (row) => (

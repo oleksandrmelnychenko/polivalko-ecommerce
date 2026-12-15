@@ -60,7 +60,7 @@ internal static class CatalogFileParser
             .Where(r => r.Any(c => !string.IsNullOrWhiteSpace(c)))
             .Select((row, i) => new NavkoloProductRecord(
                 Cell(row, idColumn),
-                Cell(row, "sku"),
+                Cell(row, "sku") ?? Cell(row, "code"),
                 Cell(row, "name"),
                 Cell(row, "group"),
                 Number(row, "price", i + 2),
@@ -69,7 +69,7 @@ internal static class CatalogFileParser
                 Cell(row, "brand"),
                 Cell(row, "variant_group"),
                 Cell(row, "variant_label"),
-                Cell(row, "description")))
+                Cell(row, "description"), SourceCode: Cell(row, "code")))
             .ToList();
     }
 

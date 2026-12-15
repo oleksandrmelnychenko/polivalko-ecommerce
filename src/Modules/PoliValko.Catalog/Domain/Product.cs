@@ -6,6 +6,8 @@ public sealed class Product
 
     public required string NavkoloId { get; init; }
 
+    public string? SourceCode { get; set; }
+
     public required string Sku { get; set; }
 
     public required string Name { get; set; }

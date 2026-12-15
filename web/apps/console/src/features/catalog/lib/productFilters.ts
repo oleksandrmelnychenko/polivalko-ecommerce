@@ -73,6 +73,8 @@ export const PRODUCT_SORT_VALUES: readonly ProductSort[] = [
   'relevance',
   'name_asc',
   'name_desc',
+  'code_asc',
+  'code_desc',
   'sku_asc',
   'sku_desc',
   'price_asc',
@@ -96,6 +98,8 @@ export const PRODUCT_SORT_VALUES: readonly ProductSort[] = [
 export const PRODUCT_SORT_OPTIONS: { value: ProductSort; label: string }[] = [
   { value: 'name_asc', label: 'Назва (А → Я)' },
   { value: 'name_desc', label: 'Назва (Я → А)' },
+  { value: 'code_asc', label: 'Код (А → Я)' },
+  { value: 'code_desc', label: 'Код (Я → А)' },
   { value: 'sku_asc', label: 'Артикул (А → Я)' },
   { value: 'sku_desc', label: 'Артикул (Я → А)' },
   { value: 'price_desc', label: 'Спочатку дорожчі' },
@@ -180,6 +184,10 @@ export function productSortToSorting(sort: ProductSort | ''): DataTableSortingSt
       return [{ id: 'name', desc: false }]
     case 'name_desc':
       return [{ id: 'name', desc: true }]
+    case 'code_asc':
+      return [{ id: 'code', desc: false }]
+    case 'code_desc':
+      return [{ id: 'code', desc: true }]
     case 'sku_asc':
       return [{ id: 'sku', desc: false }]
     case 'sku_desc':
@@ -219,6 +227,8 @@ export function sortingToProductSort(sorting: DataTableSortingState): ProductSor
   switch (first.id) {
     case 'name':
       return first.desc ? 'name_desc' : 'name_asc'
+    case 'code':
+      return first.desc ? 'code_desc' : 'code_asc'
     case 'sku':
       return first.desc ? 'sku_desc' : 'sku_asc'
     case 'price':

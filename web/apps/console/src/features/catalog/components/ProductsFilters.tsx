@@ -169,7 +169,7 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
           <TextInput
             className="products-toolbar-search"
             aria-label="Пошук товарів"
-            placeholder="Пошук за всіма полями: назва, артикул, штрихкод, бренд, категорія, опис, характеристики…"
+            placeholder="Пошук за всіма полями: назва, код, артикул, штрихкод, бренд, категорія, опис, характеристики…"
             value={search.text}
             leftSection={<IconSearch size={16} stroke={1.7} />}
             rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}

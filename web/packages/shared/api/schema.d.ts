@@ -7035,6 +7035,8 @@ export interface components {
             /** Format: date-time */
             editedAt?: null | string;
             editedBy?: null | string;
+            internalCode?: null | string;
+            supplierSku?: null | string;
         };
         ConsoleRedirectDto: {
             /** Format: uuid */
@@ -24803,7 +24805,7 @@ export interface operations {
                 price?: string;
                 /** @description auto | warehouse_only | force_in_stock | force_out_of_stock */
                 availabilityMode?: string;
-                /** @description relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir) */
+                /** @description relevance | name_asc | name_desc | code_asc | code_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir) */
                 sort?: string;
                 /** @description asc | desc */
                 sortDir?: string;

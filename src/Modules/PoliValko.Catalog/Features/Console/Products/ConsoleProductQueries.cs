@@ -23,6 +23,26 @@ internal static class ConsoleProductQueries
         return (tracking ? query : query.AsNoTracking()).FirstOrDefaultAsync(p => p.Id == id, ct);
     }
 
+    // Archive imports encode the store code in NavkoloId. API imports use a UUID
+    // and supply the store code independently. Sku may be a legacy code fallback.
+    internal sealed record Identifiers(Guid Id, string? Code, string? Article);
+
+    internal static Task<List<Identifiers>> LoadIdentifiersAsync(IQueryable<Product> products, CancellationToken ct) =>
+        products.Select(p => ResolveIdentifiers(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
+            p.Attributes.Where(a => a.Name.Trim().ToLower() == "артикул dntrade" && a.Value.Trim() != "")
+                .OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
+                .Select(a => a.Value).FirstOrDefault())).ToListAsync(ct);
+
+    private static Identifiers ResolveIdentifiers(Guid id, string externalId, string? sourceCode, string sku, string? archiveArticle)
+    {
+        const string prefix = "dntrade-code:";
+        var code = externalId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? externalId[prefix.Length..].Trim() : sourceCode?.Trim();
+        var article = archiveArticle?.Trim() ?? sku.Trim();
+        return new(id, string.IsNullOrEmpty(code) ? null : code,
+            string.IsNullOrEmpty(article) || (archiveArticle is null && article == code) ? null : article);
+    }
+
     public static async Task<List<ConsoleProductListItemDto>> ProjectListItemsAsync(PoliValkoDbContext db, IQueryable<Product> products, DateTimeOffset now, CancellationToken ct)
     {
         var rows = await products
@@ -46,7 +66,11 @@ internal static class ConsoleProductQueries
                 p.UpdatedAt,
                 p.CreatedAt,
                 p.EditedAt,
-                p.EditedBy))
+                p.EditedBy,
+                ResolveIdentifiers(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
+                    p.Attributes.Where(a => a.Name.Trim().ToLower() == "артикул dntrade" && a.Value.Trim() != "")
+                        .OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
+                        .Select(a => a.Value).FirstOrDefault())))
             .ToListAsync(ct);
         if (rows.Count == 0)
         {
@@ -210,7 +234,8 @@ internal static class ConsoleProductQueries
         DateTimeOffset UpdatedAt,
         DateTimeOffset CreatedAt,
         DateTimeOffset? EditedAt,
-        string? EditedBy)
+        string? EditedBy,
+        Identifiers Codes)
     {
         public ConsoleProductListItemDto ToDto(
             IReadOnlyList<ConsoleProductLabelDto> labels,
@@ -223,6 +248,6 @@ internal static class ConsoleProductQueries
                 ReservedQuantity, Math.Max(0m, Stock - ReservedQuantity), WarehouseOrgId, WarehouseStoreId, warehouseStoreTitle,
                 OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt, AvailabilityMode,
                 lastCostPrice is { } cost ? MoneyDto.Hryvnia(cost) : null, lastCostDay,
-                EditedAt, EditedBy);
+                EditedAt, EditedBy, Codes.Code, Codes.Article);
     }
 }

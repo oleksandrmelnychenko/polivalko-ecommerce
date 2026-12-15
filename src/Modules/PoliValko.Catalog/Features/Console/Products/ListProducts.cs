@@ -228,9 +228,22 @@ internal static class ListProducts
             return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, rankedIds.Count, page, now, ct));
         }
 
-        // Ukrainian natural collation sorts (Name, Sku, Category, Visible)
+        if (sort is ConsoleProductSort.CodeAsc or ConsoleProductSort.CodeDesc
+            or ConsoleProductSort.SkuAsc or ConsoleProductSort.SkuDesc)
+        {
+            var identifiers = await ConsoleProductQueries.LoadIdentifiersAsync(products, ct);
+            var byCode = sort is ConsoleProductSort.CodeAsc or ConsoleProductSort.CodeDesc;
+            var keys = identifiers.Select(i => new { i.Id, Value = (byCode ? i.Code : i.Article) ?? "" })
+                .OrderBy(k => k.Value.Length == 0);
+            var ordered = sort is ConsoleProductSort.CodeDesc or ConsoleProductSort.SkuDesc
+                ? keys.ThenByDescending(k => k.Value, UkrainianSort.NaturalIgnoreCase)
+                : keys.ThenBy(k => k.Value, UkrainianSort.NaturalIgnoreCase);
+            var pageIds = ordered.ThenBy(k => k.Id).Skip(page.Skip).Take(page.PageSize).Select(k => k.Id).ToList();
+            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, identifiers.Count, page, now, ct));
+        }
+
+        // Ukrainian natural collation sorts (Name, Category, Visible)
         if (sort is ConsoleProductSort.NameAsc or ConsoleProductSort.NameDesc
-            or ConsoleProductSort.SkuAsc or ConsoleProductSort.SkuDesc
             or ConsoleProductSort.CategoryAsc or ConsoleProductSort.CategoryDesc
             or ConsoleProductSort.VisibleAsc or ConsoleProductSort.VisibleDesc
             or ConsoleProductSort.Relevance)
@@ -241,7 +254,6 @@ internal static class ListProducts
                     p.Id,
                     p.DisplayName,
                     p.Name,
-                    p.Sku,
                     p.IsVisible,
                     CategoryName = c.Name,
                 })
@@ -251,14 +263,6 @@ internal static class ListProducts
             {
                 ConsoleProductSort.NameDesc => keys
                     .OrderByDescending(k => UkrainianSort.EffectiveTitle(k.DisplayName, k.Name), UkrainianSort.NaturalIgnoreCase)
-                    .ThenBy(k => k.Id)
-                    .Select(k => k.Id),
-                ConsoleProductSort.SkuAsc => keys
-                    .OrderBy(k => k.Sku, UkrainianSort.NaturalIgnoreCase)
-                    .ThenBy(k => k.Id)
-                    .Select(k => k.Id),
-                ConsoleProductSort.SkuDesc => keys
-                    .OrderByDescending(k => k.Sku, UkrainianSort.NaturalIgnoreCase)
                     .ThenBy(k => k.Id)
                     .Select(k => k.Id),
                 ConsoleProductSort.CategoryAsc => keys

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -16,6 +17,58 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
     private const string Products = "/api/v1/console/catalog/products";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Archive_code_is_not_a_supplier_article_and_preserves_leading_zeroes()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var tag = Guid.NewGuid().ToString("N")[..9];
+        var product = await api.AddProductAsync("hospodarchi-tovary", $"Лопата {tag}", 80m);
+        var code = $"00{tag}";
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            UPDATE catalog.products SET navkolo_id = { "dntrade-code:" + code }, sku = {code} WHERE id = {product.Id}
+            """, Ct));
+        var row = (await ListAsync(admin, $"q={code}")).Items.First();
+        row.Id.ShouldBe(product.Id);
+        row.InternalCode.ShouldBe(code);
+        row.SupplierSku.ShouldBeNull();
+        var article = $"H{tag}";
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO catalog.product_attributes (id, product_id, name, value, sort_order)
+            VALUES ({Guid.NewGuid()}, {product.Id}, 'Артикул DNTrade', {article}, 0)
+            """, Ct));
+        (await ListAsync(admin, $"q={code}")).Items.First().SupplierSku.ShouldBe(article);
+    }
+
+    [Fact]
+    public async Task Internal_code_and_supplier_article_are_separate_searchable_and_sortable_after_sync()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var tag = Guid.NewGuid().ToString("N")[..9];
+        var first = await api.AddProductAsync("hospodarchi-tovary", $"Інвентар {tag}", 80m);
+        var second = await api.AddProductAsync("hospodarchi-tovary", $"Інвентар {tag}", 80m);
+        var row = new NavkoloProductRecord(first.NavkoloId, $"ART{tag}9", first.Name, "Все для поливу", 80, null, 7, SourceCode: $"00{tag}2");
+        var other = row with { NavkoloId = second.NavkoloId, Sku = $"ART{tag}1", SourceCode = $"00{tag}8" };
+        foreach (var record in new[] { row, row with { SourceCode = null } })
+        {
+            var sync = await api.WithScopeAsync(s => s.GetRequiredService<ICatalogImporter>().ImportProductsAsync([record, other], Ct));
+            sync.Errors.ShouldBeEmpty();
+        }
+
+        foreach (var term in new[] { row.SourceCode, row.Sku })
+        {
+            var hit = (await ListAsync(admin, $"q={term}")).Items.First();
+            hit.Id.ShouldBe(first.Id);
+            hit.InternalCode.ShouldBe(row.SourceCode);
+            hit.SupplierSku.ShouldBe(row.Sku);
+        }
+        foreach (var sort in new[] { "code_asc", "code_desc", "sku_asc", "sku_desc" })
+        {
+            var result = await ListAsync(admin, $"q={tag}&sort={sort}");
+            result.Items.Where(x => x.Id == first.Id || x.Id == second.Id).Select(x => x.Id).ToArray()
+                .ShouldBe(sort is "code_asc" or "sku_desc" ? new[] { first.Id, second.Id } : new[] { second.Id, first.Id });
+        }
+    }
 
     [Fact]
     public async Task Below_cost_combines_with_description_and_search_filters()

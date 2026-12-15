@@ -313,6 +313,7 @@ internal sealed class CatalogSearchIndex : IDisposable
                 p.Id,
                 p.Sku,
                 p.NavkoloId,
+                p.SourceCode,
                 p.NavkoloGroupRef,
                 p.Name,
                 p.DisplayName,
@@ -460,6 +461,7 @@ internal sealed class CatalogSearchIndex : IDisposable
                 p.Id,
                 p.Sku,
                 p.NavkoloId,
+                p.SourceCode,
                 p.NavkoloGroupRef,
                 p.Name,
                 p.DisplayName,
@@ -604,6 +606,11 @@ internal sealed class CatalogSearchIndex : IDisposable
 
         var barcodes = new List<string>();
         var secondaryCodes = new List<string>();
+        if (!string.IsNullOrWhiteSpace(p.SourceCode))
+        {
+            secondaryCodes.Add(p.SourceCode);
+            fields.Add(new SearchFieldInput(SearchFieldKind.Code, p.SourceCode));
+        }
 
         if (!string.IsNullOrWhiteSpace(p.NavkoloId))
         {
@@ -1026,6 +1033,7 @@ internal sealed class CatalogSearchIndex : IDisposable
         Guid Id,
         string Sku,
         string NavkoloId,
+        string? SourceCode,
         string? NavkoloGroupRef,
         string Name,
         string? DisplayName,

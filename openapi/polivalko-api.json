@@ -17689,7 +17689,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)",
+            "description": "relevance | name_asc | name_desc | code_asc | code_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)",
             "schema": {
               "type": "string"
             }
@@ -30066,6 +30066,18 @@
             "format": "date-time"
           },
           "editedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supplierSku": {
             "type": [
               "null",
               "string"

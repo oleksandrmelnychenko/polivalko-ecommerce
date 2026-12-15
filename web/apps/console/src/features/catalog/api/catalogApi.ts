@@ -31,6 +31,8 @@ export type ProductSort =
   | 'relevance'
   | 'name_asc'
   | 'name_desc'
+  | 'code_asc'
+  | 'code_desc'
   | 'sku_asc'
   | 'sku_desc'
   | 'price_asc'

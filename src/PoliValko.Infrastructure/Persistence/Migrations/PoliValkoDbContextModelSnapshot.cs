@@ -554,6 +554,10 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("navkolo_group_ref");
 
+                    b.Property<string>("SourceCode")
+                        .HasColumnType("text")
+                        .HasColumnName("source_code");
+
                     b.Property<string>("NavkoloId")
                         .IsRequired()
                         .HasMaxLength(100)
