@@ -18,6 +18,7 @@ import {
 } from './lib/accountingSearch'
 import type { AccountingProductLookup } from './BarcodeScannerBar'
 import { Grid } from './RegisterTable'
+import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { kindName, money, read, statusNames, useRegister, type Page } from './api'
 
 const historySortOptions = [
@@ -59,6 +60,7 @@ export function ProductHistory() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
+  const { openDocument } = useRowNavigate()
   const navState = location.state as {
     backTo?: unknown
     backLabel?: unknown
@@ -247,11 +249,21 @@ export function ProductHistory() {
     )
   }
   const hasFilters = Boolean(activeQuery || params.get('q') || statusParam || dateRange.from || dateRange.to || sortValue !== 'day_desc')
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={Math.ceil(result.total / 50)}
+      isLoading={data.isFetching}
+      onPageChange={(p) => updateParams({ page: p > 1 ? String(p) : null }, false)}
+      onRefresh={data.reload}
+    />
+  )
 
   return (
     <Stack gap="sm" className="ledger-workspace">
       {header}
-      <section className="ledger-card">
+      <section className="ledger-card product-history-card">
         <header className="ledger-card-head">
           <Title order={2}>{result.items[0]?.title || 'Історія товару'}</Title>
           <Text size="sm" c="dimmed">
@@ -309,14 +321,7 @@ export function ProductHistory() {
                   Скинути
                 </Button>
               )}
-              <Paginator
-                page={page}
-                pageSize={50}
-                totalPages={Math.ceil(result.total / 50)}
-                isLoading={data.isFetching}
-                onPageChange={(p) => updateParams({ page: p > 1 ? String(p) : null }, false)}
-                onRefresh={data.reload}
-              />
+              {pager}
             </>
           }
         >
@@ -345,26 +350,36 @@ export function ProductHistory() {
           />
         </FilterBar>
         {items.length ? (
-          <Grid columns={['Дата', 'Документ', 'Статус', 'Товар у документі', 'Склад', 'Кількість', 'Ціна', 'Сума']}>
-            {items.map((r) => (
-              <Table.Tr key={r.documentId + ':' + r.position}>
-                <Table.Td>{r.day || '—'}</Table.Td>
-                <Table.Td>
-                  <DocumentLink id={r.documentId}>
-                    {kindName(r)} № {r.number || '—'}
-                  </DocumentLink>
-                </Table.Td>
-                <Table.Td>{statusNames[r.status ?? ''] ?? r.status ?? '—'}</Table.Td>
-                <Table.Td>
-                  {r.title} {r.sku}
-                </Table.Td>
-                <Table.Td>{r.store ?? '—'}</Table.Td>
-                <Table.Td>{r.quantity ?? '—'}</Table.Td>
-                <Table.Td>{money(r.price)}</Table.Td>
-                <Table.Td>{money(r.total, r.currency)}</Table.Td>
-              </Table.Tr>
-            ))}
-          </Grid>
+          <>
+            <Grid columns={['Дата', 'Документ', 'Сума', 'Кількість', 'Ціна', 'Статус', 'Товар у документі', 'Склад']}>
+              {items.map((r) => (
+                <Table.Tr
+                  key={r.documentId + ':' + r.position}
+                  className="app-row-clickable"
+                  onClick={(e) => {
+                    if (isInteractiveClick(e)) return
+                    openDocument(r.documentId)
+                  }}
+                >
+                  <Table.Td className="ledger-number">{r.day || '—'}</Table.Td>
+                  <Table.Td>
+                    <DocumentLink id={r.documentId}>
+                      {kindName(r)} № {r.number || '—'}
+                    </DocumentLink>
+                  </Table.Td>
+                  <Table.Td className="register-money">{money(r.total, r.currency)}</Table.Td>
+                  <Table.Td className="ledger-number" style={{ textAlign: 'right' }}>{r.quantity ?? '—'}</Table.Td>
+                  <Table.Td className="ledger-number" style={{ textAlign: 'right' }}>{money(r.price)}</Table.Td>
+                  <Table.Td>{statusNames[r.status ?? ''] ?? r.status ?? '—'}</Table.Td>
+                  <Table.Td>
+                    {r.title} {r.sku}
+                  </Table.Td>
+                  <Table.Td>{r.store ?? '—'}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Grid>
+            <div className="app-table-bottom-pager">{pager}</div>
+          </>
         ) : (
           <PageState kind="empty" title="Записів за цими умовами немає" />
         )}

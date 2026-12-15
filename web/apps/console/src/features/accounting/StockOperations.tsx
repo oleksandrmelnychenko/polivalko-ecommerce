@@ -29,6 +29,7 @@ import {
   type ScanOutcome,
 } from './BarcodeScannerBar'
 import { applyDateRangeChange, normalizeDateRange, useAccountingAsyncSelect } from './lib/accountingSearch'
+import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { conflictsWithShopReservation } from './lib/stockImpact'
 import { formatKopecks, money, read, remove, save, statusNames, stockOperationNames, useRegister, writeOffReasons, type Doc, type Page, type Ref } from './api'
 
@@ -125,6 +126,7 @@ const stockOpIncomeSortOptions = [
 // Journal of one kind of stock operation with drafts first-class, like the invoice journals.
 export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind; headerPrefix?: ReactNode }) {
   const [params, setParams] = useSearchParams()
+  const { openDocument } = useRowNavigate()
   const [create, setCreate] = useState(false)
   const [purchase, setPurchase] = useState(false)
   const { can } = usePermissions()
@@ -187,6 +189,16 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
   const showStoreFilter = stores.length > 1 || Boolean(storeParam)
   const activeExtraCount = [dateRange.from, dateRange.to, statusParam, showStoreFilter ? storeParam : null].filter(Boolean).length
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || activeExtraCount > 0 || sortValue !== 'day_desc')
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={query.data && Math.ceil(query.data.total / 50)}
+      isLoading={query.isFetching}
+      onPageChange={(p) => change('page', p > 1 ? String(p) : '')}
+      onRefresh={() => { query.reload(); drafts.reload() }}
+    />
+  )
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
       <PageHeader title={text.title} actions={headerPrefix || showDrafts || canEdit ? (
@@ -227,7 +239,7 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
           )}
         </Group>
       ) : undefined} />
-      <section className="ledger-card" aria-label={text.heading}>
+      <section className={kind === 'income' ? 'ledger-card stock-ops-income' : 'ledger-card'} aria-label={text.heading}>
         <FilterBar
           label="Фільтри операцій"
           activeCount={activeExtraCount}
@@ -282,14 +294,7 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
                   Записів · {query.data.total.toLocaleString('uk-UA')}
                 </span>
               )}
-              <Paginator
-                page={page}
-                pageSize={50}
-                totalPages={query.data && Math.ceil(query.data.total / 50)}
-                isLoading={query.isFetching}
-                onPageChange={(p) => change('page', p > 1 ? String(p) : '')}
-                onRefresh={() => { query.reload(); drafts.reload() }}
-              />
+              {pager}
             </>
           }
         >
@@ -328,17 +333,27 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
         </FilterBar>
         {query.data ? (
           query.data.total ? (
-            <Grid columns={['Номер', 'Дата', 'Організація', 'Стан документа', ...(kind === 'income' ? ['Сума'] : [])]}>
-              {query.data.items.map((d) => (
-                <Table.Tr key={d.id}>
-                  <Table.Td data-label="Номер"><DocumentLink id={d.id}>№ {d.number || d.sourceId}</DocumentLink></Table.Td>
-                  <Table.Td data-label="Дата" className="ledger-number">{d.day ?? '—'}</Table.Td>
-                  <Table.Td data-label="Організація">{d.organization || '—'}</Table.Td>
-                  <Table.Td data-label="Стан документа"><DocumentStatus doc={d} /></Table.Td>
-                  {kind === 'income' && <Table.Td data-label="Сума" className="register-money">{money(d.amount, d.currency)}</Table.Td>}
-                </Table.Tr>
-              ))}
-            </Grid>
+            <>
+              <Grid columns={['Номер', 'Дата', ...(kind === 'income' ? ['Сума'] : []), 'Організація', 'Стан документа']}>
+                {query.data.items.map((d) => (
+                  <Table.Tr
+                    key={d.id}
+                    className="app-row-clickable"
+                    onClick={(e) => {
+                      if (isInteractiveClick(e)) return
+                      openDocument(d.id)
+                    }}
+                  >
+                    <Table.Td data-label="Номер"><DocumentLink id={d.id}>№ {d.number || d.sourceId}</DocumentLink></Table.Td>
+                    <Table.Td data-label="Дата" className="ledger-number">{d.day ?? '—'}</Table.Td>
+                    {kind === 'income' && <Table.Td data-label="Сума" className="register-money">{money(d.amount, d.currency)}</Table.Td>}
+                    <Table.Td data-label="Організація">{d.organization || '—'}</Table.Td>
+                    <Table.Td data-label="Стан документа"><DocumentStatus doc={d} /></Table.Td>
+                  </Table.Tr>
+                ))}
+              </Grid>
+              <div className="app-table-bottom-pager">{pager}</div>
+            </>
           ) : <PageState kind="empty" title={hasFilters ? 'Записів за цими умовами немає' : text.empty} />
         ) : <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />}
       </section>

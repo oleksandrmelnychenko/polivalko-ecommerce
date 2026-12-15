@@ -127,7 +127,7 @@ export function PartnerOffsets({
   }
 
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" className="partner-offsets-list">
       <Group justify="space-between" wrap="wrap">
         <Title order={2}>
           <MetricLabel icon={IconArrowsExchange}>Взаємозалік боргів</MetricLabel>
@@ -150,14 +150,14 @@ export function PartnerOffsets({
             : 'Проведених взаємозаліків немає.'}
         </Text>
       ) : (
-        <Grid columns={['Дата', 'Організація', 'До отримання', 'До сплати', 'Сума', 'Коментар', ...(canPost ? ['Дії'] : [])]}>
+        <Grid columns={['Дата', 'Сума', 'Організація', 'До отримання', 'До сплати', 'Коментар', ...(canPost ? ['Дії'] : [])]}>
           {query.data.offsets.map((row) => (
             <Table.Tr key={row.id}>
-              <Table.Td data-label="Дата">{row.day}</Table.Td>
+              <Table.Td data-label="Дата" className="ledger-number">{row.day}</Table.Td>
+              <Table.Td data-label="Сума" className="register-money">{money(row.amount, 'UAH')}</Table.Td>
               <Table.Td data-label="Організація">{row.organization}</Table.Td>
               <Table.Td data-label="До отримання">{row.receivableLabel}</Table.Td>
               <Table.Td data-label="До сплати">{row.payableLabel}</Table.Td>
-              <Table.Td data-label="Сума" className="register-money">{money(row.amount, 'UAH')}</Table.Td>
               <Table.Td data-label="Коментар">{row.isAutomatic ? 'Автоматично за поверненням до закупівлі' : row.note || '—'}</Table.Td>
               {canPost && (
                 <Table.Td data-label="Дії">

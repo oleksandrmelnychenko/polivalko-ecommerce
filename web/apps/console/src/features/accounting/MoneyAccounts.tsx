@@ -304,6 +304,16 @@ export function MoneyAccountsPage() {
   const hasMoreMenu =
     (canPay && transferAccounts.length > 0) ||
     (canEdit && primaryIsTx)
+  const txPager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={txQuery.data && Math.ceil(txQuery.data.total / 50)}
+      isLoading={txQuery.isFetching}
+      onPageChange={(p) => updateTxParams({ page: p > 1 ? String(p) : null }, false)}
+      onRefresh={reloadAll}
+    />
+  )
 
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
@@ -523,14 +533,7 @@ export function MoneyAccountsPage() {
                   Скинути
                 </Button>
               )}
-              <Paginator
-                page={page}
-                pageSize={50}
-                totalPages={txQuery.data && Math.ceil(txQuery.data.total / 50)}
-                isLoading={txQuery.isFetching}
-                onPageChange={(p) => updateTxParams({ page: p > 1 ? String(p) : null }, false)}
-                onRefresh={reloadAll}
-              />
+              {txPager}
             </>
           }
           search={
@@ -600,62 +603,65 @@ export function MoneyAccountsPage() {
         ) : !txQuery.data?.items.length ? (
           <PageState kind="empty" title="Операцій за обраними фільтрами немає" />
         ) : (
-          <Grid columns={['Дата', 'Каса / рахунок', 'Організація', 'Тип', 'Підстава', 'Категорія', 'Сума', 'Автор', ...(canPost ? ['Дії'] : [])]}>
-            {displayedTx.map((tx) => {
-              const inflow = Number(tx.amount) >= 0
-              return (
-                <Table.Tr key={tx.id}>
-                  <Table.Td data-label="Дата" className="ledger-number">
-                    {tx.day}
-                    {tx.valueDay && tx.valueDay !== tx.day && <Text size="xs" c="dimmed">За випискою {tx.valueDay}</Text>}
-                  </Table.Td>
-                  <Table.Td data-label="Каса / рахунок">
-                    <Text size="sm" fw={500}>{tx.accountTitle}</Text>
-                  </Table.Td>
-                  <Table.Td data-label="Організація">
-                    <Text size="sm" c="dimmed">{tx.organization || '—'}</Text>
-                  </Table.Td>
-                  <Table.Td data-label="Тип">
-                    <TableChip tone={inflow ? 'success' : 'neutral'} value={txKindLabels[tx.kind] ?? tx.kind} />
-                  </Table.Td>
-                  <Table.Td data-label="Підстава">
-                    <Text size="sm">{tx.reference}</Text>
-                  </Table.Td>
-                  <Table.Td data-label="Категорія">
-                    <Text size="xs" c={tx.category || tx.note ? undefined : 'dimmed'}>
-                      {[tx.category, tx.note].filter(Boolean).join(' · ') || '—'}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td data-label="Сума" className="register-money">
-                    <Text fw={600} c={inflow ? 'teal' : 'red'}>
-                      {inflow ? '+' : ''}{money(tx.amount, 'UAH')}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td data-label="Автор"><Text size="xs">{tx.createdBy}</Text></Table.Td>
-                  {canPost && (
-                    <Table.Td data-label="Дії">
-                      {tx.canDelete ? (
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          color="red"
-                          leftSection={<IconRotateClockwise size={13} />}
-                          onClick={() => {
-                            setDeleteError('')
-                            setDeletingTx(tx)
-                          }}
-                        >
-                          Скасувати
-                        </Button>
-                      ) : (
-                        <Text size="xs" c="dimmed">Через документ</Text>
-                      )}
+          <>
+            <Grid columns={['Дата', 'Сума', 'Каса / рахунок', 'Організація', 'Тип', 'Підстава', 'Категорія', 'Автор', ...(canPost ? ['Дії'] : [])]}>
+              {displayedTx.map((tx) => {
+                const inflow = Number(tx.amount) >= 0
+                return (
+                  <Table.Tr key={tx.id}>
+                    <Table.Td data-label="Дата" className="ledger-number">
+                      {tx.day}
+                      {tx.valueDay && tx.valueDay !== tx.day && <Text size="xs" c="dimmed">За випискою {tx.valueDay}</Text>}
                     </Table.Td>
-                  )}
-                </Table.Tr>
-              )
-            })}
-          </Grid>
+                    <Table.Td data-label="Сума" className="register-money">
+                      <Text fw={600} c={inflow ? 'teal' : 'red'}>
+                        {inflow ? '+' : ''}{money(tx.amount, 'UAH')}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td data-label="Каса / рахунок">
+                      <Text size="sm" fw={500}>{tx.accountTitle}</Text>
+                    </Table.Td>
+                    <Table.Td data-label="Організація">
+                      <Text size="sm" c="dimmed">{tx.organization || '—'}</Text>
+                    </Table.Td>
+                    <Table.Td data-label="Тип">
+                      <TableChip tone={inflow ? 'success' : 'neutral'} value={txKindLabels[tx.kind] ?? tx.kind} />
+                    </Table.Td>
+                    <Table.Td data-label="Підстава">
+                      <Text size="sm">{tx.reference}</Text>
+                    </Table.Td>
+                    <Table.Td data-label="Категорія">
+                      <Text size="xs" c={tx.category || tx.note ? undefined : 'dimmed'}>
+                        {[tx.category, tx.note].filter(Boolean).join(' · ') || '—'}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td data-label="Автор"><Text size="xs">{tx.createdBy}</Text></Table.Td>
+                    {canPost && (
+                      <Table.Td data-label="Дії">
+                        {tx.canDelete ? (
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            color="red"
+                            leftSection={<IconRotateClockwise size={13} />}
+                            onClick={() => {
+                              setDeleteError('')
+                              setDeletingTx(tx)
+                            }}
+                          >
+                            Скасувати
+                          </Button>
+                        ) : (
+                          <Text size="xs" c="dimmed">Через документ</Text>
+                        )}
+                      </Table.Td>
+                    )}
+                  </Table.Tr>
+                )
+              })}
+            </Grid>
+            <div className="app-table-bottom-pager">{txPager}</div>
+          </>
         )}
       </section>
 

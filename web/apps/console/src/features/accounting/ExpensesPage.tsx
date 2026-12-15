@@ -764,21 +764,21 @@ export function ExpensesPage() {
               <div className="metric-tile">
                 <MetricLabel icon={IconReceipt}>Операційні витрати</MetricLabel>
                 <strong>{money(report.operatingTotal, 'UAH')}</strong>
-                <span className="exp-kpi-sub">
-                  {Number(report.directCashTotal) > 0 && Number(report.accountExpensesTotal) > 0
-                    ? `Оборотні: ${money(report.accountExpensesTotal, 'UAH')} · Необоротні: ${money(report.directCashTotal, 'UAH')}`
-                    : Number(report.directCashTotal) > 0
-                      ? 'Усе з необоротних коштів (поза касами)'
-                      : ownerDrawNum > 0
-                        ? `Разом із власними: ${money(report.grandTotal, 'UAH')}`
-                        : `Період ${formatDayUk(report.from)} — ${formatDayUk(report.to)}`}
-                </span>
+                {Number(report.directCashTotal) > 0 && Number(report.accountExpensesTotal) > 0 ? (
+                  <span className="exp-kpi-sub">
+                    Оборотні: {money(report.accountExpensesTotal, 'UAH')} · Необоротні: {money(report.directCashTotal, 'UAH')}
+                  </span>
+                ) : Number(report.directCashTotal) > 0 ? (
+                  <span className="exp-kpi-sub">З необоротних коштів</span>
+                ) : ownerDrawNum > 0 ? (
+                  <span className="exp-kpi-sub">Разом із власними: {money(report.grandTotal, 'UAH')}</span>
+                ) : null}
               </div>
 
               <div className="metric-tile">
                 <MetricLabel icon={IconTarget}>План витрат</MetricLabel>
                 <strong>{planNum > 0 ? money(report.effectivePlan, 'UAH') : 'Не задано'}</strong>
-                {planNum > 0 ? (
+                {planNum > 0 && (
                   <>
                     <Progress
                       size="xs"
@@ -788,24 +788,21 @@ export function ExpensesPage() {
                     />
                     <span className="exp-kpi-sub" data-tone={planDiff != null && planDiff < 0 ? 'bad' : 'good'}>
                       {planDiff != null && planDiff < 0
-                        ? `Перевитрата на ${money(Math.abs(planDiff).toFixed(2), 'UAH')}`
-                        : `Залишок бюджету ${money((planDiff ?? 0).toFixed(2), 'UAH')} (${planPercent}%)`}
+                        ? `Перевитрата ${money(Math.abs(planDiff).toFixed(2), 'UAH')}`
+                        : `Залишок ${money((planDiff ?? 0).toFixed(2), 'UAH')} (${planPercent}%)`}
                     </span>
                   </>
-                ) : (
-                  <span className="exp-kpi-sub">Задайте план місяця або за статтями</span>
                 )}
               </div>
 
               <div className="metric-tile">
                 <MetricLabel icon={IconUserDollar}>Власні потреби</MetricLabel>
                 <strong>{money(report.ownerDrawTotal, 'UAH')}</strong>
-                <span className="exp-kpi-sub">Окремо від операційних витрат магазину</span>
               </div>
 
               <div className="metric-tile">
                 <MetricLabel icon={IconTrendingUp}>
-                  {netResult != null ? 'Чистий залишок (В.П. − витрати)' : 'Валовий прибуток (В.П.)'}
+                  {netResult != null ? 'Чистий залишок' : 'Валовий прибуток (В.П.)'}
                 </MetricLabel>
                 <strong style={netResult != null && netResult < 0 ? { color: '#b42318' } : undefined}>
                   {netResult != null ? money(netResult.toFixed(2), 'UAH') : 'Не вказано'}
@@ -815,13 +812,9 @@ export function ExpensesPage() {
                     В.П. {money(gpNum.toFixed(2), 'UAH')}
                     {Number(report.salesRevenue) > 0 && ` · Продажі ${money(report.salesRevenue, 'UAH')}`}
                   </span>
-                ) : (
-                  <span className="exp-kpi-sub">
-                    {Number(report.salesRevenue) > 0
-                      ? `Продажі за накладними: ${money(report.salesRevenue, 'UAH')}`
-                      : 'Вкажіть В.П. місяця для розрахунку чистого залишку'}
-                  </span>
-                )}
+                ) : Number(report.salesRevenue) > 0 ? (
+                  <span className="exp-kpi-sub">Продажі: {money(report.salesRevenue, 'UAH')}</span>
+                ) : null}
                 {canManage && report.month && (
                   <Button
                     size="compact-xs"

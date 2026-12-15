@@ -17,6 +17,7 @@ import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { normalizeDateRange } from './lib/accountingSearch'
+import { isInteractiveClick } from './lib/rowNav'
 import { Grid } from './RegisterTable'
 import { DOCUMENTS_PATH, OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
@@ -118,6 +119,7 @@ function DocumentDetails({
 }) {
   const { me, permissions } = useAuth()
   const { can } = usePermissions()
+  const navigate = useNavigate()
   const cashierOnly = isCashierOnlyUser(me, permissions)
   const canOpenPartner = !cashierOnly && can(PermissionKeys.Accounting.View)
   const canOpenProductHistory = !cashierOnly && can(PermissionKeys.Accounting.View)
@@ -286,22 +288,34 @@ function DocumentDetails({
         <section className="ledger-card doc-lines">
           <header className="ledger-card-head"><h2><MetricLabel icon={IconBox}>Товари</MetricLabel></h2><TableChip value={lines.length} /></header>
           <Grid columns={['№', 'Товар', 'Артикул', 'Склад', 'Кількість', 'Ціна', 'Сума']}>
-            {lines.map((l) => (
-              <Table.Tr key={l.position}>
+            {lines.map((l) => {
+              const historyUrl =
+                l.productRef && canOpenProductHistory
+                  ? '/warehouse/product-history?' +
+                    new URLSearchParams({ account: d.sourceAccount, productRef: l.productRef })
+                  : null
+              const historyState = {
+                backTo: `${DOCUMENTS_PATH}/${d.id}`,
+                backLabel: (kindName(d) || 'Документ') + (d.number ? ` № ${d.number}` : ''),
+                ...(documentBackground ? { documentBackground } : {}),
+              }
+              return (
+              <Table.Tr
+                key={l.position}
+                className={historyUrl ? 'app-row-clickable' : undefined}
+                onClick={
+                  historyUrl
+                    ? (e) => {
+                        if (isInteractiveClick(e)) return
+                        navigate(historyUrl, { state: historyState })
+                      }
+                    : undefined
+                }
+              >
                 <Table.Td data-label="№" className="ledger-number">{l.position}</Table.Td>
                 <Table.Td>
-                  {l.productRef && canOpenProductHistory ? (
-                    <Link
-                      to={
-                        '/warehouse/product-history?' +
-                        new URLSearchParams({ account: d.sourceAccount, productRef: l.productRef })
-                      }
-                      state={{
-                        backTo: `${DOCUMENTS_PATH}/${d.id}`,
-                        backLabel: (kindName(d) || 'Документ') + (d.number ? ` № ${d.number}` : ''),
-                        ...(documentBackground ? { documentBackground } : {}),
-                      }}
-                    >
+                  {historyUrl ? (
+                    <Link to={historyUrl} state={historyState}>
                       {l.product || l.productRef}
                     </Link>
                   ) : (
@@ -325,7 +339,8 @@ function DocumentDetails({
                 <Table.Td data-label="Ціна" className="ledger-number">{money(l.price)}</Table.Td>
                 <Table.Td data-label="Сума" className="ledger-number">{money(l.total, d.currency)}</Table.Td>
               </Table.Tr>
-            ))}
+              )
+            })}
           </Grid>
         </section>
       )}
@@ -443,6 +458,16 @@ function Register({ section }: { section: string }) {
   }
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || dateRange.from || dateRange.to || params.get('status') || typeValue || sortValue !== 'day_desc')
   const createLabel = supplier ? 'Повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={query.data && Math.ceil(query.data.total / 50)}
+      isLoading={query.isFetching}
+      onPageChange={(p) => change('page', p > 1 ? String(p) : '')}
+      onRefresh={query.reload}
+    />
+  )
   return (
     <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? (supplier ? 'in' : undefined)}>
       <PageHeader title={title} actions={editableKind ? (
@@ -483,8 +508,7 @@ function Register({ section }: { section: string }) {
                   Записів · {query.data.total.toLocaleString('uk-UA')}
                 </span>
               )}
-              <Paginator page={page} pageSize={50} totalPages={query.data && Math.ceil(query.data.total / 50)}
-                isLoading={query.isFetching} onPageChange={(p) => change('page', p > 1 ? String(p) : '')} onRefresh={query.reload} />
+              {pager}
             </>
           }
           search={
@@ -550,7 +574,10 @@ function Register({ section }: { section: string }) {
         />
         {query.data ? (
           query.data.total
-            ? <DocTable rows={query.data.items} direction={supplier ? 'in' : direction} balanceLabel={supplier ? 'До отримання' : undefined} separateNumber />
+            ? <>
+                <DocTable rows={query.data.items} direction={supplier ? 'in' : direction} balanceLabel={supplier ? 'До отримання' : undefined} separateNumber />
+                <div className="app-table-bottom-pager">{pager}</div>
+              </>
             : <PageState kind="empty" title="Записів за цими умовами немає" />
         ) : (
           <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />

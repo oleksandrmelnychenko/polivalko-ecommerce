@@ -30,6 +30,7 @@ import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { TableChip } from '@/shared/ui/TableChip'
 import { normalizeDateRange, useAccountingAsyncSelect } from './lib/accountingSearch'
+import { isInteractiveClick } from './lib/rowNav'
 import { BarcodeScannerBar, formatPriceInput, incrementLineQuantity, searchAccountingProducts, type AccountingProductLookup, type ScanOutcome } from './BarcodeScannerBar'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
 import { Grid } from './RegisterTable'
@@ -222,6 +223,16 @@ export function PaymentBillsPage() {
 
   const data = query.data
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || statusFilter || dateRange.from || dateRange.to)
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={data ? Math.ceil(data.total / 50) : undefined}
+      isLoading={query.isFetching}
+      onPageChange={(p) => updateParams({ page: p > 1 ? String(p) : null }, false)}
+      onRefresh={query.reload}
+    />
+  )
 
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
@@ -236,7 +247,7 @@ export function PaymentBillsPage() {
         }
       />
 
-      <section className="ledger-card" aria-label="Рахунки на оплату">
+      <section className="ledger-card payment-bills-card" aria-label="Рахунки на оплату">
         <FilterBar
           label="Фільтри рахунків"
           search={
@@ -312,65 +323,68 @@ export function PaymentBillsPage() {
                 </Button>
               )}
               {data && <span className="app-filter-summary">Рахунків · {data.total.toLocaleString('uk-UA')}</span>}
-              <Paginator
-                page={page}
-                pageSize={50}
-                totalPages={data ? Math.ceil(data.total / 50) : undefined}
-                isLoading={query.isFetching}
-                onPageChange={(p) => updateParams({ page: p > 1 ? String(p) : null }, false)}
-                onRefresh={query.reload}
-              />
+              {pager}
             </>
           }
         />
 
         {data ? (
           data.items.length > 0 ? (
-            <Grid columns={['Номер', 'Дата', 'Платник', 'ЄДРПОУ', 'Телефон', 'Організація (ФОП)', 'Позицій', 'Сума', 'Статус', '']}>
-              {data.items.map((row) => {
-                const st = STATUS_META[row.status] ?? { label: row.status, tone: 'neutral' as const }
-                return (
-                  <Table.Tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => setOpenedId(row.id)}>
-                    <Table.Td data-label="Номер" fw={600}>
-                      {row.number}
-                    </Table.Td>
-                    <Table.Td data-label="Дата" className="ledger-number">{row.day}</Table.Td>
-                    <Table.Td data-label="Платник">
-                      <strong>{row.buyerName}</strong>
-                    </Table.Td>
-                    <Table.Td data-label="ЄДРПОУ" className="ledger-number">
-                      {row.buyerTaxId || '—'}
-                    </Table.Td>
-                    <Table.Td data-label="Телефон" className="ledger-number">
-                      {row.buyerPhone || '—'}
-                    </Table.Td>
-                    <Table.Td data-label="Організація (ФОП)">{row.organization}</Table.Td>
-                    <Table.Td data-label="Позицій" className="ledger-number">
-                      {row.lineCount}
-                    </Table.Td>
-                    <Table.Td data-label="Сума" className="ledger-number" fw={600}>
-                      {money(row.total.toFixed(2), 'UAH')}
-                    </Table.Td>
-                    <Table.Td data-label="Статус">
-                      <TableChip dot tone={st.tone} value={st.label} />
-                    </Table.Td>
-                    <Table.Td onClick={(e) => e.stopPropagation()}>
-                      <Tooltip label="Друк рахунку з QR НБУ">
-                        <ActionIcon
-                          variant="default"
-                          size="sm"
-                          loading={printingId === row.id}
-                          aria-label={`Друкувати рахунок ${row.number}`}
-                          onClick={() => void quickPrint(row)}
-                        >
-                          <IconQrcode size={15} />
-                        </ActionIcon>
-                      </Tooltip>
-                    </Table.Td>
-                  </Table.Tr>
-                )
-              })}
-            </Grid>
+            <>
+              <Grid columns={['Номер', 'Дата', 'Сума', 'Платник', 'ЄДРПОУ', 'Телефон', 'Організація (ФОП)', 'Позицій', 'Статус', '']}>
+                {data.items.map((row) => {
+                  const st = STATUS_META[row.status] ?? { label: row.status, tone: 'neutral' as const }
+                  return (
+                    <Table.Tr
+                      key={row.id}
+                      className="app-row-clickable"
+                      onClick={(e) => {
+                        if (isInteractiveClick(e)) return
+                        setOpenedId(row.id)
+                      }}
+                    >
+                      <Table.Td data-label="Номер" fw={600}>
+                        {row.number}
+                      </Table.Td>
+                      <Table.Td data-label="Дата" className="ledger-number">{row.day}</Table.Td>
+                      <Table.Td data-label="Сума" className="register-money">
+                        {money(row.total.toFixed(2), 'UAH')}
+                      </Table.Td>
+                      <Table.Td data-label="Платник">
+                        <strong>{row.buyerName}</strong>
+                      </Table.Td>
+                      <Table.Td data-label="ЄДРПОУ" className="ledger-number">
+                        {row.buyerTaxId || '—'}
+                      </Table.Td>
+                      <Table.Td data-label="Телефон" className="ledger-number">
+                        {row.buyerPhone || '—'}
+                      </Table.Td>
+                      <Table.Td data-label="Організація (ФОП)">{row.organization}</Table.Td>
+                      <Table.Td data-label="Позицій" className="ledger-number">
+                        {row.lineCount}
+                      </Table.Td>
+                      <Table.Td data-label="Статус">
+                        <TableChip dot tone={st.tone} value={st.label} />
+                      </Table.Td>
+                      <Table.Td onClick={(e) => e.stopPropagation()}>
+                        <Tooltip label="Друк рахунку з QR НБУ">
+                          <ActionIcon
+                            variant="default"
+                            size="sm"
+                            loading={printingId === row.id}
+                            aria-label={`Друкувати рахунок ${row.number}`}
+                            onClick={() => void quickPrint(row)}
+                          >
+                            <IconQrcode size={15} />
+                          </ActionIcon>
+                        </Tooltip>
+                      </Table.Td>
+                    </Table.Tr>
+                  )
+                })}
+              </Grid>
+              <div className="app-table-bottom-pager">{pager}</div>
+            </>
           ) : (
             <PageState
               kind="empty"

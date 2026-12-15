@@ -46,9 +46,12 @@
 .partner-block { padding: 14px 16px; }
 .partner-block h2, .partner-block p { margin: 0; }
 .partner-block > p { font-size: 14px; color: var(--mantine-color-gray-7); }
-.partner-block:has(.register-money) th:nth-last-child(2),
-.partner-block:has(.register-money) th:last-child,
-.partner-block:has(.mantine-Group-root) th:nth-last-child(3) { text-align: end; }
+.partner-positions-list th:nth-child(2),
+.partner-positions-list th:nth-child(3),
+.partner-openings-list th:nth-child(2),
+.partner-openings-list th:nth-child(3),
+.partner-offsets-list th:nth-child(2),
+.partner-payments th:nth-child(2) { text-align: end; }
 .partner-block .register-scroll td { overflow-wrap: anywhere; }
 .partner-documents .app-filter-bar { padding: 0 0 10px; border-bottom: 1px dashed var(--app-line); }
 .partner-documents .app-filter-fields > .app-filter-toggle { display: inline-flex; flex: none; border-radius: 999px; }

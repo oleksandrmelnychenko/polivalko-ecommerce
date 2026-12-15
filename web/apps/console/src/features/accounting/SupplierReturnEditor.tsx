@@ -10,6 +10,7 @@ import { PageState } from '@/shared/ui/PageState'
 import { notifySuccess } from '@/shared/ui/notify'
 import { ACCOUNTING_DOCUMENT_CHANGED, formatKopecks, money, quantityText, read, save, statusNames, useRegister, type Doc, type Page } from './api'
 import { Grid } from './RegisterTable'
+import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { supplierReturnAmount, supplierSelection, type SupplierReceipt, type SupplierReturn } from './lib/supplierReturn'
 
 const quantity = (value: number) => quantityText(String(value))
@@ -19,14 +20,22 @@ const valuesFrom = (draft?: SupplierReturn): Record<number, string> =>
   Object.fromEntries(draft?.lines.map(line => [line.position, String(line.quantity)]) ?? [])
 
 export function SupplierReturnHistory({ receipt }: { receipt: SupplierReceipt }) {
+  const { openDocument } = useRowNavigate()
   if (!receipt.returns.length) return null
   return <details open>
     <summary>Повернення за поставкою ({receipt.returns.length})</summary>
     <Grid columns={['Документ', 'Дата', 'Стан', 'Сума', 'Причина']}>
-      {receipt.returns.map(r => <Table.Tr key={r.id}>
+      {receipt.returns.map(r => <Table.Tr
+        key={r.id}
+        className="app-row-clickable"
+        onClick={(e) => {
+          if (isInteractiveClick(e)) return
+          openDocument(r.id)
+        }}
+      >
         <Table.Td><DocumentLink id={r.id}>№ {r.number}</DocumentLink></Table.Td>
         <Table.Td>{r.day}</Table.Td><Table.Td>{statusNames[r.status] ?? r.status}</Table.Td>
-        <Table.Td>{currency(r.total)}</Table.Td><Table.Td>{r.reason}</Table.Td>
+        <Table.Td className="register-money">{currency(r.total)}</Table.Td><Table.Td>{r.reason}</Table.Td>
       </Table.Tr>)}
     </Grid>
   </details>
@@ -64,9 +73,16 @@ export function SupplierReceiptPicker({ onPick, onClose }: { onPick: (id: string
       />
       {!query.data ? <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} /> :
         choices.length ? <Grid columns={['Прибуткова накладна', 'Постачальник', 'Дата', 'Сума']}>
-          {choices.map(d => <Table.Tr key={d.id}>
+          {choices.map(d => <Table.Tr
+            key={d.id}
+            className="app-row-clickable"
+            onClick={(e) => {
+              if (isInteractiveClick(e)) return
+              onPick(d.id)
+            }}
+          >
             <Table.Td><Button variant="subtle" onClick={() => onPick(d.id)}>№ {d.number || d.sourceId}</Button></Table.Td>
-            <Table.Td>{d.partnerTitle}</Table.Td><Table.Td>{d.day}</Table.Td><Table.Td>{money(d.amount, d.currency)}</Table.Td>
+            <Table.Td>{d.partnerTitle}</Table.Td><Table.Td>{d.day}</Table.Td><Table.Td className="register-money">{money(d.amount, d.currency)}</Table.Td>
           </Table.Tr>)}
         </Grid> : <Text>Проведених прибуткових накладних за цими умовами на сторінці немає.</Text>}
       {query.data && query.data.total > 50 && <Group justify="space-between"><Button variant="default" disabled={page <= 1} onClick={() => setPage(page - 1)}>Назад</Button>

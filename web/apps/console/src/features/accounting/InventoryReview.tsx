@@ -332,6 +332,16 @@ function InventoryRows({
   }
   if (!query.data) return <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
   const counts = query.data.counts
+  const pager = (
+    <Paginator
+      page={Number(params.get('page')) || 1}
+      totalPages={Math.ceil(query.data.total / 50)}
+      pageSize={50}
+      onPageChange={changePage}
+      isLoading={query.isFetching}
+      onRefresh={query.reload}
+    />
+  )
   return (
     <Stack gap="sm">
       {report.kind === 'cutover' && <InactiveProductCards reportUrl={url} reloadRows={query.reload} />}
@@ -351,8 +361,7 @@ function InventoryRows({
         </div>}
         <div className="inventory-toolbar">
           <span className="ledger-count">За фільтром · {query.data.total.toLocaleString('uk-UA')}</span>
-          <Paginator page={Number(params.get('page')) || 1} totalPages={Math.ceil(query.data.total / 50)}
-            pageSize={50} onPageChange={changePage} isLoading={query.isFetching} onRefresh={query.reload} />
+          {pager}
         </div>
         {editable && ready.length > 0 && (
           <Group className="inventory-bulk" justify="space-between">
@@ -376,46 +385,49 @@ function InventoryRows({
         {message && <Alert color="green">{message}</Alert>}
         {error && !confirm && <Alert color="red">{error}</Alert>}
         {rows.length ? (
-          <Grid columns={['Рядок', 'Код', 'Товар у джерелі', 'Товар каталогу', 'Залишок', 'Резерв у джерелі', 'Стан']}>
-            {rows.map((r) => (
-              <Table.Tr key={r.position} data-selected={chosen.some(item => item.position === r.position) || undefined}>
-                <Table.Td data-label="Рядок" className="ledger-number">
-                  {editable && r.status === 'ready' ? (
-                    <Checkbox
-                      label={String(r.position)}
-                      checked={selected.includes(r.position)}
-                      onChange={() => toggle(r)}
-                    />
-                  ) : (
-                    r.position
-                  )}
-                </Table.Td>
-                <Table.Td className="ledger-number" data-label="Код">{r.code}</Table.Td>
-                <Table.Td className="inventory-product" data-label="Товар у джерелі">{r.title}</Table.Td>
-                <Table.Td data-label="Товар каталогу">
-                  {r.productId ? (
-                    canViewCatalog ? (
-                      <Link to={'/catalog/products/' + r.productId}>{r.productName}</Link>
+          <>
+            <Grid columns={['Рядок', 'Код', 'Товар у джерелі', 'Товар каталогу', 'Залишок', 'Резерв у джерелі', 'Стан']}>
+              {rows.map((r) => (
+                <Table.Tr key={r.position} data-selected={chosen.some(item => item.position === r.position) || undefined}>
+                  <Table.Td data-label="Рядок" className="ledger-number">
+                    {editable && r.status === 'ready' ? (
+                      <Checkbox
+                        label={String(r.position)}
+                        checked={selected.includes(r.position)}
+                        onChange={() => toggle(r)}
+                      />
                     ) : (
-                      r.productName || '—'
-                    )
-                  ) : (
-                    '—'
-                  )}
-                </Table.Td>
-                <Table.Td className="inventory-number" data-label="Залишок">
-                  {r.quantityText ?? '—'} {r.unit}
-                </Table.Td>
-                <Table.Td className="inventory-number" data-label="Резерв у джерелі">{r.booked ?? '—'}</Table.Td>
-                <Table.Td data-label="Стан">
-                  <TableChip
-                    tone={r.status === 'ready' || r.status === 'confirmed' ? 'success' : r.status === 'reference' ? 'neutral' : 'warning'}
-                    value={descriptions[r.status] ?? r.status}
-                  />
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Grid>
+                      r.position
+                    )}
+                  </Table.Td>
+                  <Table.Td className="ledger-number" data-label="Код">{r.code}</Table.Td>
+                  <Table.Td className="inventory-product" data-label="Товар у джерелі">{r.title}</Table.Td>
+                  <Table.Td data-label="Товар каталогу">
+                    {r.productId ? (
+                      canViewCatalog ? (
+                        <Link to={'/catalog/products/' + r.productId}>{r.productName}</Link>
+                      ) : (
+                        r.productName || '—'
+                      )
+                    ) : (
+                      '—'
+                    )}
+                  </Table.Td>
+                  <Table.Td className="inventory-number" data-label="Залишок">
+                    {r.quantityText ?? '—'} {r.unit}
+                  </Table.Td>
+                  <Table.Td className="inventory-number" data-label="Резерв у джерелі">{r.booked ?? '—'}</Table.Td>
+                  <Table.Td data-label="Стан">
+                    <TableChip
+                      tone={r.status === 'ready' || r.status === 'confirmed' ? 'success' : r.status === 'reference' ? 'neutral' : 'warning'}
+                      value={descriptions[r.status] ?? r.status}
+                    />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Grid>
+            <div className="app-table-bottom-pager">{pager}</div>
+          </>
         ) : (
           <PageState kind="empty" title="Рядків за цими умовами немає" />
         )}

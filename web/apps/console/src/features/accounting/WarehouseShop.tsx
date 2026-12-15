@@ -16,6 +16,7 @@ import { PageState } from '@/shared/ui/PageState'
 import { SupplierAvailabilitySettingsPanel } from '@/shared/ui/SupplierAvailabilitySettingsPanel'
 import { problemMessage } from '@/shared/api/problem'
 import { Grid } from './RegisterTable'
+import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { remove, save, stockOperationNames, useRegister, type Page, type Ref } from './api'
 
 type BulkWarehouseConnection = { connected: number; skipped: number; conflicts: string[] }
@@ -108,6 +109,7 @@ export function ShopSourceForm({ row, close }: { row: WarehouseRow; close: () =>
 
 export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; close: () => void; onRefresh: () => void }) {
   const { can } = usePermissions()
+  const { openDocument, navigate } = useRowNavigate()
   const canViewOrders = can(PermissionKeys.Orders.View)
   const [opened, setOpened] = useState(true)
   const documentOpen = useContext(DocumentOverlayContext)
@@ -129,6 +131,16 @@ export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; 
     storno: 'Скасування проведення',
     ...stockOperationNames,
   }
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={query.data && Math.ceil(query.data.total / 50)}
+      isLoading={query.isFetching}
+      onPageChange={setPage}
+      onRefresh={() => { query.reload(); onRefresh() }}
+    />
+  )
   return (
     <AppEditorModal opened={opened} size="standard" className="ledger-editor warehouse-modal" onClose={() => setOpened(false)}
       closeOnEscape={!documentOpen} closeOnClickOutside={!documentOpen} trapFocus={!documentOpen}
@@ -147,31 +159,53 @@ export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; 
         <section className="ledger-card wh-movements">
           <header className="ledger-card-head">
             <h3><MetricLabel icon={IconHistory}>Історія операцій</MetricLabel></h3>
-            <Paginator page={page} pageSize={50} totalPages={query.data && Math.ceil(query.data.total / 50)}
-              isLoading={query.isFetching} onPageChange={setPage} onRefresh={() => { query.reload(); onRefresh() }} />
+            {pager}
           </header>
           {query.data ? (
             query.data.items.length ? (
-              <Grid columns={['Дата документа', 'Операція', 'Документ', 'Зміна', 'Після руху']}>
-                {query.data.items.map((m) => {
-                  const url =
-                    canViewOrders && (m.kind === 'order' || m.kind === 'orderReturn') && m.reference
-                      ? '/sales/orders/' + encodeURIComponent(m.reference)
-                      : null
-                  return (
-                    <Table.Tr key={m.kind + m.id}>
-                      <Table.Td data-label="Дата">{m.day}</Table.Td>
-                      <Table.Td data-label="Операція">{kinds[m.kind] ?? m.kind}</Table.Td>
-                      <Table.Td data-label="Документ">{m.kind === 'in' || m.kind === 'out' || m.kind === 'customerReturn' || m.kind === 'supplierReturn' || m.kind === 'storno' || m.kind in stockOperationNames ? <DocumentLink id={m.id}>{m.reference || m.id}</DocumentLink> : url ? <Link to={url}>{m.reference || m.id}</Link> : m.reference || '—'}</Table.Td>
-                      <Table.Td data-label="Зміна"><span className="wh-change" data-direction={Math.sign(m.change)}>
-                        {m.change > 0 ? '+' : ''}
-                        {count(m.change)}</span>
-                      </Table.Td>
-                      <Table.Td data-label="Після руху">{count(m.balance)}</Table.Td>
-                    </Table.Tr>
-                  )
-                })}
-              </Grid>
+              <>
+                <Grid columns={['Дата документа', 'Операція', 'Документ', 'Зміна', 'Після руху']}>
+                  {query.data.items.map((m) => {
+                    const isDoc =
+                      m.kind === 'in' ||
+                      m.kind === 'out' ||
+                      m.kind === 'customerReturn' ||
+                      m.kind === 'supplierReturn' ||
+                      m.kind === 'storno' ||
+                      m.kind in stockOperationNames
+                    const url =
+                      canViewOrders && (m.kind === 'order' || m.kind === 'orderReturn') && m.reference
+                        ? '/sales/orders/' + encodeURIComponent(m.reference)
+                        : null
+                    const clickable = isDoc || Boolean(url)
+                    return (
+                      <Table.Tr
+                        key={m.kind + m.id}
+                        className={clickable ? 'app-row-clickable' : undefined}
+                        onClick={
+                          clickable
+                            ? (e) => {
+                                if (isInteractiveClick(e)) return
+                                if (isDoc) openDocument(m.id)
+                                else if (url) navigate(url)
+                              }
+                            : undefined
+                        }
+                      >
+                        <Table.Td data-label="Дата">{m.day}</Table.Td>
+                        <Table.Td data-label="Операція">{kinds[m.kind] ?? m.kind}</Table.Td>
+                        <Table.Td data-label="Документ">{isDoc ? <DocumentLink id={m.id}>{m.reference || m.id}</DocumentLink> : url ? <Link to={url}>{m.reference || m.id}</Link> : m.reference || '—'}</Table.Td>
+                        <Table.Td data-label="Зміна"><span className="wh-change" data-direction={Math.sign(m.change)}>
+                          {m.change > 0 ? '+' : ''}
+                          {count(m.change)}</span>
+                        </Table.Td>
+                        <Table.Td data-label="Після руху">{count(m.balance)}</Table.Td>
+                      </Table.Tr>
+                    )
+                  })}
+                </Grid>
+                <div className="app-table-bottom-pager">{pager}</div>
+              </>
             ) : (
               <p className="ledger-note">Рухів ще немає.</p>
             )

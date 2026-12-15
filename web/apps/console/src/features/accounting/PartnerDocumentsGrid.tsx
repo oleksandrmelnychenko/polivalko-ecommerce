@@ -2,6 +2,7 @@ import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn, DataTableSortingState } from '@/shared/ui/data-table/types'
 import { DocumentStatus } from './DocumentTable'
+import { useRowNavigate } from './lib/rowNav'
 import { kindName, money, paymentNames, type Doc } from './api'
 
 const columns: DataTableColumn<Doc>[] = [
@@ -39,6 +40,7 @@ export function PartnerDocumentsGrid({
   sorting?: DataTableSortingState
   onSortingChange?: (sorting: DataTableSortingState) => void
 }) {
+  const { openDocument } = useRowNavigate()
   return (
     <DataTable
       ariaLabel="Документи контрагента"
@@ -53,6 +55,7 @@ export function PartnerDocumentsGrid({
       manualSorting
       sorting={sorting}
       onSortingChange={onSortingChange}
+      onRowClick={(doc) => openDocument(doc.id)}
       emptyText="Документів за цими умовами немає."
     />
   )

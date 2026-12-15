@@ -265,6 +265,17 @@ export function PartnerDocuments({ id }: { id: string }) {
   }
 
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || dateRange.from || dateRange.to || params.get('status') || sortValue !== 'day_desc')
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={size}
+      totalPages={total === undefined ? undefined : Math.ceil(total / size)}
+      isLoading={query.isFetching}
+      onPageChange={(n) => change('page', n > 1 ? String(n) : '')}
+      onPageSizeChange={(n) => change('pageSize', String(n))}
+      onRefresh={query.reload}
+    />
+  )
 
   return (
     <div className="partner-documents">
@@ -335,15 +346,7 @@ export function PartnerDocuments({ id }: { id: string }) {
               </Button>
             )}
             <span className="app-filter-summary">Знайдено: {total?.toLocaleString('uk-UA') ?? '—'}</span>
-            <Paginator
-              page={page}
-              pageSize={size}
-              totalPages={total === undefined ? undefined : Math.ceil(total / size)}
-              isLoading={query.isFetching}
-              onPageChange={(n) => change('page', n > 1 ? String(n) : '')}
-              onPageSizeChange={(n) => change('pageSize', String(n))}
-              onRefresh={query.reload}
-            />
+            {pager}
           </>
         }
       >
@@ -371,13 +374,16 @@ export function PartnerDocuments({ id }: { id: string }) {
       {query.status === 'error' || query.status === 'forbidden' ? (
         <PageState kind={query.status} onRetry={query.reload} />
       ) : (
-        <PartnerDocumentsGrid
-          rows={query.data?.items ?? []}
-          loading={query.isLoading}
-          fetching={query.isFetching}
-          sorting={tableSorting}
-          onSortingChange={handleSortingChange}
-        />
+        <>
+          <PartnerDocumentsGrid
+            rows={query.data?.items ?? []}
+            loading={query.isLoading}
+            fetching={query.isFetching}
+            sorting={tableSorting}
+            onSortingChange={handleSortingChange}
+          />
+          <div className="app-table-bottom-pager">{pager}</div>
+        </>
       )}
       <Modal
         opened={actPicker !== null}

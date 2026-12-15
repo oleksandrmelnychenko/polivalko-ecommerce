@@ -20,6 +20,8 @@
   white-space: nowrap;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
 }
 .invoice-totals {
   display: grid;
@@ -49,37 +51,43 @@
 
 .console-frame:has(.ledger-workspace) { background: transparent; border: 0; box-shadow: none; border-radius: 0; }
 .accounting-register:has(> .ledger-workspace), .partner-directory { padding: 0 0 10px; }
-.work-queues { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.work-queues { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .work-queues[data-cols='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.work-queues .metric-tile { padding: 10px 14px; gap: 4px; }
 .money-accounts-card th:nth-child(5),
 .money-accounts-card th:nth-child(7),
 .money-accounts-card th:nth-child(8),
-.money-tx-card th:nth-child(7),
-.unallocated-money-card th:nth-child(6) { text-align: end; }
+.money-tx-card th:nth-child(2),
+.unallocated-money-card th:nth-child(3),
+.payment-bills-card th:nth-child(3),
+.stock-ops-income th:nth-child(3),
+.product-history-card th:nth-child(3),
+.product-history-card th:nth-child(4),
+.product-history-card th:nth-child(5) { text-align: end; }
 .unallocated-money-card .doc-code { white-space: nowrap; }
 .unallocated-money-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 2px var(--app-card-inset-inline) 12px;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  padding: 2px var(--app-card-inset-inline) 8px;
 }
 .unallocated-money-totals {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .unallocated-money-pill {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--app-line);
   background: var(--app-ground);
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.3;
   white-space: nowrap;
 }
@@ -114,19 +122,21 @@
 .work-documents .doc-list th:last-child { text-align: end; }
 .work-documents .doc-status[data-status=draft] { color: #785014; background: #fbf2de; }
 .work-queues .is-active .metric-track { background-color: rgb(255 255 255 / 9%); }
-.work-queues strong { font: 500 clamp(24px, 2.2vw, 36px)/1.1 var(--font-mono); letter-spacing: -.04em; }
+.work-queues strong { font: 600 clamp(18px, 1.7vw, 24px)/1.15 var(--font-mono); letter-spacing: -.03em; }
 .ledger-card { overflow: hidden; }
-.ledger-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px var(--app-card-inset-inline) 8px; }
+.ledger-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px var(--app-card-inset-inline) 8px; }
 .ledger-card-head :is(h2, h3), .ledger-form-block h3 { margin: 0; }
 .ledger-workspace .mantine-Button-root { border-radius: 999px; }
 .ledger-card .register-scroll { border: 0; border-radius: 0; scrollbar-width: thin; }
-.ledger-card .register-scroll table { width: 100%; font-size: 12px; border-collapse: collapse; }
-.ledger-card .register-scroll th { color: var(--mantine-color-gray-7); font-size: 11.5px; font-weight: 600; background: #fafafa; height: 30px; padding: 4px 10px; border-bottom: 1px solid var(--app-line); vertical-align: middle; }
-.ledger-card .register-scroll td { padding: 5px 10px; vertical-align: middle; background: white; border-bottom: 1px solid var(--app-line); }
+.ledger-card .register-scroll table { width: 100%; font-size: 13px; border-collapse: collapse; }
+.ledger-card .register-scroll th { color: var(--mantine-color-gray-7); font-size: 11px; font-weight: 600; background: #fafafa; height: 28px; padding: 4px 10px; border-bottom: 1px solid var(--app-line); vertical-align: middle; }
+.ledger-card .register-scroll td { padding: 4px 10px; vertical-align: middle; background: white; border-bottom: 1px solid var(--app-line); font-size: 13px; }
+.ledger-card .register-scroll td small,
+.ledger-card .register-scroll td .mantine-Text-root[data-size='xs'] { font-size: 11px; }
 .ledger-card .register-scroll tbody tr:hover td { background: #fafbfc; }
 .ledger-card .register-scroll tbody tr:last-child td { border-bottom: 0; }
 .ledger-card .register-scroll .app-table-chip { font-size: 11px; min-height: 20px; padding: 1px 7px; }
-.ledger-card .register-scroll a { color: var(--brand-ink); font-weight: 550; text-decoration: none; }
+.ledger-card .register-scroll a { color: var(--brand-ink); font-weight: 600; text-decoration: none; }
 .ledger-card .register-scroll a:is(:hover,:focus-visible) { text-decoration: underline; }
 .ledger-count, .ledger-number, .ledger-card .register-money,
 .ledger-filters input[type=date], .ledger-editor input:is([type=date], [type=number]) { font-family: var(--font-mono); }
@@ -189,8 +199,8 @@
 .doc-register .app-filter-fields > .doc-filter-range { flex: 0 1 190px; min-width: 150px; }
 .doc-register .app-filter-fields > .doc-filter-sort { flex: 0 1 215px; min-width: 170px; }
 .doc-register input[type=date], .doc-name span, .doc-code, .doc-meta time { font-family: var(--font-mono); }
-.doc-name small { display: block; margin-top: 2px; color: var(--mantine-color-gray-7); }
-.doc-list:not([data-separate-number]) th:nth-child(6), .doc-list[data-separate-number] th:nth-child(7), .doc-lines th:nth-last-child(-n+3), .doc-lines td:nth-last-child(-n+3) { text-align: end; }
+.doc-name small { display: block; margin-top: 2px; color: var(--mantine-color-gray-7); font-size: 11px; }
+.doc-list:not([data-separate-number]) th:nth-child(2), .doc-list[data-separate-number] th:nth-child(3), .doc-lines th:nth-last-child(-n+3), .doc-lines td:nth-last-child(-n+3) { text-align: end; }
 .doc-status { display: inline-block; padding: 3px 9px; border-radius: 999px; font: 600 12px/1.4 var(--font-sans); background: var(--app-ground); color: var(--brand-ink); }
 .doc-status:is([data-status=posted],[data-status=active]) { background: #e7f5ed; color: #22643c; }
 .doc-status[data-status=deleted] {
@@ -237,7 +247,7 @@
 }
 
 .doc-register[data-invoice] .doc-list th:last-child { text-align: end; }
-.doc-list[data-separate-number] .register-money { font-weight: 550; }
+.doc-list[data-separate-number] .register-money { font-weight: 600; }
 .doc-list[data-separate-number] .doc-status[data-status=draft] { color: #785014; background: #fbf2de; }
 .invoice-editor .draft-details { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .draft-details :is(h3,.draft-partner) { grid-column: 1/-1; }

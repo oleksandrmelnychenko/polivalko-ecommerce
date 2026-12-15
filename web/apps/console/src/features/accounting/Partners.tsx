@@ -40,6 +40,7 @@ import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { compareDirectional } from './lib/accountingSearch'
 import { duplicateKey, partnerRole } from './lib/partnerNames'
+import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { namesToClean, PARTNER_NAMES_CHANGED, PartnerNameCleanup, PartnerNameEditor } from './PartnerNames'
 import { Grid } from './RegisterTable'
 import { currencyLabel, money, read, save, useRegister, type Page, type Partner, type PartnerCard } from './api'
@@ -113,6 +114,7 @@ export function PartnersDirectory({ id, overlayState }: { id?: string; overlaySt
 function DirectoryList() {
   const [list] = useSearchParams()
   const navigate = useNavigate()
+  const { openPartner } = useRowNavigate()
   const [adding, setAdding] = useState(false)
   const [cleaning, setCleaning] = useState(false)
   const [merging, setMerging] = useState<Partner[] | null>(null)
@@ -303,6 +305,17 @@ function DirectoryList() {
   const page = Math.min(pages, Math.max(1, requestedPage))
   const visible = filtered.slice((page - 1) * size, page * size)
   const hasFilters = Boolean(kind || category || activeQuery || search || check || rawSort)
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={size}
+      totalPages={pages}
+      isLoading={query.isFetching}
+      onPageChange={(n) => update({ page: n > 1 ? String(n) : '' })}
+      onPageSizeChange={(n) => update({ pageSize: String(n) })}
+      onRefresh={query.reload}
+    />
+  )
 
   return (
     <div className="partners-workspace ledger-workspace partner-directory doc-register">
@@ -378,15 +391,7 @@ function DirectoryList() {
             {query.data && (
               <span className="app-filter-summary">Знайдено: {filtered.length.toLocaleString('uk-UA')}</span>
             )}
-            <Paginator
-              page={page}
-              pageSize={size}
-              totalPages={pages}
-              isLoading={query.isFetching}
-              onPageChange={(n) => update({ page: n > 1 ? String(n) : '' })}
-              onPageSizeChange={(n) => update({ pageSize: String(n) })}
-              onRefresh={query.reload}
-            />
+            {pager}
           </>
         }
       >
@@ -431,74 +436,84 @@ function DirectoryList() {
         ) : !visible.length ? (
           <PageState kind="empty" title="Контрагентів не знайдено" />
         ) : (
-          <table className="partner-table">
-            <thead>
-              <tr>
-                <th scope="col">Контрагент</th>
-                <th scope="col">Телефон</th>
-                <th scope="col">Знижка</th>
-                <th scope="col">Категорія</th>
-                <th scope="col">Вид</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <PartnerDetailLink
-                      className="partner-person"
-                      id={row.id}
-                    >
-                      <PartnerMark kind={row.kind} />
-                      <span className="partner-name">
-                        <strong>{row.title}</strong>
-                        {row.note && <small>{row.note}</small>}
-                      </span>
-                    </PartnerDetailLink>
-                    {duplicate(row) && <TableChip tone="warning" value="Можливий дублікат" />}
-                    {check === 'duplicates' && can(PermissionKeys.Accounting.Edit) && duplicate(row) && (() => {
-                      const members = group(row)
-                      if (members[0]?.id !== row.id) return null
-                      return (
-                        <>
-                          <Button size="compact-xs" variant="default" leftSection={<IconArrowMerge size={13} />} ml={6}
-                            onClick={() => setMerging(members)}>
-                            Об’єднати групу
-                          </Button>
-                          <Button size="compact-xs" variant="subtle" ml={4} loading={markingDistinct === row.id}
-                            title="Однакова назва, але це різні контрагенти" onClick={() => markDistinct(members)}>
-                            Це різні
-                          </Button>
-                        </>
-                      )
-                    })()}
-                  </td>
-                  <td data-label="Телефон">
-                    {row.phone ? (
-                      <Text size="xs" ff="monospace" style={{ whiteSpace: 'nowrap' }}>{row.phone}</Text>
-                    ) : (
-                      <Text size="xs" c="dimmed">—</Text>
-                    )}
-                  </td>
-                  <td data-label="Знижка">
-                    {row.discountPercent && row.discountPercent > 0 ? (
-                      <TableChip tone="success" value={`${row.discountPercent}%`} />
-                    ) : (
-                      <Text size="xs" c="dimmed">—</Text>
-                    )}
-                  </td>
-                  <td data-label="Категорія">
-                    {row.category ? (
-                      <TableChip tone={row.category === 'Постачальники' ? 'document' : 'neutral'} value={row.category} />
-                    ) : (
-                      <Text size="xs" c="dimmed">—</Text>
-                    )}
-                  </td>
-                  <td data-label="Вид">{kindLabel(row.kind)}</td>
+          <>
+            <table className="partner-table">
+              <thead>
+                <tr>
+                  <th scope="col">Контрагент</th>
+                  <th scope="col">Телефон</th>
+                  <th scope="col">Знижка</th>
+                  <th scope="col">Категорія</th>
+                  <th scope="col">Вид</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visible.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="app-row-clickable"
+                    onClick={(e) => {
+                      if (isInteractiveClick(e)) return
+                      openPartner(row.id)
+                    }}
+                  >
+                    <td>
+                      <PartnerDetailLink
+                        className="partner-person"
+                        id={row.id}
+                      >
+                        <PartnerMark kind={row.kind} />
+                        <span className="partner-name">
+                          <strong>{row.title}</strong>
+                          {row.note && <small>{row.note}</small>}
+                        </span>
+                      </PartnerDetailLink>
+                      {duplicate(row) && <TableChip tone="warning" value="Можливий дублікат" />}
+                      {check === 'duplicates' && can(PermissionKeys.Accounting.Edit) && duplicate(row) && (() => {
+                        const members = group(row)
+                        if (members[0]?.id !== row.id) return null
+                        return (
+                          <>
+                            <Button size="compact-xs" variant="default" leftSection={<IconArrowMerge size={13} />} ml={6}
+                              onClick={() => setMerging(members)}>
+                              Об’єднати групу
+                            </Button>
+                            <Button size="compact-xs" variant="subtle" ml={4} loading={markingDistinct === row.id}
+                              title="Однакова назва, але це різні контрагенти" onClick={() => markDistinct(members)}>
+                              Це різні
+                            </Button>
+                          </>
+                        )
+                      })()}
+                    </td>
+                    <td data-label="Телефон">
+                      {row.phone ? (
+                        <Text size="xs" ff="monospace" style={{ whiteSpace: 'nowrap' }}>{row.phone}</Text>
+                      ) : (
+                        <Text size="xs" c="dimmed">—</Text>
+                      )}
+                    </td>
+                    <td data-label="Знижка">
+                      {row.discountPercent && row.discountPercent > 0 ? (
+                        <TableChip tone="success" value={`${row.discountPercent}%`} />
+                      ) : (
+                        <Text size="xs" c="dimmed">—</Text>
+                      )}
+                    </td>
+                    <td data-label="Категорія">
+                      {row.category ? (
+                        <TableChip tone={row.category === 'Постачальники' ? 'document' : 'neutral'} value={row.category} />
+                      ) : (
+                        <Text size="xs" c="dimmed">—</Text>
+                      )}
+                    </td>
+                    <td data-label="Вид">{kindLabel(row.kind)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="app-table-bottom-pager">{pager}</div>
+          </>
         )}
       </section>
       <Suspense fallback={null}>
@@ -703,7 +718,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
             </section>
           )}
           {active === 'balances' && <>
-            <section className="ledger-card partner-block">
+            <section className="ledger-card partner-block partner-positions-list">
               <header className="partner-balance-heading">
                 <h2><MetricLabel icon={IconScale}>Взаєморозрахунки</MetricLabel></h2>
                 <Button component={Link} size="xs" rightSection={<IconChevronRight size={15} />} to={balancesLink(partner)}>

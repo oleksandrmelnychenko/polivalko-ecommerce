@@ -1,17 +1,19 @@
 import { Accordion, Alert, Button, Group, Modal, Stack, Table, Text } from '@mantine/core'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { PageState } from '@/shared/ui/PageState'
 import { Grid } from './RegisterTable'
+import { isInteractiveClick } from './lib/rowNav'
 import { money, save, useRegister } from './api'
 
 type Card = components['schemas']['InactiveInventoryProduct']
 
 export function InactiveProductCards({ reportUrl, reloadRows }: { reportUrl: string; reloadRows: () => void }) {
+  const navigate = useNavigate()
   const url = reportUrl + '/inactive-products'
   const query = useRegister<Card[]>(url)
   const { can } = usePermissions()
@@ -66,8 +68,20 @@ export function InactiveProductCards({ reportUrl, reloadRows }: { reportUrl: str
                   'Картка каталогу',
                 ]}
               >
-                {query.data.map((row) => (
-                  <Table.Tr key={row.position}>
+                {query.data.map((row) => {
+                  const targetUrl =
+                    row.productId && can(PermissionKeys.Catalog.ViewProducts)
+                      ? '/catalog/products/' + row.productId
+                      : '/warehouse/inventory?view=inventory&report=' + row.evidenceId + '&q=' + row.code
+                  return (
+                  <Table.Tr
+                    key={row.position}
+                    className="app-row-clickable"
+                    onClick={(e) => {
+                      if (isInteractiveClick(e)) return
+                      navigate(targetUrl)
+                    }}
+                  >
                     <Table.Td>
                       <Link to={'/warehouse/inventory?view=inventory&report=' + row.evidenceId + '&q=' + row.code}>
                         {row.code}
@@ -106,7 +120,8 @@ export function InactiveProductCards({ reportUrl, reloadRows }: { reportUrl: str
                       )}
                     </Table.Td>
                   </Table.Tr>
-                ))}
+                  )
+                })}
               </Grid>
             </Stack>
           ) : (

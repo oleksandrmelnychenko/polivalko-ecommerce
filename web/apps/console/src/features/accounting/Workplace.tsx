@@ -105,6 +105,16 @@ export function Workplace() {
       }),
     [counts.data],
   )
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={docs.data && Math.ceil(docs.data.total / 50)}
+      isLoading={docs.isFetching}
+      onPageChange={(p) => updateList(queue.id, search, p, sortValue)}
+      onRefresh={() => { docs.reload(); counts.reload() }}
+    />
+  )
   return (
     <Stack gap="sm" className="ledger-workspace doc-register work-page">
       <PageHeader title="Черга оплат" />
@@ -186,14 +196,7 @@ export function Workplace() {
                   Записів · {docs.data.total.toLocaleString('uk-UA')}
                 </span>
               )}
-              <Paginator
-                page={page}
-                pageSize={50}
-                totalPages={docs.data && Math.ceil(docs.data.total / 50)}
-                isLoading={docs.isFetching}
-                onPageChange={(p) => updateList(queue.id, search, p, sortValue)}
-                onRefresh={() => { docs.reload(); counts.reload() }}
-              />
+              {pager}
             </>
           }
         />
@@ -210,8 +213,11 @@ export function Workplace() {
         )}
         {docs.data ? (
           docs.data.total ? (
-            <DocTable rows={docs.data.items} separateNumber
-              balanceLabel={queue.id === 'receivable' ? 'До отримання' : queue.id === 'payable' ? 'До сплати' : 'Залишок до оплати'} />
+            <>
+              <DocTable rows={docs.data.items} separateNumber
+                balanceLabel={queue.id === 'receivable' ? 'До отримання' : queue.id === 'payable' ? 'До сплати' : 'Залишок до оплати'} />
+              <div className="app-table-bottom-pager">{pager}</div>
+            </>
           ) : (
             <PageState
               kind="empty"
@@ -490,6 +496,19 @@ export function WarehouseBalances() {
     )
   }
   const activeExtraFilters = [showStoreFilter ? storeParam : null, supplierParam, stockParam].filter(Boolean).length
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={result.data && Math.ceil(result.data.total / 50)}
+      isLoading={result.isFetching}
+      onPageChange={(p) => filter('page', p > 1 ? String(p) : null)}
+      onRefresh={() => {
+        result.reload()
+        suppliers.reload()
+      }}
+    />
+  )
   return (
     <Stack gap="sm" className="ledger-workspace warehouse-page wh-current doc-register">
       <PageHeader title="Залишки" actions={
@@ -629,17 +648,7 @@ export function WarehouseBalances() {
               {result.data && (
                 <span className="app-filter-summary">Позицій · {count(result.data.total)}</span>
               )}
-              <Paginator
-                page={page}
-                pageSize={50}
-                totalPages={result.data && Math.ceil(result.data.total / 50)}
-                isLoading={result.isFetching}
-                onPageChange={(p) => filter('page', p > 1 ? String(p) : null)}
-                onRefresh={() => {
-                  result.reload()
-                  suppliers.reload()
-                }}
-              />
+              {pager}
             </>
           }
         >
@@ -682,6 +691,7 @@ export function WarehouseBalances() {
         </FilterBar>
         {refs.status === 'error' && <Button variant="subtle" onClick={refs.reload}>Повторити завантаження складів</Button>}
         {result.data ? result.data.total ? (
+          <>
           <Grid columns={[
             'Артикул',
             'Товар',
@@ -722,6 +732,8 @@ export function WarehouseBalances() {
                 ))
               : result.data.items.map((r) => renderWarehouseRow(r, true))}
           </Grid>
+          <div className="app-table-bottom-pager">{pager}</div>
+          </>
         ) : (
           <PageState
             kind="empty"

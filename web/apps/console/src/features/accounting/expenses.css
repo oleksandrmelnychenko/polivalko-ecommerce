@@ -28,13 +28,14 @@
 
 .exp-kpis .metric-tile {
   display: grid;
-  gap: 6px;
+  gap: 3px;
+  padding: 9px 12px;
 }
 
 .exp-kpi-sub {
   color: var(--mantine-color-gray-7);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.3;
 }
 
 .exp-kpi-sub[data-tone='good'] {

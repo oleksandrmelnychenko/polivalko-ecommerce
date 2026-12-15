@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { IconBuildingStore, IconClipboardCheck, IconHistory, IconRotateClockwise, IconScale } from '@tabler/icons-react'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -12,6 +12,7 @@ import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
 import { Grid } from './RegisterTable'
+import { isInteractiveClick } from './lib/rowNav'
 import { PaymentForm } from './InvoiceActions'
 import { money, remove, save, useRegister, type Balance, type Ref, type Report } from './api'
 
@@ -163,14 +164,14 @@ function OpeningPayments({ opening, close, onChanged }: { opening: Opening; clos
           <MetricLabel icon={IconScale}>{opening.account}</MetricLabel>
           {!query.data ? <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
             : !query.data.length ? <Text size="sm">Зареєстрованих оплат ще немає.</Text> : (
-              <Grid columns={['Дата', 'Спосіб', 'Каса або рахунок', 'Документ', 'Сума', ...(canReverse ? ['Дії'] : [])]}>
+              <Grid columns={['Дата', 'Сума', 'Спосіб', 'Каса або рахунок', 'Документ', ...(canReverse ? ['Дії'] : [])]}>
                 {query.data.map((p) => (
                   <Table.Tr key={p.id}>
-                    <Table.Td data-label="Дата">{p.day}</Table.Td>
+                    <Table.Td data-label="Дата" className="ledger-number">{p.day}</Table.Td>
+                    <Table.Td data-label="Сума" className="register-money">{money(p.amount, 'UAH')}</Table.Td>
                     <Table.Td data-label="Спосіб">{p.method === 'bank' ? 'Банк' : 'Готівка'}</Table.Td>
                     <Table.Td data-label="Каса або рахунок">{p.accountTitle}</Table.Td>
                     <Table.Td data-label="Документ">{p.reference}</Table.Td>
-                    <Table.Td data-label="Сума" className="register-money">{money(p.amount, 'UAH')}</Table.Td>
                     {canReverse && (
                       <Table.Td data-label="Дії">
                         <Button
@@ -219,6 +220,7 @@ function OpeningPayments({ opening, close, onChanged }: { opening: Opening; clos
 export function PartnerOpeningList({ partnerId, refresh, onDialogChange }: {
   partnerId: string; refresh: () => void; onDialogChange: (open: boolean) => void
 }) {
+  const navigate = useNavigate()
   const query = useRegister<Opening[]>('partners/' + partnerId + '/openings')
   const [history, setHistory] = useState<Opening | null>(null)
   const [pay, setPay] = useState<Opening | null>(null)
@@ -249,46 +251,64 @@ export function PartnerOpeningList({ partnerId, refresh, onDialogChange }: {
     }
   }
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" className="partner-openings-list">
       <Title order={2}><MetricLabel icon={IconHistory}>Початкові борги</MetricLabel></Title>
       {!query.data ? (
         <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
       ) : !query.data.length ? (
         <p className="partner-balance-empty">Початковий борг ще не підтверджено.</p>
       ) : (
-        <Grid columns={['Джерело', 'Організація', 'Напрям', 'Початкова сума', 'Залишилось', 'Операції']}>
-          {query.data.map((o) => (
-            <Table.Tr key={o.id}>
-              <Table.Td>
-                <Link to={'/finance/balances?report=' + o.reportId + '&position=' + o.position}>
-                  {o.day} · рядок {o.position}
-                </Link>
-                <Text size="xs">{o.account}</Text>
-              </Table.Td>
-              <Table.Td data-label="Організація">{o.organization}</Table.Td>
-              <Table.Td data-label="Напрям">{directions.find((d) => d.value === o.direction)?.label}</Table.Td>
-              <Table.Td data-label="Початкова сума" className="register-money">{money(o.amount, 'UAH')}</Table.Td>
-              <Table.Td data-label="Залишилось" className="register-money">{money(o.due, 'UAH')}</Table.Td>
-              <Table.Td>
-                <Group gap="xs">
-                  <Button variant="default" size="compact-xs" onClick={() => setHistory(o)}>
-                    Історія оплат
-                  </Button>
-                  {can(PermissionKeys.Accounting.Pay) && Number(o.due) > 0 && (
-                    <Button
-                      size="compact-xs"
-                      onClick={() => {
-                        setPay(o)
-                        setError('')
-                      }}
-                    >
-                      Зареєструвати оплату
-                    </Button>
+        <Grid columns={['Джерело', 'Початкова сума', 'Залишилось', 'Організація', 'Напрям', 'Операції']}>
+          {query.data.map((o) => {
+            const sourceUrl = o.reportId ? '/finance/balances?report=' + o.reportId + '&position=' + o.position : null
+            return (
+              <Table.Tr
+                key={o.id}
+                className={sourceUrl ? 'app-row-clickable' : undefined}
+                onClick={
+                  sourceUrl
+                    ? (e) => {
+                        if (isInteractiveClick(e)) return
+                        navigate(sourceUrl)
+                      }
+                    : undefined
+                }
+              >
+                <Table.Td>
+                  {sourceUrl ? (
+                    <Link to={sourceUrl}>
+                      {o.day} · рядок {o.position}
+                    </Link>
+                  ) : (
+                    <span>{o.day} · рядок {o.position}</span>
                   )}
-                </Group>
-              </Table.Td>
-            </Table.Tr>
-          ))}
+                  <Text size="xs">{o.account}</Text>
+                </Table.Td>
+                <Table.Td data-label="Початкова сума" className="register-money">{money(o.amount, 'UAH')}</Table.Td>
+                <Table.Td data-label="Залишилось" className="register-money">{money(o.due, 'UAH')}</Table.Td>
+                <Table.Td data-label="Організація">{o.organization}</Table.Td>
+                <Table.Td data-label="Напрям">{directions.find((d) => d.value === o.direction)?.label}</Table.Td>
+                <Table.Td>
+                  <Group gap="xs">
+                    <Button variant="default" size="compact-xs" onClick={() => setHistory(o)}>
+                      Історія оплат
+                    </Button>
+                    {can(PermissionKeys.Accounting.Pay) && Number(o.due) > 0 && (
+                      <Button
+                        size="compact-xs"
+                        onClick={() => {
+                          setPay(o)
+                          setError('')
+                        }}
+                      >
+                        Зареєструвати оплату
+                      </Button>
+                    )}
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            )
+          })}
         </Grid>
       )}
       {history && <OpeningPayments opening={history} close={() => setHistory(null)} onChanged={() => { refresh(); query.reload() }} />}

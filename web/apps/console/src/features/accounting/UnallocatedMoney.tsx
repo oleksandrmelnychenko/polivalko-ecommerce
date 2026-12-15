@@ -66,6 +66,16 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
   const totals = query.data?.totals
   const diff = totals ? totals.incoming - totals.outgoing : 0
   const totalPages = totals ? Math.ceil(totals.count / 50) : 1
+  const pager = totals ? (
+    <Paginator
+      page={page}
+      pageSize={50}
+      totalPages={totalPages}
+      isLoading={query.isFetching}
+      onPageChange={setPage}
+      onRefresh={query.reload}
+    />
+  ) : null
 
   return (
     <section className="ledger-card unallocated-money-card">
@@ -76,14 +86,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
         {totals && (
           <Group gap="xs" wrap="wrap" align="center">
             <span className="ledger-count">Операцій · {totals.count.toLocaleString('uk-UA')}</span>
-            <Paginator
-              page={page}
-              pageSize={50}
-              totalPages={totalPages}
-              isLoading={query.isFetching}
-              onPageChange={setPage}
-              onRefresh={query.reload}
-            />
+            {pager}
           </Group>
         )}
       </header>
@@ -93,9 +96,6 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
       ) : (
         <>
           <div className="unallocated-money-meta">
-            <Text size="sm" c="dimmed">
-              Оберіть рахунок за випискою або первинним документом, щоб включити операцію в його залишок.
-            </Text>
             <div className="unallocated-money-totals" role="group" aria-label="Підсумки нерозподілених операцій">
               <span className="unallocated-money-pill">
                 <span className="unallocated-money-pill-label">Надходження</span>
@@ -112,7 +112,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
             </div>
           </div>
 
-          <Grid columns={['Дата', 'Операція', 'Документ', 'Назва рахунку в документі', 'Підстава', 'Сума', ...(canAllocate ? ['Дія'] : [])]}>
+          <Grid columns={['Дата', 'Операція', 'Сума', 'Документ', 'Назва рахунку в документі', 'Підстава', ...(canAllocate ? ['Дія'] : [])]}>
             {query.data.items.map((row) => {
               const inflow = row.amount >= 0
               return (
@@ -123,6 +123,12 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
                   <Table.Td data-label="Операція">
                     <TableChip tone={inflow ? 'success' : 'neutral'} value={labels[row.kind] ?? row.kind} />
                   </Table.Td>
+                  <Table.Td data-label="Сума" className="register-money">
+                    <Text fw={600} c={inflow ? 'teal' : 'red'}>
+                      {inflow ? '+' : ''}
+                      {hryvnia(row.amount)}
+                    </Text>
+                  </Table.Td>
                   <Table.Td data-label="Документ" className="doc-code">
                     {row.document}
                   </Table.Td>
@@ -132,12 +138,6 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
                     </Text>
                   </Table.Td>
                   <Table.Td data-label="Підстава">{row.reference}</Table.Td>
-                  <Table.Td data-label="Сума" className="register-money">
-                    <Text fw={600} c={inflow ? 'teal' : 'red'}>
-                      {inflow ? '+' : ''}
-                      {hryvnia(row.amount)}
-                    </Text>
-                  </Table.Td>
                   {canAllocate && (
                     <Table.Td data-label="Дія">
                       {row.kind === 'card_refund' && !row.orgId ? (
@@ -163,6 +163,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
               )
             })}
           </Grid>
+          {pager && <div className="app-table-bottom-pager">{pager}</div>}
         </>
       )}
 

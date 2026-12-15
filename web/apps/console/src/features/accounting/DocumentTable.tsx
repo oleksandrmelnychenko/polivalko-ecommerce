@@ -3,6 +3,7 @@ import { IconArrowBackUp, IconArrowsExchange, IconFileInvoice, IconListCheck, Ic
 import { DocumentLink, PartnerDetailLink } from '@/shared/ui/DocumentLink'
 import { TableChip, type TableChipTone } from '@/shared/ui/TableChip'
 import { Grid } from './RegisterTable'
+import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { kindName, money, paymentNames, statusNames, type Doc } from './api'
 
 export function PartnerLink({ doc, chip = false }: { doc: Doc; chip?: boolean }) {
@@ -55,16 +56,24 @@ export function documentIcon(doc: Doc) {
 export function DocTable({ rows, direction, balanceLabel, separateNumber = direction === 'out' }: {
   rows: Doc[]; balanceLabel?: string; direction?: 'in' | 'out' | null; separateNumber?: boolean
 }) {
+  const { openDocument } = useRowNavigate()
   const outgoing = direction === 'out'
   const partnerLabel = direction === 'in' ? 'Постачальник' : outgoing ? 'Покупець' : 'Контрагент'
   const dueLabel = balanceLabel ?? (outgoing ? 'До отримання' : 'До сплати')
   const showIcons = separateNumber || Boolean(balanceLabel)
   return (
     <div className="doc-list" data-separate-number={separateNumber || undefined}>
-      <Grid columns={[...(separateNumber ? ['Номер'] : []), 'Документ', 'Організація', partnerLabel, 'Дата', 'Стан документа', 'Сума', 'Оплата', ...(direction || balanceLabel ? [dueLabel] : [])]}>
+      <Grid columns={[...(separateNumber ? ['Номер'] : []), 'Документ', 'Сума', 'Організація', partnerLabel, 'Дата', 'Стан документа', 'Оплата', ...(direction || balanceLabel ? [dueLabel] : [])]}>
         {rows.map((d) => {
           const RowIcon = documentIcon(d)
-          return <Table.Tr key={d.id}>
+          return <Table.Tr
+            key={d.id}
+            className="app-row-clickable"
+            onClick={(e) => {
+              if (isInteractiveClick(e)) return
+              openDocument(d.id)
+            }}
+          >
             {separateNumber && <Table.Td className="doc-invoice-number doc-icon-cell">
               <RowIcon className="doc-row-icon" size={32} aria-hidden="true" />
               <DocumentLink id={d.id} aria-label={`${kindName(d) || 'Документ'} № ${d.number || d.sourceId}`}>№ {d.number || d.sourceId}</DocumentLink>
@@ -75,11 +84,11 @@ export function DocTable({ rows, direction, balanceLabel, separateNumber = direc
                 {kindName(d) || 'Документ'}{!separateNumber && <> № <span>{d.number || d.sourceId}</span></>}
               </DocumentLink>
             </Table.Td>
+            <Table.Td data-label="Сума" className="register-money">{money(d.amount, d.currency)}</Table.Td>
             <Table.Td data-label="Організація">{d.organization || '—'}</Table.Td>
             <Table.Td data-label={partnerLabel}><PartnerLink doc={d} /></Table.Td>
             <Table.Td data-label="Дата" className="ledger-number">{d.day ?? '—'}</Table.Td>
             <Table.Td data-label="Стан документа"><DocumentStatus doc={d} /></Table.Td>
-            <Table.Td data-label="Сума" className="register-money">{money(d.amount, d.currency)}</Table.Td>
             <Table.Td data-label="Оплата">
               {d.paymentStatus
                 ? <TableChip tone={paymentTone(d.paymentStatus)} value={paymentNames[d.paymentStatus] ?? d.paymentStatus} />

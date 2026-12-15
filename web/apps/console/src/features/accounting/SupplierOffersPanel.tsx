@@ -133,7 +133,6 @@ type ProductLookupOption = {
 }
 
 const qtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
-const dateFmt = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'short', timeStyle: 'short' })
 
 function formatPriceNum(val: number | null | undefined) {
   if (val == null || !Number.isFinite(val)) return '—'
@@ -315,8 +314,7 @@ export function SupplierOffersPanel({
           </h2>
           {data && (
             <Text size="xs" c="dimmed">
-              Позицій у прайсі: <strong>{data.totalCount}</strong> · Активних у наявності: <strong>{data.inStockCount}</strong>
-              {data.lastUpdatedAt ? ` · Оновлено ${dateFmt.format(new Date(data.lastUpdatedAt))}` : ''}
+              Позицій: <strong>{data.totalCount}</strong> · У наявності: <strong>{data.inStockCount}</strong>
             </Text>
           )}
         </div>

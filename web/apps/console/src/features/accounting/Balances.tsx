@@ -20,6 +20,7 @@ import { Grid } from './RegisterTable'
 import { OpeningConfirmation } from './PartnerOpenings'
 import { compareDirectional, parseDecimalValue } from './lib/accountingSearch'
 import { partnerRole, roleOptions } from './lib/partnerNames'
+import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { problemMessage } from '@/shared/api/problem'
 import { money, read, save, useRegister, type Balance, type Report, type Page, type Partner, type Ref } from './api'
 
@@ -103,6 +104,7 @@ const validCurrentBalanceSorts = new Set(currentBalanceSortOptions.map((o) => o.
 
 function CurrentBalances() {
   const [params, setParams] = useSearchParams()
+  const { openPartner } = useRowNavigate()
   const orgs = useRegister<{ organizations: Ref[] }>('references')
   const rawSort = params.get('sort') ?? ''
   const sortValue = validCurrentBalanceSorts.has(rawSort) ? rawSort : 'partner_asc'
@@ -235,9 +237,26 @@ function CurrentBalances() {
         {query.data && query.status !== 'forbidden' ? (
           query.data.total > 0 ? (
             <>
+              {query.data.total > 50 && (
+                <div className="app-table-bottom-pager" style={{ borderTop: 0, borderBottom: '1px solid var(--app-line)' }}>
+                  <Pagination
+                    size="sm"
+                    value={page}
+                    total={Math.ceil(query.data.total / 50)}
+                    onChange={(p) => filter('page', p > 1 ? String(p) : null)}
+                  />
+                </div>
+              )}
               <Grid columns={['Контрагент', 'Організація', 'До отримання', 'До сплати']}>
                 {sortedItems.map((r) => (
-                  <Table.Tr key={[r.partnerId, r.orgId, r.currency].join(':')}>
+                  <Table.Tr
+                    key={[r.partnerId, r.orgId, r.currency].join(':')}
+                    className="app-row-clickable"
+                    onClick={(e) => {
+                      if (isInteractiveClick(e)) return
+                      openPartner(r.partnerId)
+                    }}
+                  >
                     <Table.Td>
                       <PartnerDetailLink id={r.partnerId}>{r.partner}</PartnerDetailLink>
                     </Table.Td>
@@ -248,11 +267,14 @@ function CurrentBalances() {
                 ))}
               </Grid>
               {query.data.total > 50 && (
-                <Pagination
-                  value={page}
-                  total={Math.ceil(query.data.total / 50)}
-                  onChange={(p) => filter('page', p > 1 ? String(p) : null)}
-                />
+                <div className="app-table-bottom-pager">
+                  <Pagination
+                    size="sm"
+                    value={page}
+                    total={Math.ceil(query.data.total / 50)}
+                    onChange={(p) => filter('page', p > 1 ? String(p) : null)}
+                  />
+                </div>
               )}
             </>
           ) : (
@@ -281,6 +303,7 @@ const validReportSorts = new Set(reportSortOptions.map((o) => o.value))
 
 function BalanceReports() {
   const [params, setParams] = useSearchParams()
+  const { openPartner } = useRowNavigate()
   const [linking, setLinking] = useState<Balance | null>(null)
   const [confirming, setConfirming] = useState<Balance | null>(null)
   const { can } = usePermissions()
@@ -553,7 +576,18 @@ function BalanceReports() {
             {selected.length ? (
               <Grid columns={columns}>
                 {selected.map((r) => (
-                  <Table.Tr key={r.position}>
+                  <Table.Tr
+                    key={r.position}
+                    className={r.linkedPartner ? 'app-row-clickable' : undefined}
+                    onClick={
+                      r.linkedPartner
+                        ? (e) => {
+                            if (isInteractiveClick(e)) return
+                            openPartner(r.linkedPartner!)
+                          }
+                        : undefined
+                    }
+                  >
                     <Table.Td>
                       {r.linkedPartner ? (
                         <PartnerDetailLink id={r.linkedPartner}>{r.partnerName || r.partnerTitle}</PartnerDetailLink>
