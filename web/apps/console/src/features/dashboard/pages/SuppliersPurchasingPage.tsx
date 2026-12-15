@@ -13,7 +13,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
-import { dateLabel, dateRange, formatPrice, formatUnitLabel } from '@/shared/lib/salesFormat'
+import { dateLabel, formatPrice, formatUnitLabel } from '@/shared/lib/salesFormat'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -228,13 +228,13 @@ function SuppliersWorkspace({ account }: { account: string }) {
             <div className="metric-tile">
               <MetricLabel icon={IconTruckDelivery}>Постачальники</MetricLabel>
               <strong>{numberFormat.format(report.summary.supplierCount)}</strong>
-              <span className="sup-kpi-sub">У вибірці · {numberFormat.format(report.summary.totalProducts)} поз.</span>
+              <span className="sup-kpi-sub">{numberFormat.format(report.summary.totalProducts)} поз.</span>
             </div>
             <div className="metric-tile">
               <MetricLabel icon={IconSparkles}>Рекомендовано докупити</MetricLabel>
               <strong>{formatPrice(report.summary.buyAmount)}</strong>
               <span className="sup-kpi-sub">
-                {numberFormat.format(report.summary.buyCount)} поз. · продажі {dateRange(report.start, report.through)}
+                {numberFormat.format(report.summary.buyCount)} поз.
                 {report.summary.seasonReviewCount > 0 && ` · перед сезоном ${numberFormat.format(report.summary.seasonReviewCount)}`}
               </span>
             </div>
@@ -248,7 +248,6 @@ function SuppliersWorkspace({ account }: { account: string }) {
             <div className="metric-tile">
               <MetricLabel icon={IconBuildingWarehouse}>У наявності (&gt;{report.threshold} од.)</MetricLabel>
               <strong>{numberFormat.format(report.summary.inStockCount)}</strong>
-              <span className="sup-kpi-sub">Станом на {dateLabel(report.asOf ?? report.through)}</span>
             </div>
           </div>
 
@@ -407,104 +406,137 @@ function SuppliersWorkspace({ account }: { account: string }) {
                   </div>
 
                   {report.products.length > 0 ? (
-                    <ul className="sup-products">
-                      {report.products.map((item) => {
-                        const unit = formatUnitLabel(item.unit, 'од.')
-                        const source = sources.get(item.id)
-                        const pickedRow = source ? pickedById.get(item.id) : undefined
-                        const inBasket =
-                          source != null &&
-                          pickedRow !== undefined &&
-                          pickedRow.supplier === source.group.id &&
-                          pickedRow.unit === item.unit
-                        return (
-                          <li key={item.id} className="sup-product-row">
-                            <div className="sup-product-main">
-                              <Link className="sup-product-name" to={'/catalog/products/' + encodeURIComponent(item.id)}>
-                                {item.name}
-                              </Link>
-                              <div className="sup-product-meta">
-                                {item.sku && <span>Арт. {item.sku}</span>}
-                                {item.lastPurchase?.unitPrice != null && (
-                                  <span>
-                                    Ціна закупівлі: {priceFormat.format(item.lastPurchase.unitPrice)} ₴/{item.lastPurchase.unit || unit}
-                                  </span>
-                                )}
-                                {item.lastPurchase?.documentId && (
-                                  <PurchaseInvoice
-                                    id={item.lastPurchase.documentId}
-                                    number={item.lastPurchase.number}
-                                    day={item.lastPurchase.day}
-                                  />
-                                )}
-                              </div>
-                              <SupplierOrders supply={item.supply} unit={item.unit} />
-                            </div>
+                    <>
+                      <div className="dash-compact-table-wrap">
+                        <table className="dash-compact-table sup-products-table">
+                          <thead>
+                            <tr>
+                              <th>Товар</th>
+                              <th className="is-num">Сума / Ціна ({days} дн.)</th>
+                              <th className="is-num">Залишок</th>
+                              <th>Рекомендовано ({report.coverDays} дн.)</th>
+                              <th className="is-num is-tight">Дії</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {report.products.map((item) => {
+                              const unit = formatUnitLabel(item.unit, 'од.')
+                              const source = sources.get(item.id)
+                              const pickedRow = source ? pickedById.get(item.id) : undefined
+                              const inBasket =
+                                source != null &&
+                                pickedRow !== undefined &&
+                                pickedRow.supplier === source.group.id &&
+                                pickedRow.unit === item.unit
+                              return (
+                                <tr key={item.id}>
+                                  <td>
+                                    <Link className="sup-product-name" to={'/catalog/products/' + encodeURIComponent(item.id)}>
+                                      {item.name}
+                                    </Link>
+                                    <div className="sup-product-meta">
+                                      {item.sku && <span>Арт. {item.sku}</span>}
+                                      {item.lastPurchase?.documentId && (
+                                        <PurchaseInvoice
+                                          id={item.lastPurchase.documentId}
+                                          number={item.lastPurchase.number}
+                                          day={item.lastPurchase.day}
+                                        />
+                                      )}
+                                    </div>
+                                    <SupplierOrders supply={item.supply} unit={item.unit} />
+                                  </td>
 
-                            <div className="sup-product-col">
-                              <span className="sup-col-label">Залишок</span>
-                              <strong>
-                                {numberFormat.format(item.available)} {unit}
-                              </strong>
-                              <small>
-                                На складі {numberFormat.format(item.onHand)} · резерв {numberFormat.format(item.reserved)}
-                              </small>
-                              {stockBadge(item)}
-                            </div>
+                                  <td className="is-num">
+                                    <div className="sup-cell-stack is-end">
+                                      <span className="app-money">{item.net != null ? formatPrice(item.net) : '—'}</span>
+                                      <span className="sup-cell-sub">
+                                        {item.soldQty != null ? `${numberFormat.format(item.soldQty)} ${unit}` : 'Без продажів'}
+                                        {item.margin != null && ` · ${Math.round(item.margin * 100)}%`}
+                                      </span>
+                                      {item.lastPurchase?.unitPrice != null && (
+                                        <span className="sup-cell-sub">
+                                          Закуп. {priceFormat.format(item.lastPurchase.unitPrice)} ₴/{item.lastPurchase.unit || unit}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
 
-                            <div className="sup-product-col">
-                              <span className="sup-col-label">Продажі ({days} дн.)</span>
-                              <strong>{item.net != null ? formatPrice(item.net) : '—'}</strong>
-                              <small>
-                                {item.soldQty != null ? `${numberFormat.format(item.soldQty)} ${unit}` : 'Немає даних'}
-                              </small>
-                              {item.margin != null && <small>Маржа {Math.round(item.margin * 100)}%</small>}
-                            </div>
+                                  <td className="is-num">
+                                    <div className="sup-cell-stack is-end">
+                                      <span className="app-number">
+                                        {numberFormat.format(item.available)} {unit}
+                                      </span>
+                                      <span className="sup-cell-sub">
+                                        Склад {numberFormat.format(item.onHand)} · рез. {numberFormat.format(item.reserved)}
+                                      </span>
+                                      {stockBadge(item)}
+                                    </div>
+                                  </td>
 
-                            <div className="sup-product-col sup-product-rec">
-                              <span className="sup-col-label">Закупівля (запас на {report.coverDays} дн.)</span>
-                              {item.purchaseStatus === 'buy' ? (
-                                <>
-                                  <strong>
-                                    Докупити {numberFormat.format(item.buyQuantity)} {unit}
-                                  </strong>
-                                  <small>
-                                    {item.lastPurchase?.amount != null
-                                      ? `Оцінка закупівлі · ${formatPrice(item.lastPurchase.amount)}`
-                                      : 'Ціну уточнити'}
-                                    {item.priorityProfit > 0 && ` · очік. прибуток ${formatPrice(item.priorityProfit)}`}
-                                  </small>
-                                </>
-                              ) : (
-                                <>
-                                  <span className="sup-status-note">{statusNotes[item.purchaseStatus] ?? 'Потребує перевірки'}</span>
-                                  {item.historicalDemand != null && (
-                                    <small>
-                                      Зазвичай у ці тижні (~{item.historicalSeasons ?? 2} р.) · {numberFormat.format(item.historicalDemand)} {unit}
-                                    </small>
-                                  )}
-                                </>
-                              )}
-                              {seasonal && item.season && <SeasonIndicator season={item.season} />}
-                              {source &&
-                                (inBasket ? (
-                                  <TableChip tone="success" value="У кошику" />
-                                ) : (
-                                  <Button
-                                    size="compact-xs"
-                                    radius="xl"
-                                    variant="light"
-                                    leftSection={<IconShoppingCart size={13} />}
-                                    onClick={() => basket.add([{ ...source.group, items: [source.item] }])}
-                                  >
-                                    У кошик
-                                  </Button>
-                                ))}
-                            </div>
-                          </li>
-                        )
-                      })}
-                    </ul>
+                                  <td>
+                                    <div className="sup-cell-stack">
+                                      {item.purchaseStatus === 'buy' ? (
+                                        <>
+                                          <span className="dash-compact-val">
+                                            Докупити {numberFormat.format(item.buyQuantity)} {unit}
+                                          </span>
+                                          <span className="sup-cell-sub">
+                                            {item.lastPurchase?.amount != null
+                                              ? `Оцінка ${formatPrice(item.lastPurchase.amount)}`
+                                              : 'Ціну уточнити'}
+                                            {item.priorityProfit > 0 && ` · приб. ${formatPrice(item.priorityProfit)}`}
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span className="sup-status-note">{statusNotes[item.purchaseStatus] ?? 'Потребує перевірки'}</span>
+                                          {item.historicalDemand != null && (
+                                            <span className="sup-cell-sub">
+                                              Торік (~{item.historicalSeasons ?? 2} р.) · {numberFormat.format(item.historicalDemand)} {unit}
+                                            </span>
+                                          )}
+                                        </>
+                                      )}
+                                      {seasonal && item.season && <SeasonIndicator season={item.season} />}
+                                    </div>
+                                  </td>
+
+                                  <td className="is-num is-tight">
+                                    {source ? (
+                                      inBasket ? (
+                                        <TableChip tone="success" value="У кошику" />
+                                      ) : (
+                                        <Button
+                                          size="compact-xs"
+                                          radius="xl"
+                                          variant="light"
+                                          leftSection={<IconShoppingCart size={13} />}
+                                          onClick={() => basket.add([{ ...source.group, items: [source.item] }])}
+                                        >
+                                          У кошик
+                                        </Button>
+                                      )
+                                    ) : (
+                                      <span className="sup-cell-sub">—</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="app-table-bottom-pager">
+                        <Paginator
+                          page={report.page}
+                          pageSize={report.pageSize}
+                          totalPages={Math.max(1, Math.ceil(report.matches / report.pageSize))}
+                          isLoading={query.isFetching}
+                          onPageChange={(p) => update({ page: p > 1 ? String(p) : null })}
+                        />
+                      </div>
+                    </>
                   ) : (
                     <PageState
                       kind="empty"

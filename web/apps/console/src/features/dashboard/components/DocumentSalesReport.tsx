@@ -1,7 +1,7 @@
 import { SegmentedControl } from '@mantine/core'
 import { IconCash, IconReceiptRefund, IconShoppingBag, IconWallet } from '@tabler/icons-react'
 import { memo, useMemo } from 'react'
-import { dateLabel, dateRange, formatAmount, formatPrice } from '@/shared/lib/salesFormat'
+import { formatAmount, formatPrice } from '@/shared/lib/salesFormat'
 import type { DocumentSales } from '../api/dashboardApi'
 import { compareShortLabel, shortDayMonthYear, type Metric } from '../lib/insights'
 import { DashboardCard } from './DashboardCard'
@@ -48,13 +48,7 @@ export const DocumentSalesFeatures = memo(function DocumentSalesFeatures({ data,
   const turnover = metric === 'revenue'
   const primaryLabel = `Обраний (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})`
   const cmpLabel = compareShortLabel(data.compareMode, data.compareStart, data.compareThrough)
-  const docMeta = [
-    dateRange(data.start, data.through),
-    `чеків ${formatAmount(data.current.receipts)} · видаткових накладних ${formatAmount(data.current.invoices)} · повернень ${formatAmount(data.current.refunds)}`,
-    data.latest ? `дані до ${dateLabel(data.latest)}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const docMeta = `чеків ${formatAmount(data.current.receipts)} · видаткових ${formatAmount(data.current.invoices)} · повернень ${formatAmount(data.current.refunds)}`
   const chartDays = useMemo(
     () => data.byDay.map((d) => ({ date: d.day, count: d.purchases, amount: d.net })),
     [data.byDay],

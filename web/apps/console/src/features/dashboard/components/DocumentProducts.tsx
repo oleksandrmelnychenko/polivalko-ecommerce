@@ -1,15 +1,14 @@
 import { Button, CloseButton, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { IconChartBar, IconChevronDown, IconSearch } from '@tabler/icons-react'
-import { lazy, memo, Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { createSearchIndex, ukCompare, type SearchField } from '@polivalko/shared/lib/searchEngine'
 import { PurchaseInvoices } from './PurchaseInvoices'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { TableChip } from '@/shared/ui/TableChip'
-import { dateRange, formatAmount, formatPrice } from '@/shared/lib/salesFormat'
+import { formatAmount, formatPrice } from '@/shared/lib/salesFormat'
 import { DashboardSkeleton } from './DashboardSkeleton'
 import type { DocumentSales } from '../api/dashboardApi'
-import { shortDayMonthYear, trailingEmptyDays } from '../lib/insights'
 import { CalculationInfo } from './CalculationInfo'
 import { DashboardCard } from './DashboardCard'
 import { DeltaChip } from './DeltaChip'
@@ -72,7 +71,7 @@ export const DocumentProducts = memo(function DocumentProducts({
           aria-haspopup="dialog" onClick={() => openProfit(null)}><IconChartBar size={17} aria-hidden="true" /></button>
       </div>
     }>
-    <PeriodProducts data={data} scope={scope} open={openProfit} />
+    <PeriodProducts data={data} open={openProfit} />
     <AppEditorModal opened={opened} onClose={closeModal} size="standard" className="dash-profit-modal"
       title={<MetricLabel icon={IconChartBar}>Валовий прибуток за товарами</MetricLabel>}>
       <div className="dash-product-report dash-profit-panel">
@@ -86,9 +85,18 @@ export const DocumentProducts = memo(function DocumentProducts({
   </DashboardCard>
 })
 
-const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: ProductSalesScope; open: (p: Product) => void }) {
+const PeriodProducts = memo(function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product) => void }) {
   const [limit, setLimit] = useState(batch)
   const [search, setSearch] = useState('')
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const toggleRow = useCallback((key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }, [])
   const deferredSearch = useDeferredValue(search)
   const { withProfit, hasPreviousProducts, totalNet } = useMemo(() => {
     let profitCount = 0
@@ -136,14 +144,6 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
   }, [data.products, deferredSearch, effectiveOrder, searchIndex])
 
   const visible = matches.slice(0, limit)
-  const compareText = data.compareStart && data.compareThrough
-    ? `${shortDayMonthYear(data.compareStart)}–${shortDayMonthYear(data.compareThrough)}`
-    : null
-  const missingDays = trailingEmptyDays(data.start, data.through, data.latest)
-  const latestHint = missingDays >= 2 && data.latest ? ` · док. до ${shortDayMonthYear(data.latest)}` : ''
-  const periodLabel = scope === 'month_yoy'
-    ? `Цей місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)}${latestHint})${compareText ? ` проти торішнього (${compareText})` : ''}`
-    : `${dateRange(data.start, data.through)}${latestHint}${compareText ? ` · порівняння: ${compareText}` : ''}`
   const overviewCompare = data.incompleteProducts
     ? undefined
     : {
@@ -156,23 +156,10 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
   return <>
     <ProductReportOverview value={formatPrice(totalNet)}
       label={data.incompleteProducts ? 'Чистий оборот за товарами (без неповних документів)' : 'Чистий оборот за товарами'}
-      period={periodLabel}
       comparison={overviewCompare}
       groups={[{ label: 'Прибуток пораховано', count: withProfit },
         { label: 'Без собівартості', count: data.products.length - withProfit }]} />
     <ProductReportDetails label={`Список товарів (${formatAmount(data.products.length)})`}>
-    <div className="dash-products-period dash-with-info"><span>{periodLabel}</span>
-      <CalculationInfo title="Як розраховано показники продажів">
-        <section><strong>Собівартість, прибуток і маржа</strong>
-          <p>Собівартість беремо з документа продажу. Якщо вона не вказана — беремо закупівельну ціну з останньої прибуткової накладної на цей склад. У день продажу враховуються лише поставки, оформлені раніше за продаж.</p>
-          <p>Повернення покупців зменшують і оборот, і собівартість. Валовий прибуток = оборот мінус собівартість; маржа = частка прибутку в обороті. Товари без відомої собівартості показано в кінці рейтингу прибутку.</p>
-        </section>
-        <section><strong>Частка обороту та групи ABC</strong>
-          <p>Частка — це оборот товару після повернень, поділена на весь чистий оборот за період.</p>
-          <p>Групи ABC показують внесок товару в оборот: A — основні товари (дають перші 80% обороту), B — середні (наступні 15%), C — решта 5%.</p>
-        </section>
-      </CalculationInfo>
-    </div>
     <div className="dash-product-tools">
       <TextInput
         size="sm"
@@ -191,46 +178,137 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
             {value:'margin',label:'Найвища маржа'}] : [])]}
         onChange={v => { setOrder(v ?? 'highest'); setLimit(batch) }} />
     </div>
-    <div className="dash-product-count" aria-live="polite"><span>Показано <b>{formatAmount(visible.length)} із {formatAmount(matches.length)}</b></span>
-      <span>Прибуток пораховано для <b>{formatAmount(withProfit)} із {formatAmount(data.products.length)}</b></span></div>
-    {visible.length > 0 ? <ol className="report-tiles" aria-label="Продажі товарів за період">
-      {visible.map((p, i) => <li className="report-tile" key={JSON.stringify([p.account, p.code, p.sku, p.name])}>
-        <header className="report-tile-head">
-          <h3>{p.code ? <button className="dash-product-link" aria-haspopup="dialog" title="Відкрити звіт про прибуток цього товару" onClick={() => open(p)}>{p.name}</button> : p.name}</h3>
-          <div className="report-tile-meta"><span>№ {i + 1}</span>{p.sku && <span>Арт. {p.sku}</span>}{p.abc && <span title={`Група ABC (${p.abc}): внесок товару в оборот`}>ABC: {p.abc}</span>}</div>
-        </header>
-        <div className="report-tile-metric">
-          <span className="report-metric-label">Чистий оборот</span>
-          <div className="report-metric-line">
-            <strong>{formatPrice(p.net)}</strong>
-            {p.previousNet != null && <DeltaChip current={p.net} previous={p.previousNet} />}
-            {p.share != null && <TableChip tone="product" value={share(p.share) + ' обороту'} />}
-          </div>
-          {p.previousNet != null && (
-            <span className="stock-metric-context">
-              {data.compareMode === 'yoy' ? 'Торік' : data.compareMode === 'previous' ? 'Попередній період' : 'Обраний період'}: {formatPrice(p.previousNet)}
-            </span>
-          )}
-        </div>
-        <details className="report-tile-details">
-          <summary aria-label={`Деталі продажів · ${p.name}`} title="Деталі продажів"><IconChevronDown size={17} aria-hidden="true" /></summary>
-          <div className="report-tile-body">
-            <dl className="report-tile-facts">
-              <div><dt>Прибуток</dt><dd data-loss={p.profit != null && p.profit < 0 || undefined}>{p.profit == null ? '—' : formatPrice(p.profit)}</dd>
-                {!!p.purchaseSources?.length && p.profit != null && <dd className="app-cell-sub">за останньою закупівлею</dd>}</div>
-              <div><dt>Маржа</dt><dd data-loss={p.margin != null && p.margin < 0 || undefined}>{share(p.margin)}</dd></div>
-              {p.cost != null && <div><dt>Собівартість</dt><dd>{formatPrice(p.cost)}</dd></div>}
-              {p.share == null && <div><dt>Частка обороту</dt><dd>—</dd></div>}
-            </dl>
-            {!!p.purchaseSources?.length && <PurchaseInvoices invoices={p.purchaseSources} />}
-            {p.profit == null && p.lines != null && <span className="app-cell-sub">
-              Немає собівартості для {formatAmount(p.lines - p.costedLines)} із {formatAmount(p.lines)} продажів.
-              {p.costedLines > 0 && <> За рештою прибуток — {formatPrice(p.coveredNet - p.coveredCost)}.</>}
-            </span>}
-          </div>
-        </details>
-      </li>)}
-    </ol> : <p className="dash-rank-empty">Товарів за цими умовами немає.</p>}
+    <div className="dash-product-count" aria-live="polite">
+      <span className="dash-with-info">
+        Показано <b>{formatAmount(visible.length)} із {formatAmount(matches.length)}</b>
+        <CalculationInfo title="Як розраховано показники продажів">
+          <section><strong>Собівартість, прибуток і маржа</strong>
+            <p>Собівартість беремо з документа продажу. Якщо вона не вказана — беремо закупівельну ціну з останньої прибуткової накладної на цей склад. У день продажу враховуються лише поставки, оформлені раніше за продаж.</p>
+            <p>Повернення покупців зменшують і оборот, і собівартість. Валовий прибуток = оборот мінус собівартість; маржа = частка прибутку в обороті. Товари без відомої собівартості показано в кінці рейтингу прибутку.</p>
+          </section>
+          <section><strong>Частка обороту та групи ABC</strong>
+            <p>Частка — це оборот товару після повернень, поділена на весь чистий оборот за період.</p>
+            <p>Групи ABC показують внесок товару в оборот: A — основні товари (дають перші 80% обороту), B — середні (наступні 15%), C — решта 5%.</p>
+          </section>
+        </CalculationInfo>
+      </span>
+      <span>Прибуток пораховано для <b>{formatAmount(withProfit)} із {formatAmount(data.products.length)}</b></span>
+    </div>
+    {visible.length > 0 ? (
+      <div className="dash-compact-table-wrap">
+        <table className="dash-compact-table" aria-label="Продажі товарів за період">
+          <thead>
+            <tr>
+              <th className="is-center is-tight">#</th>
+              <th className="is-num">Оборот</th>
+              <th>Товар</th>
+              <th className="is-num">Прибуток</th>
+              <th className="is-num is-tight">Маржа</th>
+              <th className="is-center is-tight" aria-label="Деталі" />
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((p, i) => {
+              const rowKey = JSON.stringify([p.account, p.code, p.sku, p.name])
+              const isOpen = expanded.has(rowKey)
+              return (
+                <Fragment key={rowKey}>
+                  <tr className="app-row-clickable" onClick={() => toggleRow(rowKey)}>
+                    <td className="is-center is-tight">
+                      <span className="app-number">{i + 1}</span>
+                    </td>
+                    <td className="is-num">
+                      <div className="app-money">{formatPrice(p.net)}</div>
+                      {p.previousNet != null && <DeltaChip current={p.net} previous={p.previousNet} />}
+                    </td>
+                    <td>
+                      {p.code ? (
+                        <button
+                          type="button"
+                          className="dash-product-link"
+                          aria-haspopup="dialog"
+                          title="Відкрити звіт про прибуток цього товару"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            open(p)
+                          }}
+                        >
+                          {p.name}
+                        </button>
+                      ) : (
+                        <span className="app-cell-title">{p.name}</span>
+                      )}
+                      <div className="dash-compact-meta">
+                        {p.sku && <span>Арт. {p.sku}</span>}
+                        {p.abc && <span title={`Група ABC (${p.abc}): внесок товару в оборот`}>ABC: {p.abc}</span>}
+                        {p.share != null && <TableChip tone="product" value={share(p.share)} />}
+                      </div>
+                    </td>
+                    <td className="is-num">
+                      <span className="app-money" data-loss={(p.profit != null && p.profit < 0) || undefined}>
+                        {p.profit == null ? '—' : formatPrice(p.profit)}
+                      </span>
+                    </td>
+                    <td className="is-num is-tight">
+                      <span className="app-number" data-loss={(p.margin != null && p.margin < 0) || undefined}>
+                        {share(p.margin)}
+                      </span>
+                    </td>
+                    <td className="is-center is-tight">
+                      <span className="dash-expand-chevron" data-open={isOpen || undefined}>
+                        <IconChevronDown size={15} aria-hidden="true" />
+                      </span>
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr className="dash-row-expand">
+                      <td colSpan={6}>
+                        <div className="report-tile-body" style={{ borderTop: 0, padding: 0 }}>
+                          <dl className="report-tile-facts">
+                            {p.previousNet != null && (
+                              <div>
+                                <dt>{data.compareMode === 'yoy' ? 'Торік' : data.compareMode === 'previous' ? 'Попередній період' : 'Обраний період'}</dt>
+                                <dd>{formatPrice(p.previousNet)}</dd>
+                              </div>
+                            )}
+                            <div>
+                              <dt>Прибуток</dt>
+                              <dd data-loss={(p.profit != null && p.profit < 0) || undefined}>{p.profit == null ? '—' : formatPrice(p.profit)}</dd>
+                              {!!p.purchaseSources?.length && p.profit != null && <dd className="app-cell-sub">за останньою закупівлею</dd>}
+                            </div>
+                            <div>
+                              <dt>Маржа</dt>
+                              <dd data-loss={(p.margin != null && p.margin < 0) || undefined}>{share(p.margin)}</dd>
+                            </div>
+                            {p.cost != null && (
+                              <div>
+                                <dt>Собівартість</dt>
+                                <dd>{formatPrice(p.cost)}</dd>
+                              </div>
+                            )}
+                            <div>
+                              <dt>Частка обороту</dt>
+                              <dd>{share(p.share)}</dd>
+                            </div>
+                          </dl>
+                          {!!p.purchaseSources?.length && <PurchaseInvoices invoices={p.purchaseSources} />}
+                          {p.profit == null && p.lines != null && (
+                            <span className="app-cell-sub">
+                              Немає собівартості для {formatAmount(p.lines - p.costedLines)} із {formatAmount(p.lines)} продажів.
+                              {p.costedLines > 0 && <> За рештою прибуток — {formatPrice(p.coveredNet - p.coveredCost)}.</>}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    ) : <p className="dash-rank-empty">Товарів за цими умовами немає.</p>}
     {matches.length > batch && <div className="dash-rank-actions">
       {visible.length < matches.length && <Button variant="default" size="xs" onClick={() => setLimit(limit + batch)}>Показати ще {Math.min(batch, matches.length-limit)}</Button>}
       {limit > batch && <Button variant="subtle" size="xs" onClick={() => setLimit(batch)}>Згорнути</Button>}

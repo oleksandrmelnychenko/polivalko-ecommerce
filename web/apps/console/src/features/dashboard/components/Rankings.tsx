@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { thumb } from '@polivalko/shared/lib/images'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -15,41 +15,73 @@ function StockChip({ stock }: { stock: number }) {
 }
 
 function ProductName({ id, name, canOpen }: { id: string; name: string; canOpen: boolean }) {
-  return canOpen ? <Link to={`/catalog/products/${id}`}>{name}</Link> : <strong>{name}</strong>
+  return canOpen ? (
+    <Link className="dash-compact-link" to={`/catalog/products/${id}`} onClick={(e) => e.stopPropagation()}>
+      {name}
+    </Link>
+  ) : (
+    <span className="app-cell-title">{name}</span>
+  )
 }
 
 export function TopProducts({ data, canOpen }: { data: Dashboard; canOpen: boolean }) {
+  const navigate = useNavigate()
   return (
     <DashboardCard title="Лідери продажів" aside={<span className="dash-muted">за оборотом після повернень</span>} flush>
       {data.topProducts.length === 0 ? (
         <p className="dash-rank-empty">Продажів за період немає.</p>
       ) : (
-        <ol className="dash-rank">
-          {data.topProducts.map((product, index) => (
-            <li key={product.productId}>
-              <span className="dash-rank-n">{index + 1}</span>
-              {product.imageUrl ? (
-                <img className="dash-thumb" src={thumb(product.imageUrl, 120)} alt="" loading="lazy" width={40} height={40} />
-              ) : (
-                <span className="dash-thumb" aria-hidden="true" />
-              )}
-              <span className="dash-rank-main">
-                <ProductName id={product.productId} name={product.name} canOpen={canOpen} />
-                <span className="app-cell-sub">{product.sku}</span>
-              </span>
-              <span className="dash-rank-side">
-                <span className="app-money">{formatMoney(product.revenue)}</span>
-                <span className="app-cell-sub">{numberFormat.format(product.quantity)} од.</span>
-              </span>
-            </li>
-          ))}
-        </ol>
+        <div className="dash-compact-table-wrap">
+          <table className="dash-compact-table">
+            <thead>
+              <tr>
+                <th className="is-center is-tight">#</th>
+                <th>Товар</th>
+                <th className="is-num">Оборот</th>
+                <th className="is-num is-tight">К-сть</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.topProducts.map((product, index) => (
+                <tr
+                  key={product.productId}
+                  className={canOpen ? 'app-row-clickable' : undefined}
+                  onClick={canOpen ? () => navigate(`/catalog/products/${product.productId}`) : undefined}
+                >
+                  <td className="is-center is-tight">
+                    <span className="app-number">{index + 1}</span>
+                  </td>
+                  <td>
+                    <div className="dash-compact-prod">
+                      {product.imageUrl ? (
+                        <img className="dash-thumb-sm" src={thumb(product.imageUrl, 120)} alt="" loading="lazy" width={28} height={28} />
+                      ) : (
+                        <span className="dash-thumb-sm" aria-hidden="true" />
+                      )}
+                      <div className="app-cell-stack">
+                        <ProductName id={product.productId} name={product.name} canOpen={canOpen} />
+                        {product.sku && <span className="app-cell-sub">{product.sku}</span>}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="is-num">
+                    <span className="app-money">{formatMoney(product.revenue)}</span>
+                  </td>
+                  <td className="is-num is-tight">
+                    <span className="app-number">{numberFormat.format(product.quantity)} од.</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </DashboardCard>
   )
 }
 
 export function LowStock({ data, canOpen }: { data: Dashboard; canOpen: boolean }) {
+  const navigate = useNavigate()
   return (
     <DashboardCard
       title="Малі залишки"
@@ -65,19 +97,35 @@ export function LowStock({ data, canOpen }: { data: Dashboard; canOpen: boolean 
       {data.lowStock.length === 0 ? (
         <p className="dash-rank-empty">Усі товари в достатній кількості.</p>
       ) : (
-        <ul className="dash-rank">
-          {data.lowStock.map((item) => (
-            <li key={item.id}>
-              <span className="dash-rank-main">
-                <ProductName id={item.id} name={item.name} canOpen={canOpen} />
-                <span className="app-cell-sub">{item.sku}</span>
-              </span>
-              <span className="dash-rank-side">
-                <StockChip stock={item.stock} />
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div className="dash-compact-table-wrap">
+          <table className="dash-compact-table">
+            <thead>
+              <tr>
+                <th>Товар</th>
+                <th className="is-num is-tight">Залишок</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.lowStock.map((item) => (
+                <tr
+                  key={item.id}
+                  className={canOpen ? 'app-row-clickable' : undefined}
+                  onClick={canOpen ? () => navigate(`/catalog/products/${item.id}`) : undefined}
+                >
+                  <td>
+                    <div className="app-cell-stack">
+                      <ProductName id={item.id} name={item.name} canOpen={canOpen} />
+                      {item.sku && <span className="app-cell-sub">{item.sku}</span>}
+                    </div>
+                  </td>
+                  <td className="is-num is-tight">
+                    <StockChip stock={item.stock} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </DashboardCard>
   )

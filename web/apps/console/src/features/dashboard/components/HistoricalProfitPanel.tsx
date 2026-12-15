@@ -1,5 +1,5 @@
 import { Button, CloseButton, Pagination, Select, TextInput } from '@mantine/core'
-import { IconArrowLeft, IconChartPie, IconSearch } from '@tabler/icons-react'
+import { IconArrowLeft, IconSearch } from '@tabler/icons-react'
 import { useCallback, useState } from 'react'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { dateRange, formatAmount, formatPrice } from '@/shared/lib/salesFormat'
@@ -99,37 +99,67 @@ export function HistoricalProfit({ picked, clear }: { picked: Product | null; cl
       ) : (
         <>
           {!picked && totals}
+          {report.matches > 25 && (
+            <div className="dash-table-top-pager">
+              <span className="app-cell-sub">Знайдено: {formatAmount(report.matches)}</span>
+              <Pagination size="sm" siblings={0} total={Math.ceil(report.matches / 25)} value={page} onChange={setPage} />
+            </div>
+          )}
           {report.rows.length > 0 && (
-            <ol className="dash-profit-rows" data-selected={picked ? true : undefined}>
-              {report.rows.map((p, i) => (
-                <li key={p.code}>
-                  {!picked && (
-                    <div className="dash-profit-identity">
-                      <span className="dash-invoice-count">{(page - 1) * 25 + i + 1}</span>
-                      <div>
-                        <strong>{p.name}</strong>
-                        <small>Код {p.code}</small>
-                      </div>
-                    </div>
-                  )}
-                  <div className="dash-profit-amount">
-                    <span>Валовий прибуток</span>
-                    <strong data-loss={p.profit < 0 || undefined}>{formatPrice(p.profit)}</strong>
-                  </div>
-                  <dl className="dash-finance-chips">
-                    <div className="dash-revenue-chip"><dt>Оборот</dt><dd>{formatPrice(p.net)}</dd></div>
-                    <div><dt>Собівартість</dt><dd>{formatPrice(p.cost)}</dd></div>
-                    <div data-margin={p.margin ? (p.margin > 0 ? 'positive' : 'negative') : undefined}>
-                      <dt>Маржа</dt><dd>{share(p.margin)}</dd>
-                    </div>
-                    <div className="dash-turnover-share-chip">
-                      <dt><IconChartPie size={13} aria-hidden="true" />Частка обороту</dt>
-                      <dd>{share(p.share)}</dd>
-                    </div>
-                  </dl>
-                </li>
-              ))}
-            </ol>
+            <div className="dash-compact-table-wrap">
+              <table className="dash-compact-table">
+                <thead>
+                  <tr>
+                    {!picked && <th className="is-center is-tight">#</th>}
+                    {!picked && <th>Товар</th>}
+                    <th className="is-num">Прибуток</th>
+                    <th className="is-num">Оборот</th>
+                    <th className="is-num">Собівартість</th>
+                    <th className="is-num is-tight">Маржа</th>
+                    <th className="is-num is-tight">Частка</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.rows.map((p, i) => (
+                    <tr key={p.code}>
+                      {!picked && (
+                        <td className="is-center is-tight">
+                          <span className="app-number">{(page - 1) * 25 + i + 1}</span>
+                        </td>
+                      )}
+                      {!picked && (
+                        <td>
+                          <div className="app-cell-title">{p.name}</div>
+                          <div className="app-cell-sub">Код {p.code}</div>
+                        </td>
+                      )}
+                      <td className="is-num">
+                        <span className="app-money" data-loss={p.profit < 0 || undefined}>
+                          {formatPrice(p.profit)}
+                        </span>
+                      </td>
+                      <td className="is-num">
+                        <span className="app-money">{formatPrice(p.net)}</span>
+                      </td>
+                      <td className="is-num">
+                        <span className="app-number">{formatPrice(p.cost)}</span>
+                      </td>
+                      <td className="is-num is-tight">
+                        <span
+                          className={`app-number${p.margin != null && p.margin > 0 ? ' is-gain' : ''}`}
+                          data-loss={(p.margin != null && p.margin < 0) || undefined}
+                        >
+                          {share(p.margin)}
+                        </span>
+                      </td>
+                      <td className="is-num is-tight">
+                        <span className="app-number">{share(p.share)}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {report.matches === 0 && (
             <p className="dash-rank-empty">
@@ -138,7 +168,7 @@ export function HistoricalProfit({ picked, clear }: { picked: Product | null; cl
           )}
           {picked && totals}
           {report.matches > 25 && (
-            <div className="dash-product-tools">
+            <div className="app-table-bottom-pager">
               <Pagination size="sm" siblings={0} total={Math.ceil(report.matches / 25)} value={page} onChange={setPage} />
             </div>
           )}

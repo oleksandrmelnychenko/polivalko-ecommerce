@@ -532,7 +532,7 @@ a.dash-queue-item:focus-visible {
 
 .dash-kpis {
   display: grid;
-  gap: var(--dash-gap);
+  gap: 8px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   list-style: none;
   margin: 0;
@@ -540,32 +540,32 @@ a.dash-queue-item:focus-visible {
 }
 
 .dash-kpis .metric-tile {
-  gap: 5px;
-  padding: 10px 13px;
+  gap: 4px;
+  padding: 10px 14px;
 }
 
 .dash-kpis .metric-label {
-  font-size: 12.5px;
+  font-size: 12px;
   gap: 6px;
 }
 
 .dash-kpis .metric-label svg {
   height: 14px;
-  padding: 5px;
+  padding: 4px;
   width: 14px;
 }
 
 .dash-kpis .metric-track {
-  height: 4px;
+  height: 3px;
 }
 
 .dash-kpi-value {
   font-family: var(--font-money);
   color: var(--brand-ink);
-  font-size: clamp(18px, 1.65vw, 24px);
+  font-size: clamp(18px, 1.5vw, 22px);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  letter-spacing: -.04em;
+  letter-spacing: -.035em;
   line-height: 1.15;
 }
 
@@ -1503,7 +1503,7 @@ a.dash-queue-item:focus-visible {
     padding-inline: 6px;
   }
 
-  .dash-kpis .metric-tile { gap: 10px; }
+  .dash-kpis .metric-tile { gap: 4px; padding: 10px 12px; }
   .dash-queue-item { gap: 10px; }
 }
 
@@ -1647,4 +1647,195 @@ a.dash-queue-item:focus-visible {
 @media (max-width: 108em) {
   .dash-toolbar-actions :is(.dash-source, .dash-purchases-trigger, .dash-recommendations-trigger) { width: 32px; height: 32px; min-width: 32px; min-height: 32px; padding: 0; }
   :is(.dash-source, .dash-purchases-trigger, .dash-recommendations-trigger) .mantine-Button-label span { display: none; }
+}
+
+/* Standard compact console tables for dashboard & purchasing */
+.dash-compact-table-wrap {
+  background: #fff;
+  overflow-x: auto;
+  width: 100%;
+}
+
+.dash-compact-table {
+  background: #fff;
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.dash-compact-table thead th {
+  background: #fafafa;
+  border-bottom: 1px solid var(--app-line);
+  color: var(--mantine-color-gray-7);
+  font-size: 11.5px;
+  font-weight: 600;
+  height: 30px;
+  padding: 4px 10px;
+  position: sticky;
+  text-align: left;
+  top: 0;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.dash-compact-table tbody td {
+  background: #fff;
+  border-bottom: 1px solid var(--app-line);
+  color: var(--brand-ink);
+  font-size: 12px;
+  padding: 4px 10px;
+  vertical-align: middle;
+}
+
+.dash-compact-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.dash-compact-table tbody tr:hover td {
+  background: #fafbfc;
+}
+
+.dash-compact-table .is-num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dash-compact-table .is-center {
+  text-align: center;
+}
+
+.dash-compact-table .is-tight {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.dash-compact-table .is-loss,
+.dash-compact-table [data-loss] {
+  color: var(--mantine-color-red-8);
+}
+
+.dash-compact-table .is-gain {
+  color: #006f30;
+}
+
+.dash-compact-table .dash-row-expand td {
+  background: #fafafa;
+  padding: 8px 12px;
+}
+
+.dash-compact-table .dash-row-expand:hover td {
+  background: #fafafa;
+}
+
+.dash-expand-chevron {
+  color: var(--mantine-color-gray-6);
+  display: inline-flex;
+  transition: transform 140ms ease;
+}
+
+.dash-expand-chevron[data-open] {
+  transform: rotate(180deg);
+}
+
+.dash-compact-prod {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dash-thumb-sm {
+  background: var(--mantine-color-gray-1);
+  border-radius: 6px;
+  display: block;
+  flex: 0 0 28px;
+  height: 28px;
+  object-fit: cover;
+  width: 28px;
+}
+
+.dash-compact-link {
+  color: var(--mantine-color-gray-9);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.dash-compact-link:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--brand-accent);
+}
+
+.dash-compact-meta {
+  align-items: center;
+  color: var(--mantine-color-gray-7);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 4px 8px;
+}
+
+.dash-compact-val {
+  color: var(--brand-ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dash-compact-actions {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.dash-cart-qty-input {
+  background: #fff;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 8px;
+  color: var(--brand-ink);
+  font-family: var(--font-money);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  height: 26px;
+  padding: 2px 6px;
+  text-align: right;
+  width: 68px;
+}
+
+.dash-table-top-pager {
+  align-items: center;
+  border-bottom: 1px solid var(--app-line);
+  border-top: 1px solid var(--app-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 6px 12px;
+}
+
+.dash-card .dash-compact-table-wrap:last-child {
+  border-radius: 0 0 var(--app-panel-radius) var(--app-panel-radius);
+}
+
+.dash-budget-group-bar {
+  align-items: center;
+  border-bottom: 1px solid var(--app-line);
+  border-top: 1px solid var(--app-line);
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 10px;
+}
+
+.dash-cart-order-foot {
+  align-items: center;
+  border-top: 1px solid var(--app-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 8px 10px 2px;
 }

@@ -5,7 +5,7 @@ import { DeltaChip } from './DeltaChip'
 type OverviewProps = {
   value: string
   label: string
-  period: string
+  period?: string
   comparison?: {
     current: number
     previous: number
@@ -15,7 +15,7 @@ type OverviewProps = {
   groups: [{ label: string; count: number }, { label: string; count: number }]
 }
 
-export function ProductReportOverview({ value, label, period, comparison, groups }: OverviewProps) {
+export function ProductReportOverview({ value, label, comparison, groups }: OverviewProps) {
   const total = groups[0].count + groups[1].count
   const share = total ? groups[0].count / total : 0
   return (
@@ -45,7 +45,6 @@ export function ProductReportOverview({ value, label, period, comparison, groups
           ))}
         </dl>
       </div>
-      <small className="report-period">{period}</small>
     </div>
   )
 }

@@ -152,38 +152,127 @@ export function SupplierBasket({ basket, groups, days, cover, through, seasonal 
       onClick={() => basket.add(groups)}>Додати всі рекомендовані позиції</Button>}
     {orders.map(({ group, lines: items, remaining }) => <details className="dash-cart-order" key={group.id ?? 'unknown'}>
       <summary><TableChip tone={group.name ? 'document' : 'neutral'} value={group.name || 'Уточнити постачальника'} /><strong>{orderTotal(items)}</strong><IconChevronDown size={15} aria-hidden="true" /></summary>
-      <ul>{items.map(({ item, quantity, amount }) => <li key={item.id}>
-        <Link className="dash-budget-product" to={'/catalog/products/' + encodeURIComponent(item.id)}>{item.name}</Link>
-        <div className="dash-cart-meta">{item.sku && <small>Артикул {item.sku}</small>}<TableChip tone="storage" value={`Рекомендовано ${numberFormat.format(item.quantity)} ${item.unit}`} />
-          {seasonal && <SeasonIndicator season={item.season} />}</div>
-        <PurchaseInvoice id={item.receiptId} day={item.priceDay} />
-        <div className="dash-cart-actions">
-          <label>Замовити, {item.unit} <input type="number" data-basket-item={item.id} aria-label={'Кількість для ' + item.name} key={quantity}
-            min={wholeUnits(item.unit) ? 1 : 0.001} max={1000000000} step={wholeUnits(item.unit) ? 1 : 0.001} defaultValue={quantity}
-            onBlur={event => {
-              const field = event.currentTarget
-              if (field.value && field.validity.valid && field.valueAsNumber !== quantity) basket.setQuantity(item.id, field.valueAsNumber)
-              else field.value = String(quantity)
-            }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} /></label>
-          <b>{amount === null ? 'Ціну уточнити' : formatPrice(amount)}</b>
-          {selected.get(item.id)?.quantity != null && <Button variant="default" radius="xl" size="compact-xs" onClick={() => basket.setQuantity(item.id, null)}>За рекомендацією</Button>}
-          <Button variant="light" color="red" radius="xl" size="compact-xs" leftSection={<IconTrash size={14} />} onClick={() => basket.remove(item.id)}>Прибрати</Button>
-        </div>
-      </li>)}</ul>
+      <div className="dash-compact-table-wrap">
+        <table className="dash-compact-table">
+          <thead>
+            <tr>
+              <th>Товар</th>
+              <th className="is-num">Замовити</th>
+              <th className="is-num">Сума</th>
+              <th className="is-num is-tight">Дії</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map(({ item, quantity, amount }) => (
+              <tr key={item.id}>
+                <td>
+                  <Link className="dash-budget-product" to={'/catalog/products/' + encodeURIComponent(item.id)}>
+                    {item.name}
+                  </Link>
+                  <div className="dash-compact-meta">
+                    {item.sku && <span>Арт. {item.sku}</span>}
+                    <TableChip tone="storage" value={`Рек. ${numberFormat.format(item.quantity)} ${item.unit}`} />
+                    <PurchaseInvoice id={item.receiptId} day={item.priceDay} />
+                    {seasonal && <SeasonIndicator season={item.season} />}
+                  </div>
+                </td>
+                <td className="is-num is-tight">
+                  <div className="dash-compact-actions">
+                    <input
+                      type="number"
+                      className="dash-cart-qty-input"
+                      data-basket-item={item.id}
+                      aria-label={'Кількість для ' + item.name}
+                      key={quantity}
+                      min={wholeUnits(item.unit) ? 1 : 0.001}
+                      max={1000000000}
+                      step={wholeUnits(item.unit) ? 1 : 0.001}
+                      defaultValue={quantity}
+                      onBlur={event => {
+                        const field = event.currentTarget
+                        if (field.value && field.validity.valid && field.valueAsNumber !== quantity) basket.setQuantity(item.id, field.valueAsNumber)
+                        else field.value = String(quantity)
+                      }}
+                      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
+                    />
+                    <span className="app-cell-sub">{item.unit}</span>
+                  </div>
+                </td>
+                <td className="is-num">
+                  <span className="app-money">{amount === null ? 'Ціну уточнити' : formatPrice(amount)}</span>
+                </td>
+                <td className="is-num is-tight">
+                  <div className="dash-compact-actions">
+                    {selected.get(item.id)?.quantity != null && (
+                      <Button variant="default" radius="xl" size="compact-xs" onClick={() => basket.setQuantity(item.id, null)}>
+                        За рек.
+                      </Button>
+                    )}
+                    <Button variant="light" color="red" radius="xl" size="compact-xs" leftSection={<IconTrash size={13} />} onClick={() => basket.remove(item.id)}>
+                      Прибрати
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {remaining.length > 0 && <details className="dash-cart-remaining">
         <summary>Ще до закупівлі · {numberFormat.format(remaining.length)} поз.<IconChevronDown size={15} aria-hidden="true" /></summary>
-        <ul>{remaining.map(item => <li key={item.id}>
-          <Link className="dash-budget-product" to={'/catalog/products/' + encodeURIComponent(item.id)}>{item.name}</Link>
-          <PurchaseInvoice id={item.receiptId} day={item.priceDay} />
-          {seasonal && <SeasonIndicator season={item.season} />}
-          <div className="dash-cart-actions"><span>{numberFormat.format(item.quantity)} {item.unit}</span>
-            <b>{item.amount === null ? 'Ціну уточнити' : formatPrice(item.amount)}</b>
-            <Button color="var(--brand-ink)" size="compact-xs" onClick={() => basket.add([{ ...group, items: [item] }])}>Додати до кошика</Button>
+        <div className="dash-compact-table-wrap">
+          <table className="dash-compact-table">
+            <thead>
+              <tr>
+                <th>Товар</th>
+                <th className="is-num">К-сть</th>
+                <th className="is-num">Сума</th>
+                <th className="is-num is-tight">Дії</th>
+              </tr>
+            </thead>
+            <tbody>
+              {remaining.map(item => (
+                <tr key={item.id}>
+                  <td>
+                    <Link className="dash-budget-product" to={'/catalog/products/' + encodeURIComponent(item.id)}>
+                      {item.name}
+                    </Link>
+                    <div className="dash-compact-meta">
+                      <PurchaseInvoice id={item.receiptId} day={item.priceDay} />
+                      {seasonal && <SeasonIndicator season={item.season} />}
+                    </div>
+                  </td>
+                  <td className="is-num">
+                    <span className="app-number">{numberFormat.format(item.quantity)} {item.unit}</span>
+                  </td>
+                  <td className="is-num">
+                    <span className="app-money">{item.amount === null ? 'Ціну уточнити' : formatPrice(item.amount)}</span>
+                  </td>
+                  <td className="is-num is-tight">
+                    <Button color="var(--brand-ink)" size="compact-xs" onClick={() => basket.add([{ ...group, items: [item] }])}>
+                      У кошик
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {remaining.length > 1 && (
+          <div className="dash-cart-order-foot">
+            <Button color="var(--brand-ink)" size="compact-xs" onClick={() => basket.add([group])}>
+              Додати решту товарів постачальника
+            </Button>
           </div>
-        </li>)}</ul>
-        {remaining.length > 1 && <Button color="var(--brand-ink)" size="compact-xs" onClick={() => basket.add([group])}>Додати решту товарів постачальника</Button>}
+        )}
       </details>}
-      {group.id && <Button size="xs" radius="xl" variant="default" leftSection={<IconDownload size={15} />} onClick={() => download(group, items, through, days, cover, seasonal)}>Завантажити чернетку (.txt)</Button>}
+      {group.id && (
+        <div className="dash-cart-order-foot">
+          <Button size="xs" radius="xl" variant="default" leftSection={<IconDownload size={15} />} onClick={() => download(group, items, through, days, cover, seasonal)}>
+            Завантажити чернетку (.txt)
+          </Button>
+        </div>
+      )}
     </details>)}
     {changed.length > 0 && <section className="dash-cart-order"><h4>Постачальник або одиниця змінилися · виключено із суми</h4>
       {changed.map(row => {

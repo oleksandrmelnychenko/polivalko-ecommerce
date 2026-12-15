@@ -1,6 +1,6 @@
 import { Button, CloseButton, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconAdjustmentsHorizontal, IconSearch, IconShoppingCart } from '@tabler/icons-react'
-import { memo, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, memo, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -64,6 +64,15 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
   const documentOpen = useContext(DocumentOverlayContext)
   const basket = useSupplierBasket(account)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const toggleRow = useCallback((id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
   const filterPanel = useId()
   const [filters, setFilters] = useState({ page: 1, pageDays: days, stock: defaultStock, search: '', cover: '14', sort: 'purchase', seasonal: true })
   const changedFilters = [filters.stock !== defaultStock, filters.cover !== '14', filters.sort !== 'purchase', !filters.seasonal].filter(Boolean).length
@@ -181,87 +190,162 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
           </span>
           <span aria-live="polite">Показано <b>{report.rows.length ? numberFormat.format((report.page - 1) * report.pageSize + 1) + '–' + numberFormat.format((report.page - 1) * report.pageSize + report.rows.length) : '0'} із {numberFormat.format(report.matches)}</b></span>
         </div>
-        {report.rows.length > 0 ? <>
-          <ul className="report-tiles" aria-label="Залишки товарів">{report.rows.map(item => <li key={item.id} className="report-tile">
-            <header className="report-tile-head">
-              <h3><Link to={'/catalog/products/' + encodeURIComponent(item.id)}>{item.name}</Link></h3>
-              {item.sku && <div className="report-tile-meta">Арт. {item.sku}</div>}
-            </header>
-            <div className="report-tile-metric">
-              <span className="report-metric-label">{item.purchaseStatus === 'buy' ? 'Докупити' : 'Вільний залишок'}</span>
-              <div className="report-metric-line">
-                <strong>{numberFormat.format(item.purchaseStatus === 'buy' ? item.buyQuantity : item.available)} {formatUnitLabel(item.unit, 'од.')}</strong>
-                <TableChip tone="product" value={stockCoverageLabel(item.available, item.stockDays)} />
-              </div>
-              <div className="stock-metric-context">
-                {item.purchaseStatus === 'buy' && <span>Вільний залишок · {numberFormat.format(item.available)} {formatUnitLabel(item.unit, 'од.')}</span>}
-                <span>Запас на {daysWithUnit.format(report.coverDays)}</span>
-                {item.stockDays != null && item.season && item.season.factor !== 1 && <TableChip tone="success" value="З урахуванням сезону" />}
-              </div>
-              {item.available > 0 && item.stockDays != null && item.stockDays > 0 && report.coverDays > 0 &&
-                <div className="report-stock-meter" aria-hidden="true"><i style={{ width: Math.min(100, item.stockDays / report.coverDays * 100) + '%' }} /></div>}
-            </div>
-            <div className="dash-stock-decision">
-              {item.purchaseStatus === 'buy'
-                ? <div className="stock-purchase-costs">
-                  <dl className="report-tile-facts">
-                    {item.lastPurchase?.amount != null && <div><dt>Оцінка закупівлі</dt><dd>{formatPrice(item.lastPurchase.amount)}</dd></div>}
-                    <div><dt>Очікуваний валовий прибуток</dt><dd>{formatPrice(item.priorityProfit)}</dd></div>
-                  </dl>
-                  {item.need != null && item.minimumNeed != null && item.minimumNeed < item.need && <div className="app-cell-sub">
-                    Мінімально (якщо очікувана поставка дійде). Без неї знадобиться <b>{numberFormat.format(item.need)} {item.unit || 'од.'}</b>.</div>}
-                </div>
-                : <span>{decisionText[item.purchaseStatus]}{item.purchaseStatus === 'supply-review' && item.need != null &&
-                  <span className="app-cell-sub"> Без цієї поставки знадобиться <b>{numberFormat.format(item.need)} {item.unit || 'од.'}</b>.</span>}</span>}
-            </div>
-            {((report.supplierBudget && item.purchaseStatus === 'buy') || sources.has(item.id)) && (() => {
-              const source = sources.get(item.id)
-              const pickedRow = source ? pickedById.get(item.id) : undefined
-              const inBasket = pickedRow !== undefined && source !== undefined && pickedRow.supplier === source.group.id && pickedRow.unit === item.unit
-              return (
-                <footer className="stock-purchase-footer">
-                  {report.supplierBudget && item.purchaseStatus === 'buy' && <ReceiptPrice purchase={item.lastPurchase} />}
-                  {source && (inBasket
-                    ? <TableChip tone="success" value="У кошику" />
-                    : <Button size="compact-xs" radius="xl" color="dark" leftSection={<IconShoppingCart size={14} aria-hidden="true" />}
-                      onClick={() => basket.add([{ ...source.group, items: [source.item] }])}>Додати до кошика</Button>)}
-                </footer>
-              )
-            })()}
-            <SupplierOrders supply={item.supply} unit={item.unit} />
-            <details className="report-tile-details">
-              <summary aria-label={`Деталі закупівлі · ${item.name}`} title="Деталі закупівлі"><IconChevronDown size={17} aria-hidden="true" /></summary>
-              <div className="dash-stock-breakdown-body">
-                <dl className="dash-stock-facts">
-                  <div><dt>На складі / у резерві</dt><dd>{numberFormat.format(item.onHand)} / {numberFormat.format(item.reserved)} {item.unit || 'од.'}</dd></div>
-                  {item.season && item.season.factor !== 1 && item.dailyRate != null && item.dailyRate > 0 && <div><dt>Прогноз продажів на день (з сезоном)</dt>
-                    <dd>{numberFormat.format(item.dailyRate * item.season.factor)} {item.unit || 'од.'}</dd></div>}
-                  {item.dailyRate != null && <div><dt>Продажі на день</dt><dd>{item.dailyRate > 0 && item.dailyRate < 0.001 ? '< 0,001' : numberFormat.format(item.dailyRate)} {item.unit || 'од.'}</dd></div>}
-                  <div><dt>Чистий оборот</dt><dd>{item.net == null ? 'Невідомий' : formatPrice(item.net)}</dd></div>
-                  <div><dt>Частка обороту</dt><dd>{item.share == null ? '—' : formatShare(item.share)}</dd></div>
-                  {item.dailyRate !== 0 && <div data-margin={item.margin ? (item.margin > 0 ? 'positive' : 'negative') : undefined}>
-                    <dt>Маржа</dt><dd>{item.margin == null ? 'невідома' : formatShare(item.margin)}</dd>
-                  </div>}
-                </dl>
-                {item.unitSource === 'sales' && <span className="app-cell-sub">Одиницю «{item.unit}» взято з продажів, бо в залишках вона не вказана.</span>}
-                {report.seasonal && item.dailyRate != null && item.dailyRate > 0 && <p className="dash-stock-season">{item.season
-                  ? `Сезонний коефіцієнт за історією ${item.season.source === 'product' ? 'товару' : 'категорії'}: ×${numberFormat.format(item.season.factor)} (враховано сезонів: ${numberFormat.format(item.season.years)}).`
-                  : `Потребу визначено за продажами за ${days} днів — для сезонної поправки замало історії.`}</p>}
-                {item.historicalDemand != null && <span className="app-cell-sub">У відповідні тижні попередніх сезонів ({item.historicalSeasons}) продавалося близько {numberFormat.format(item.historicalDemand)} {item.unit} за {report.coverDays} дн.</span>}
-                {item.supply.within > 0 && <span className="app-cell-sub">Очікується поставка вчасно: {numberFormat.format(item.supply.within)} {item.unit}
-                  {item.needBeforeIncoming != null && ' (загальна потреба без поставок — ' + numberFormat.format(item.needBeforeIncoming) + ' ' + (item.unit || 'од.') + ')'}</span>}
-                {item.purchaseStatus !== 'buy' && item.need != null && item.need > 0 && item.minimumNeed === item.need && <span className="app-cell-sub">Розрахункова потреба · {numberFormat.format(item.need)} {item.unit || 'од.'}</span>}
-                {item.minimumNeed != null && item.need != null && item.minimumNeed < item.need && <span className="app-cell-sub">
-                  Потреба · {numberFormat.format(item.minimumNeed)}–{numberFormat.format(item.need)} {item.unit || 'од.'} залежно від підтвердження поставки.</span>}
-                {report.supplierBudget && item.purchaseStatus !== 'buy' && <ReceiptPrice purchase={item.lastPurchase} />}
-              </div>
-            </details>
-          </li>)}</ul>
-        </> : <p className="dash-rank-empty">{report.total === 0 ? 'Усі товари є в достатній кількості.' : 'За цими умовами товарів немає.'}</p>}
-        {report.matches > report.pageSize && <div className="dash-product-tools">
-          <Paginator page={report.page} pageSize={report.pageSize} totalPages={Math.ceil(report.matches / report.pageSize)}
-            onPageChange={page => setFilters(current => ({ ...current, page, pageDays: days }))} />
-        </div>}
+        {report.matches > report.pageSize && (
+          <div className="dash-table-top-pager">
+            <span />
+            <Paginator
+              page={report.page}
+              pageSize={report.pageSize}
+              totalPages={Math.ceil(report.matches / report.pageSize)}
+              isLoading={query.isFetching}
+              onPageChange={page => setFilters(current => ({ ...current, page, pageDays: days }))}
+            />
+          </div>
+        )}
+        {report.rows.length > 0 ? (
+          <div className="dash-compact-table-wrap">
+            <table className="dash-compact-table" aria-label="Залишки товарів">
+              <thead>
+                <tr>
+                  <th>Товар</th>
+                  <th className="is-num">Докупити / Статус</th>
+                  <th className="is-num">Залишок</th>
+                  <th className="is-num">Прибуток / Оборот</th>
+                  <th className="is-num is-tight">Дії</th>
+                  <th className="is-center is-tight" aria-label="Деталі" />
+                </tr>
+              </thead>
+              <tbody>
+                {report.rows.map(item => {
+                  const unit = formatUnitLabel(item.unit, 'од.')
+                  const source = sources.get(item.id)
+                  const pickedRow = source ? pickedById.get(item.id) : undefined
+                  const inBasket = pickedRow !== undefined && source !== undefined && pickedRow.supplier === source.group.id && pickedRow.unit === item.unit
+                  const isOpen = expanded.has(item.id)
+                  return (
+                    <Fragment key={item.id}>
+                      <tr className="app-row-clickable" onClick={() => toggleRow(item.id)}>
+                        <td>
+                          <Link
+                            className="dash-compact-link"
+                            to={'/catalog/products/' + encodeURIComponent(item.id)}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {item.name}
+                          </Link>
+                          <div className="dash-compact-meta">
+                            {item.sku && <span>Арт. {item.sku}</span>}
+                            {item.stockDays != null && item.season && item.season.factor !== 1 && (
+                              <TableChip tone="success" value="Сезон" />
+                            )}
+                          </div>
+                          <SupplierOrders supply={item.supply} unit={item.unit} />
+                        </td>
+                        <td className="is-num">
+                          {item.purchaseStatus === 'buy' ? (
+                            <>
+                              <div className="dash-compact-val">
+                                {numberFormat.format(item.buyQuantity)} {unit}
+                              </div>
+                              {item.lastPurchase?.amount != null && (
+                                <div className="app-cell-sub">{formatPrice(item.lastPurchase.amount)}</div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="app-cell-sub">{decisionText[item.purchaseStatus]}</span>
+                          )}
+                        </td>
+                        <td className="is-num">
+                          <div className="app-number">
+                            {numberFormat.format(item.available)} {unit}
+                          </div>
+                          <TableChip tone="product" value={stockCoverageLabel(item.available, item.stockDays)} />
+                        </td>
+                        <td className="is-num">
+                          {item.purchaseStatus === 'buy' ? (
+                            <>
+                              <div className="app-money">{formatPrice(item.priorityProfit)}</div>
+                              <div className="app-cell-sub">очік. прибуток</div>
+                            </>
+                          ) : (
+                            <div className="app-money">{item.net == null ? '—' : formatPrice(item.net)}</div>
+                          )}
+                        </td>
+                        <td className="is-num is-tight" onClick={(e) => e.stopPropagation()}>
+                          {source ? (
+                            inBasket ? (
+                              <TableChip tone="success" value="У кошику" />
+                            ) : (
+                              <Button
+                                size="compact-xs"
+                                radius="xl"
+                                color="dark"
+                                leftSection={<IconShoppingCart size={13} aria-hidden="true" />}
+                                onClick={() => basket.add([{ ...source.group, items: [source.item] }])}
+                              >
+                                У кошик
+                              </Button>
+                            )
+                          ) : (
+                            <span className="app-cell-sub">—</span>
+                          )}
+                        </td>
+                        <td className="is-center is-tight">
+                          <span className="dash-expand-chevron" data-open={isOpen || undefined}>
+                            <IconChevronDown size={15} aria-hidden="true" />
+                          </span>
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="dash-row-expand">
+                          <td colSpan={6}>
+                            <div className="dash-stock-breakdown-body" style={{ borderTop: 0, padding: 0 }}>
+                              <dl className="dash-stock-facts">
+                                <div><dt>На складі / у резерві</dt><dd>{numberFormat.format(item.onHand)} / {numberFormat.format(item.reserved)} {item.unit || 'од.'}</dd></div>
+                                {item.season && item.season.factor !== 1 && item.dailyRate != null && item.dailyRate > 0 && <div><dt>Прогноз продажів на день (з сезоном)</dt>
+                                  <dd>{numberFormat.format(item.dailyRate * item.season.factor)} {item.unit || 'од.'}</dd></div>}
+                                {item.dailyRate != null && <div><dt>Продажі на день</dt><dd>{item.dailyRate > 0 && item.dailyRate < 0.001 ? '< 0,001' : numberFormat.format(item.dailyRate)} {item.unit || 'од.'}</dd></div>}
+                                <div><dt>Чистий оборот</dt><dd>{item.net == null ? 'Невідомий' : formatPrice(item.net)}</dd></div>
+                                <div><dt>Частка обороту</dt><dd>{item.share == null ? '—' : formatShare(item.share)}</dd></div>
+                                {item.dailyRate !== 0 && <div data-margin={item.margin ? (item.margin > 0 ? 'positive' : 'negative') : undefined}>
+                                  <dt>Маржа</dt><dd>{item.margin == null ? 'невідома' : formatShare(item.margin)}</dd>
+                                </div>}
+                              </dl>
+                              {item.need != null && item.minimumNeed != null && item.minimumNeed < item.need && <div className="app-cell-sub">
+                                Мінімально (якщо очікувана поставка дійде). Без неї знадобиться <b>{numberFormat.format(item.need)} {item.unit || 'од.'}</b>.</div>}
+                              {item.purchaseStatus === 'supply-review' && item.need != null && <div className="app-cell-sub">
+                                Без цієї поставки знадобиться <b>{numberFormat.format(item.need)} {item.unit || 'од.'}</b>.</div>}
+                              {item.unitSource === 'sales' && <span className="app-cell-sub">Одиницю «{item.unit}» взято з продажів, бо в залишках вона не вказана.</span>}
+                              {report.seasonal && item.dailyRate != null && item.dailyRate > 0 && <p className="dash-stock-season">{item.season
+                                ? `Сезонний коефіцієнт за історією ${item.season.source === 'product' ? 'товару' : 'категорії'}: ×${numberFormat.format(item.season.factor)} (враховано сезонів: ${numberFormat.format(item.season.years)}).`
+                                : `Потребу визначено за продажами за ${days} днів — для сезонної поправки замало історії.`}</p>}
+                              {item.historicalDemand != null && <span className="app-cell-sub">У відповідні тижні попередніх сезонів ({item.historicalSeasons}) продавалося близько {numberFormat.format(item.historicalDemand)} {item.unit} за {report.coverDays} дн.</span>}
+                              {item.supply.within > 0 && <span className="app-cell-sub">Очікується поставка вчасно: {numberFormat.format(item.supply.within)} {item.unit}
+                                {item.needBeforeIncoming != null && ' (загальна потреба без поставок — ' + numberFormat.format(item.needBeforeIncoming) + ' ' + (item.unit || 'од.') + ')'}</span>}
+                              {item.purchaseStatus !== 'buy' && item.need != null && item.need > 0 && item.minimumNeed === item.need && <span className="app-cell-sub">Розрахункова потреба · {numberFormat.format(item.need)} {item.unit || 'од.'}</span>}
+                              {report.supplierBudget && <ReceiptPrice purchase={item.lastPurchase} />}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="dash-rank-empty">{report.total === 0 ? 'Усі товари є в достатній кількості.' : 'За цими умовами товарів немає.'}</p>}
+        {report.matches > report.pageSize && (
+          <div className="app-table-bottom-pager">
+            <Paginator
+              page={report.page}
+              pageSize={report.pageSize}
+              totalPages={Math.ceil(report.matches / report.pageSize)}
+              isLoading={query.isFetching}
+              onPageChange={page => setFilters(current => ({ ...current, page, pageDays: days }))}
+            />
+          </div>
+        )}
       </> : query.isLoading && <DashboardSkeleton inset label="Завантаження товарів до закупівлі" />}
       </ProductReportDetails>
       <AppEditorModal opened={purchasesOpen} onClose={closePurchases} size="standard" className="dash-purchases-modal"
