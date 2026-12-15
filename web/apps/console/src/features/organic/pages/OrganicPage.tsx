@@ -209,6 +209,7 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
               />
             </>
           }
+          actions={pages > 1 ? <Pagination size="sm" total={pages} value={current} onChange={setPage} siblings={1} /> : null}
         />
         {result.length ? <>
           <div className="organic-scroll">
@@ -216,6 +217,7 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
               <thead><tr>
                 <th>Сторінка</th>
                 <th>Тип</th>
+                {ga && <th className="organic-num">Дохід, ₴</th>}
                 <th>Цільовий запит</th>
                 <th>Що зробити</th>
                 <th className="organic-num">Покази</th>
@@ -226,7 +228,6 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
                   <th className="organic-num">Сеанси</th>
                   <th className="organic-num">Кошик</th>
                   <th className="organic-num">Покупки</th>
-                  <th className="organic-num">Дохід, ₴</th>
                 </>}
               </tr></thead>
               <tbody>{result.slice((current - 1) * pageSize, current * pageSize).map(row => {
@@ -234,7 +235,14 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
                 const hasFresh = row.queries.some(q => q[4])
                 const ctr = row.search?.[1] ? fmt(row.search[0] * 100 / row.search[1]) + '%' : '—'
                 return (
-                  <tr key={row.path} className="organic-row" onClick={() => setSelected(row.path)}>
+                  <tr
+                    key={row.path}
+                    className="organic-row app-row-clickable"
+                    onClick={(event) => {
+                      if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+                      setSelected(row.path)
+                    }}
+                  >
                     <td className="organic-cell-page" data-label="Сторінка">
                       <button
                         type="button"
@@ -251,6 +259,9 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
                         {isP1 && <TableChip tone="warning" value="P1" />}
                       </div>
                     </td>
+                    {ga && (
+                      <td className="organic-num app-money" data-empty={row.ga?.[4] == null || undefined} data-label="Дохід, ₴">{fmt(row.ga?.[4])}</td>
+                    )}
                     <td className="organic-cell-query" data-label="Цільовий запит">
                       {row.target || '—'}
                     </td>
@@ -263,15 +274,14 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
                       )}
                       <div className="organic-action">{row.issues[0] ?? row.opportunities[0] ?? row.groups[0]?.note ?? 'Звірте цільовий запит із попитом у Google.'}</div>
                     </td>
-                    <td className="organic-num" data-empty={row.search?.[1] == null || undefined} data-label="Покази">{fmt(row.search?.[1])}</td>
-                    <td className="organic-num" data-empty={row.search?.[0] == null || undefined} data-label="Кліки">{fmt(row.search?.[0])}</td>
-                    <td className="organic-num" data-empty={!row.search?.[1] || undefined} data-label="CTR">{ctr}</td>
-                    <td className="organic-num" data-empty={row.search?.[2] == null || undefined} data-label="Позиція">{fmt(row.search?.[2])}</td>
+                    <td className="organic-num app-number" data-empty={row.search?.[1] == null || undefined} data-label="Покази">{fmt(row.search?.[1])}</td>
+                    <td className="organic-num app-number" data-empty={row.search?.[0] == null || undefined} data-label="Кліки">{fmt(row.search?.[0])}</td>
+                    <td className="organic-num app-number" data-empty={!row.search?.[1] || undefined} data-label="CTR">{ctr}</td>
+                    <td className="organic-num app-number" data-empty={row.search?.[2] == null || undefined} data-label="Позиція">{fmt(row.search?.[2])}</td>
                     {ga && <>
-                      <td className="organic-num" data-empty={row.ga?.[0] == null || undefined} data-label="Сеанси">{fmt(row.ga?.[0])}</td>
-                      <td className="organic-num" data-empty={row.ga?.[1] == null || undefined} data-label="Кошик">{fmt(row.ga?.[1])}</td>
-                      <td className="organic-num" data-empty={row.ga?.[3] == null || undefined} data-label="Покупки">{fmt(row.ga?.[3])}</td>
-                      <td className="organic-num" data-empty={row.ga?.[4] == null || undefined} data-label="Дохід, ₴">{fmt(row.ga?.[4])}</td>
+                      <td className="organic-num app-number" data-empty={row.ga?.[0] == null || undefined} data-label="Сеанси">{fmt(row.ga?.[0])}</td>
+                      <td className="organic-num app-number" data-empty={row.ga?.[1] == null || undefined} data-label="Кошик">{fmt(row.ga?.[1])}</td>
+                      <td className="organic-num app-number" data-empty={row.ga?.[3] == null || undefined} data-label="Покупки">{fmt(row.ga?.[3])}</td>
                     </>}
                   </tr>
                 )
@@ -279,7 +289,7 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
             </table>
           </div>
           {pages > 1 && (
-            <div className="organic-footer">
+            <div className="organic-footer app-table-bottom-pager">
               <span className="organic-footer-summary">
                 Показано {(current - 1) * pageSize + 1}–{Math.min(current * pageSize, result.length)} з {fmt(result.length)}
               </span>

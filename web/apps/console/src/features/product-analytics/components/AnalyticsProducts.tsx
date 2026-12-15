@@ -65,6 +65,17 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
     )
   }
 
+  const paginator =
+    products.total > products.pageSize ? (
+      <Paginator
+        page={products.page}
+        pageSize={products.pageSize}
+        totalPages={Math.ceil(products.total / products.pageSize)}
+        isLoading={isFetching}
+        onPageChange={onPageChange}
+      />
+    ) : null
+
   return (
     <AnalyticsCard
       id="analytics-products"
@@ -92,6 +103,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
             }}
             style={{ width: 220 }}
           />
+          {paginator}
         </Group>
       }
     >
@@ -135,19 +147,27 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
             </thead>
             <tbody>
               {products.items.map((row) => (
-                <tr key={row.productKey} data-selected={row.productKey === productKey || undefined}>
+                <tr
+                  key={row.productKey}
+                  className="app-row-clickable"
+                  data-selected={row.productKey === productKey || undefined}
+                  onClick={(event) => {
+                    if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+                    onSelect(row.productKey)
+                  }}
+                >
                   <th scope="row">
                     <button type="button" className="pa-product-link" onClick={() => onSelect(row.productKey)} aria-current={row.productKey === productKey || undefined}>
                       <strong>{row.name}</strong>
                     </button>
                   </th>
                   <td className="pa-sku-cell">{row.sku || '—'}</td>
-                  <td>{formatUnits(row.soldUnits)}</td>
-                  <td>{formatPrice(row.netRevenue)}</td>
+                  <td className="app-number">{formatUnits(row.soldUnits)}</td>
+                  <td className="app-money">{formatPrice(row.netRevenue)}</td>
                   <td><DemandChange current={row.soldUnits} previous={row.previousSoldUnits} /></td>
                   <td>{row.abcClass ? <TableChip value={row.abcClass} tone={row.abcClass === 'A' ? 'success' : 'neutral'} title={row.abcClass === 'A' ? 'Група A — основні продажі (до 80% обороту)' : row.abcClass === 'B' ? 'Група B — середній внесок (наступні 15% обороту)' : 'Група C — найменша частка (останні 5% обороту)'} /> : '—'}</td>
-                  <td>{row.stock == null ? '—' : formatUnits(row.stock)}</td>
-                  <td>{row.stockDays == null ? '—' : formatDays(row.stockDays)}</td>
+                  <td className="app-number">{row.stock == null ? '—' : formatUnits(row.stock)}</td>
+                  <td className="app-number">{row.stockDays == null ? '—' : formatDays(row.stockDays)}</td>
                   <td>{row.lastSaleDay ? dateLabel(row.lastSaleDay) : '—'}</td>
                 </tr>
               ))}
@@ -157,17 +177,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
       ) : (
         <p className="pa-empty">{search ? 'За цим пошуком товарів немає.' : 'За цей період товарів із продажами немає.'}</p>
       )}
-      {products.total > products.pageSize ? (
-        <div className="pa-table-footer">
-          <Paginator
-            page={products.page}
-            pageSize={products.pageSize}
-            totalPages={Math.ceil(products.total / products.pageSize)}
-            isLoading={isFetching}
-            onPageChange={onPageChange}
-          />
-        </div>
-      ) : null}
+      {paginator ? <div className="app-table-bottom-pager">{paginator}</div> : null}
     </AnalyticsCard>
   )
 }

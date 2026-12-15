@@ -1,6 +1,6 @@
 import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { useCallback, useMemo, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { compareSortableValues, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
@@ -107,9 +107,16 @@ function SettlementMap({ region, metric }: { region: Region; metric: Metric }) {
               : 'У цьому джерелі за вибраний рік немає продажів із підтвердженим регіоном.'}</span>}
       </div>
     </div>
-    {points.length > 0 && <div className="ba-table"><table><thead><tr><th>Населений пункт</th><th>Продажів</th><th>Повернень</th><th>Оборот, грн</th></tr></thead>
-      <tbody>{points.map(p => <tr key={p.code}><th><button type="button" aria-pressed={active?.code === p.code} onClick={() => setSelected(p.code)}>{p.name}</button></th>
-        <td>{formatValue(p.count)}</td><td>{formatValue(p.returns)}</td><td>{money.format(p.amount)}</td></tr>)}</tbody></table></div>}
+    {points.length > 0 && <div className="ba-table"><table><thead><tr><th>Населений пункт</th><th>Оборот, грн</th><th>Продажів</th><th>Повернень</th></tr></thead>
+      <tbody>{points.map(p => <tr
+        key={p.code}
+        className="app-row-clickable"
+        onClick={(event) => {
+          if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+          setSelected(p.code)
+        }}
+      ><th><button type="button" aria-pressed={active?.code === p.code} onClick={() => setSelected(p.code)}>{p.name}</button></th>
+        <td className="app-money">{money.format(p.amount)}</td><td className="app-number">{formatValue(p.count)}</td><td className="app-number">{formatValue(p.returns)}</td></tr>)}</tbody></table></div>}
     <p>Область відома, населений пункт не визначено: {formatValue(region.count - known.count)} продажів · {money.format(region.amount - known.amount)} грн.</p>
   </>
 }
@@ -156,9 +163,16 @@ function RegionalMap({ data, metric, regionCode, onRegion }: {
       <i style={{ background: '#e9edef' }} /><span>Без додатного значення</span>
       {metric === 'amount' && <><i style={{ background: '#a26154' }} /><span>Від’ємний оборот</span></>}</p>
     </div>
-    {recorded.length > 0 && <div className="ba-table"><table><thead><tr><th>Область</th><th>Продажів</th><th>Оборот, грн</th></tr></thead>
-      <tbody>{sortedRecorded.map(r => <tr key={r.code}>
-        <th><button onClick={() => onRegion(r.code)}>{r.name}</button></th><td>{formatValue(r.count)}</td><td>{money.format(r.amount)}</td></tr>)}</tbody></table></div>}
+    {recorded.length > 0 && <div className="ba-table"><table><thead><tr><th>Область</th><th>Оборот, грн</th><th>Продажів</th></tr></thead>
+      <tbody>{sortedRecorded.map(r => <tr
+        key={r.code}
+        className="app-row-clickable"
+        onClick={(event) => {
+          if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+          onRegion(r.code)
+        }}
+      >
+        <th><button type="button" onClick={() => onRegion(r.code)}>{r.name}</button></th><td className="app-money">{money.format(r.amount)}</td><td className="app-number">{formatValue(r.count)}</td></tr>)}</tbody></table></div>}
     </div>
     {!known && <p role="status">{total ? 'У вибраних продажах немає підтвердженої області — розподіл за областями побудувати неможливо.' : 'За цей рік у вибраному джерелі немає продажів.'}</p>}
     <p>Область не визначено: {formatValue(data.unknown.count)} продажів · {money.format(data.unknown.amount)} грн.</p>
@@ -177,10 +191,10 @@ export function BuyerMarkets() {
 type PartnerSortKey = 'name' | 'count' | 'returns' | 'amount' | 'lastPurchase'
 const PARTNER_SORT_COLS: { key: PartnerSortKey; label: string; defaultDir: 'asc' | 'desc' }[] = [
   { key: 'name', label: 'Покупець', defaultDir: 'asc' },
+  { key: 'amount', label: 'Оборот, грн', defaultDir: 'desc' },
   { key: 'count', label: 'Продажів', defaultDir: 'desc' },
   { key: 'returns', label: 'Повернень', defaultDir: 'desc' },
-  { key: 'amount', label: 'Чистий оборот, грн', defaultDir: 'desc' },
-  { key: 'lastPurchase', label: 'Останній продаж', defaultDir: 'desc' },
+  { key: 'lastPurchase', label: 'Остання покупка', defaultDir: 'desc' },
 ]
 const VALID_PARTNER_SORTS = new Set<string>(PARTNER_SORT_COLS.map(c => c.key))
 
@@ -196,6 +210,7 @@ function parsePartnerSort(raw: string): { key: PartnerSortKey; dir: 'asc' | 'des
 
 function MarketReport({ year, years }: { year: number; years: number[] }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const rawSource = params.get('source')
   const regionCode = params.get('region') ?? ''
@@ -335,23 +350,32 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
     <section className="pa-card" aria-labelledby="market-partners-title">
       <header className="market-header">
         <h2 id="market-partners-title"><MetricLabel icon={IconUsers}>Рейтинг покупців</MetricLabel></h2>
-        <TextInput
-          size="sm"
-          radius="xl"
-          aria-label="Пошук покупця"
-          placeholder="Знайти покупця…"
-          maxLength={120}
-          leftSection={<IconSearch size={16} aria-hidden="true" />}
-          rightSection={
-            partnerSearchInput.text ? (
-              <CloseButton size="sm" aria-label="Очистити пошук" onClick={partnerSearchInput.clear} />
-            ) : null
-          }
-          value={partnerSearchInput.text}
-          onChange={e => partnerSearchInput.changeText(e.currentTarget.value)}
-          onKeyDown={e => { if (e.key === 'Enter') partnerSearchInput.flush() }}
-          style={{ minWidth: 230 }}
-        />
+        <div className="market-header-actions">
+          <TextInput
+            size="sm"
+            radius="xl"
+            aria-label="Пошук покупця"
+            placeholder="Знайти покупця…"
+            maxLength={120}
+            leftSection={<IconSearch size={16} aria-hidden="true" />}
+            rightSection={
+              partnerSearchInput.text ? (
+                <CloseButton size="sm" aria-label="Очистити пошук" onClick={partnerSearchInput.clear} />
+              ) : null
+            }
+            value={partnerSearchInput.text}
+            onChange={e => partnerSearchInput.changeText(e.currentTarget.value)}
+            onKeyDown={e => { if (e.key === 'Enter') partnerSearchInput.flush() }}
+            style={{ minWidth: 230 }}
+          />
+          {data && data.matches > 25 && (
+            <nav className="market-pages" aria-label="Сторінки покупців">
+              <Button size="xs" variant="default" disabled={page <= 1} onClick={() => changeParam('partnerPage', String(page - 1))}>Назад</Button>
+              <span>{page} / {Math.ceil(data.matches / 25)}</span>
+              <Button size="xs" variant="default" disabled={page * 25 >= data.matches} onClick={() => changeParam('partnerPage', String(page + 1))}>Далі</Button>
+            </nav>
+          )}
+        </div>
       </header>
       <div className="market-body">
         {failed ? <p>Рейтинг покупців недоступний.</p>
@@ -383,10 +407,17 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
                 </th>
               })}
             </tr></thead>
-              <tbody>{sortedPartners.map(p => <tr key={p.id}><th scope="row"><Link to={'/finance/partners/' + p.id} state={{ documentBackground: location, marketSearch: params.toString() }}>{p.name}</Link></th>
-                <td>{formatValue(p.count)}</td><td>{formatValue(p.returns)}</td><td>{money.format(p.amount)}</td><td>{p.lastPurchase ?? '—'}</td></tr>)}</tbody>
+              <tbody>{sortedPartners.map(p => <tr
+                key={p.id}
+                className="app-row-clickable"
+                onClick={(event) => {
+                  if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+                  navigate('/finance/partners/' + p.id, { state: { documentBackground: location, marketSearch: params.toString() } })
+                }}
+              ><th scope="row"><Link to={'/finance/partners/' + p.id} state={{ documentBackground: location, marketSearch: params.toString() }}>{p.name}</Link></th>
+                <td className="app-money">{money.format(p.amount)}</td><td className="app-number">{formatValue(p.count)}</td><td className="app-number">{formatValue(p.returns)}</td><td>{p.lastPurchase ?? '—'}</td></tr>)}</tbody>
             </table></div> : <p role="status">{search ? 'За цим пошуком покупців не знайдено.' : 'За цей рік немає продажів із зазначеним покупцем.'}</p>}
-            {data.matches > 25 && <nav className="market-pages" aria-label="Сторінки покупців">
+            {data.matches > 25 && <nav className="market-pages app-table-bottom-pager" aria-label="Сторінки покупців">
               <Button size="xs" variant="default" disabled={page <= 1} onClick={() => changeParam('partnerPage', String(page - 1))}>Назад</Button>
               <span>{page} / {Math.ceil(data.matches / 25)}</span>
               <Button size="xs" variant="default" disabled={page * 25 >= data.matches} onClick={() => changeParam('partnerPage', String(page + 1))}>Далі</Button>

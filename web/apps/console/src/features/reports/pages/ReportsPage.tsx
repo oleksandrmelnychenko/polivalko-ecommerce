@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { IconCalendarEvent, IconInfoCircle, IconRefresh } from '@tabler/icons-react'
 import { useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -116,12 +116,6 @@ export function ReportsPage() {
         title={TITLE}
         actions={
           <div className="rep-header-actions">
-            {updatedTime ? (
-              <span className="rep-asof" title={`Дані станом на ${updatedTime}`}>
-                <Box component="span" visibleFrom="lg">Оновлено · </Box>
-                {updatedTime}
-              </span>
-            ) : null}
             <Tooltip label={updatedTime ? `Оновити звіт (оновлено о ${updatedTime})` : 'Оновити звіт'}>
               <ActionIcon
                 variant="default"

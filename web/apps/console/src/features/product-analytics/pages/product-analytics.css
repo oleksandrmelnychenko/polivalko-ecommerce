@@ -325,7 +325,7 @@
 
 .pa-table {
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   width: 100%;
 }
@@ -387,7 +387,7 @@
 .pa-sku-cell {
   color: var(--mantine-color-gray-6);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .pa-products-table th:first-child {
@@ -423,6 +423,11 @@
 .pa-product-link small {
   display: block;
   overflow-wrap: anywhere;
+}
+
+.pa-product-link strong {
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .pa-product-link small {

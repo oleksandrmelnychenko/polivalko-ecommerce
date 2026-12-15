@@ -202,9 +202,7 @@ export const YoyMonthStrip = memo(function YoyMonthStrip({
             <IconX size={11} stroke={2.2} aria-hidden="true" />
           </button>
         </span>
-      ) : (
-        <span className="yoy-month-strip-hint">Клік — місяць · потягніть — діапазон</span>
-      )}
+      ) : null}
     </div>
   )
 })

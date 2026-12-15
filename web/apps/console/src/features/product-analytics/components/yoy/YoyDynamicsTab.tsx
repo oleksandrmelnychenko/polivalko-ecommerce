@@ -32,7 +32,6 @@ import {
   type YoyTrend,
   type YoyWindowMode,
 } from '../../api/businessAnalytics'
-import { dateLabel } from '../../lib/format'
 import { YoyContributionBridge } from './YoyContributionBridge'
 import { YoyKpiStrip } from './YoyKpiStrip'
 import { YoyMonthStrip } from './YoyMonthStrip'
@@ -1411,7 +1410,7 @@ export function YoyDynamicsTab({
 
         <div className="yoy-toolbar-meta">
           <span>
-            Період: <b>{treeData.windowLabel}</b> · Дані станом на <b>{treeData.asOf ? dateLabel(treeData.asOf) : '—'}</b>
+            Період: <b>{treeData.windowLabel}</b>
             {treeData.unstartedYear ? (
               <span className="yoy-period-note">
                 {' '}
@@ -1435,13 +1434,7 @@ export function YoyDynamicsTab({
             <span className="yoy-csv-error" role="alert">
               {csvError}
             </span>
-          ) : (
-            <span className="yoy-toolbar-hint">
-              {groupBy === 'brand'
-                ? 'Натисніть на бренд, щоб відкрити категорії · значок графіка — помісячна динаміка · натисніть на товар — помісячні продажі, ціна й кількість'
-                : 'Натисніть на категорію, щоб відкрити підкатегорії · значок графіка — помісячна динаміка · натисніть на товар — помісячні продажі, ціна й кількість'}
-            </span>
-          )}
+          ) : null}
         </div>
       </section>
 

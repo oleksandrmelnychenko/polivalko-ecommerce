@@ -1,8 +1,8 @@
-import { DocumentLink } from '@/shared/ui/DocumentLink'
+import { DOCUMENTS_PATH, DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { invalidateApiCache, useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -165,6 +165,8 @@ const kpiDefinitions = [
 ] as const
 
 export function BusinessAnalyticsPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [message, setMessage] = useState('')
   const [messageError, setMessageError] = useState(false)
@@ -620,12 +622,19 @@ export function BusinessAnalyticsPage() {
                       <AnalyticsCard key={k} title={<MetricLabel icon={i ? IconBuildingWarehouse : IconCategory}>{i ? 'Продажі за складами' : 'Продажі за категоріями'}</MetricLabel>}>
                         {r.contributions[k].length === 0 ? <p role="status">За вибраний період продажів немає.</p> : <Grid headings={[i ? 'Склад' : 'Категорія', 'Чистий оборот, грн', 'Документів']}>
                           {r.contributions[k].map((v) => (
-                            <tr key={v.id}>
+                            <tr
+                              key={v.id}
+                              className="app-row-clickable"
+                              onClick={(event) => {
+                                if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+                                update({ [k]: v.id })
+                              }}
+                            >
                               <td>
-                                <button onClick={() => update({ [k]: v.id })}>{label(k, v.id)}</button>
+                                <button type="button" onClick={() => update({ [k]: v.id })}>{label(k, v.id)}</button>
                               </td>
-                              <td>{fmt(v.net)}</td>
-                              <td>{v.documents}</td>
+                              <td className="app-money">{fmt(v.net)}</td>
+                              <td className="app-number">{v.documents}</td>
                             </tr>
                           ))}
                         </Grid>}
@@ -636,15 +645,15 @@ export function BusinessAnalyticsPage() {
                     title={<MetricLabel icon={IconFileInvoice}>Історія та повнота документів</MetricLabel>}
                     description="Кількість місяців із документами за всю історію вибраних товарів і складів. Якщо в окремих місяцях бракує даних, це впливає на підсумки й прогноз."
                   >
-                    <Grid headings={['Рік', 'Склад', 'Місяці з даними', 'Документів', 'Із розбіжностями', 'Чистий оборот, грн']}>
+                    <Grid headings={['Рік', 'Склад', 'Чистий оборот, грн', 'Місяці з даними', 'Документів', 'Із розбіжностями']}>
                       {r.coverage.map((x) => (
                         <tr key={x.year + x.store}>
                           <td>{x.year}</td>
                           <td>{label('store', x.store)}</td>
-                          <td>{x.months} / {x.expected ?? 12}</td>
-                          <td>{x.documents}</td>
-                          <td>{x.mismatches}</td>
-                          <td>{fmt(x.net)}</td>
+                          <td className="app-money">{fmt(x.net)}</td>
+                          <td className="app-number">{x.months} / {x.expected ?? 12}</td>
+                          <td className="app-number">{x.documents}</td>
+                          <td className="app-number">{x.mismatches}</td>
                         </tr>
                       ))}
                     </Grid>
@@ -698,21 +707,37 @@ export function BusinessAnalyticsPage() {
                             'Розбіжність із рядками, грн',
                           ]}
                         >
-                          {docs.data.rows.map((d) => (
-                            <tr key={d.id}>
-                              <td>
-                                {d.origin === 'accounting' ? (
-                                  <DocumentLink id={d.id}>{d.number}</DocumentLink>
-                                ) : (
-                                  d.number
-                                )}
-                              </td>
-                              <td>{d.day}</td>
-                              <td>{fmt(d.selected)}</td>
-                              <td>{fmt(d.recorded)}</td>
-                              <td>{fmt(d.difference)}</td>
-                            </tr>
-                          ))}
+                          {docs.data.rows.map((d) => {
+                            const isAccounting = d.origin === 'accounting'
+                            return (
+                              <tr
+                                key={d.id}
+                                className={isAccounting ? 'app-row-clickable' : undefined}
+                                onClick={
+                                  isAccounting
+                                    ? (event) => {
+                                        if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+                                        navigate(DOCUMENTS_PATH + '/' + encodeURIComponent(d.id), {
+                                          state: { documentBackground: location },
+                                        })
+                                      }
+                                    : undefined
+                                }
+                              >
+                                <td>
+                                  {isAccounting ? (
+                                    <DocumentLink id={d.id}>{d.number}</DocumentLink>
+                                  ) : (
+                                    d.number
+                                  )}
+                                </td>
+                                <td>{d.day}</td>
+                                <td className="app-money">{fmt(d.selected)}</td>
+                                <td className="app-money">{fmt(d.recorded)}</td>
+                                <td className="app-number">{fmt(d.difference)}</td>
+                              </tr>
+                            )
+                          })}
                         </Grid>}
                         <Pager {...docs.data} change={setDocPage} />
                       </>

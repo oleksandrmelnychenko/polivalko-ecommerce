@@ -10,7 +10,7 @@ import {
   IconSearch,
 } from '@tabler/icons-react'
 import { memo, useDeferredValue, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { formatPrice, plural } from '@polivalko/shared/lib/format'
 import { orderStatusLabel } from '@polivalko/shared/lib/labels'
 import { compareSortableValues, createSearchIndex, ukCompare, type SearchField } from '@polivalko/shared/lib/searchEngine'
@@ -43,6 +43,7 @@ const TopProductsCard = memo(function TopProductsCard({
   comparing: boolean
   canCatalog: boolean
 }) {
+  const navigate = useNavigate()
   const [productSearch, setProductSearch] = useState('')
   const deferredSearch = useDeferredValue(productSearch)
   const [productSort, setProductSort] = useState<{ key: TopProductSortKey; dir: 'asc' | 'desc' }>({
@@ -172,11 +173,11 @@ const TopProductsCard = memo(function TopProductsCard({
                       <th scope="col" aria-sort={productSort.key === 'name' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                         {renderProductSortBtn('name', 'Товар', 'asc')}
                       </th>
-                      <th scope="col" className="is-num" aria-sort={productSort.key === 'quantity' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                        {renderProductSortBtn('quantity', 'К-сть', 'desc')}
-                      </th>
                       <th scope="col" className="is-num" aria-sort={productSort.key === 'revenue' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                         {renderProductSortBtn('revenue', 'Оборот', 'desc')}
+                      </th>
+                      <th scope="col" className="is-num" aria-sort={productSort.key === 'quantity' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        {renderProductSortBtn('quantity', 'К-сть', 'desc')}
                       </th>
                       {comparing ? (
                         <th scope="col" className="is-num" aria-sort={productSort.key === 'delta' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
@@ -191,7 +192,18 @@ const TopProductsCard = memo(function TopProductsCard({
                       const prevRevenue = comparing ? moneyAmountOrNull(product.compareRevenue) : null
                       const hasProductLink = canCatalog && Boolean(product.productId) && product.productId !== ZERO_UUID
                       return (
-                        <tr key={hasProductLink ? product.productId : `${product.sku || 'item'}-${index}`}>
+                        <tr
+                          key={hasProductLink ? product.productId : `${product.sku || 'item'}-${index}`}
+                          className={hasProductLink ? 'app-row-clickable' : undefined}
+                          onClick={
+                            hasProductLink
+                              ? (event) => {
+                                  if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+                                  navigate(`/catalog/products/${product.productId}`)
+                                }
+                              : undefined
+                          }
+                        >
                           <td>
                             <div className="rep-product-cell">
                               {hasProductLink ? (
@@ -204,8 +216,8 @@ const TopProductsCard = memo(function TopProductsCard({
                               {product.sku ? <span className="rep-product-sku">{product.sku}</span> : null}
                             </div>
                           </td>
-                          <td className="is-num">{numberFormat.format(product.quantity)}</td>
-                          <td className="is-num is-strong">{formatPrice(revenue)}</td>
+                          <td className="is-num is-strong app-money">{formatPrice(revenue)}</td>
+                          <td className="is-num app-number">{numberFormat.format(product.quantity)}</td>
                           {comparing ? (
                             <td className="is-num">
                               <ReportDelta current={revenue} previous={prevRevenue} kind="money" compact />

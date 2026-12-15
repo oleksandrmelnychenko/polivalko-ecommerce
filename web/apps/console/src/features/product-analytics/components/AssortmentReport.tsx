@@ -15,12 +15,12 @@ type AssortmentSortKey = 'name' | 'sku' | 'unit' | 'sold' | 'returned' | 'price'
 const columns: { key: AssortmentSortKey; label: string; defaultDir: 'asc' | 'desc' }[] = [
   { key: 'name', label: 'Товар', defaultDir: 'asc' },
   { key: 'sku', label: 'Артикул', defaultDir: 'asc' },
+  { key: 'net', label: 'Чистий оборот, грн', defaultDir: 'desc' },
+  { key: 'profit', label: 'Валовий прибуток, грн', defaultDir: 'desc' },
   { key: 'unit', label: 'Одиниця', defaultDir: 'asc' },
   { key: 'sold', label: 'Продано', defaultDir: 'desc' },
   { key: 'returned', label: 'Повернено', defaultDir: 'desc' },
   { key: 'price', label: 'Середня ціна, грн', defaultDir: 'desc' },
-  { key: 'net', label: 'Чистий оборот, грн', defaultDir: 'desc' },
-  { key: 'profit', label: 'Валовий прибуток, грн', defaultDir: 'desc' },
   { key: 'coverage', label: 'Із собівартістю, %', defaultDir: 'desc' },
 ]
 const VALID_SORT_KEYS = new Set<string>(columns.map(c => c.key))
@@ -129,7 +129,10 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
     <section className="pa-card" aria-labelledby="assortment-products-title">
       <header className="assortment-header">
         <h2 id="assortment-products-title"><MetricLabel icon={IconBox}>Товари за чистим оборотом</MetricLabel></h2>
-        <div className="assortment-search">{search}</div>
+        <div className="assortment-header-actions">
+          <div className="assortment-search">{search}</div>
+          {pager}
+        </div>
       </header>
       {sortedProducts.length ? <div className="assortment-scroll assortment-products" tabIndex={0} role="region" aria-labelledby="assortment-products-title">
         <table><thead><tr>{columns.map(column => {
@@ -142,15 +145,28 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
             </button>
           </th>
         })}</tr></thead>
-          <tbody>{sortedProducts.map(p => <tr key={JSON.stringify([p.id, p.unit])} data-selected={p.id === selectedProduct || undefined}>
+          <tbody>{sortedProducts.map(p => <tr
+            key={JSON.stringify([p.id, p.unit])}
+            className="app-row-clickable"
+            data-selected={p.id === selectedProduct || undefined}
+            onClick={(event) => {
+              if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+              selectProduct(p.id)
+            }}
+          >
             <th scope="row"><button type="button" onClick={() => selectProduct(p.id)}>{cleanProductName(p.name)}</button></th>
-            <td>{p.sku || '—'}</td><td>{formatUnitLabel(p.unit)}</td><td>{fmt(p.sold)}</td><td>{fmt(p.returned)}</td>
-            <td>{fmt(p.price)}</td><td className="assortment-net">{fmt(p.net)}</td><td>{fmt(p.profit)}</td>
-            <td>{fmt(p.coverage == null ? null : p.coverage * 100)}</td>
+            <td className="assortment-sku">{p.sku || '—'}</td>
+            <td className="assortment-net app-money">{fmt(p.net)}</td>
+            <td className="app-money">{fmt(p.profit)}</td>
+            <td>{formatUnitLabel(p.unit)}</td>
+            <td className="app-number">{fmt(p.sold)}</td>
+            <td className="app-number">{fmt(p.returned)}</td>
+            <td className="app-money">{fmt(p.price)}</td>
+            <td className="app-number">{fmt(p.coverage == null ? null : p.coverage * 100)}</td>
           </tr>)}</tbody>
         </table>
       </div> : <p className="assortment-empty">За цими фільтрами товарів немає.</p>}
-      <footer className="assortment-footer"><span>Позицій у списку · <b>{fmt(report.products.total)}</b></span>{pager}</footer>
+      <footer className="assortment-footer app-table-bottom-pager"><span>Позицій у списку · <b>{fmt(report.products.total)}</b></span>{pager}</footer>
     </section>
   </div>
 }

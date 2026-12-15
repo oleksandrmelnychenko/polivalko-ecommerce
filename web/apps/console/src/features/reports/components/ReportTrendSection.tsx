@@ -274,7 +274,6 @@ const MultiDayTable = memo(function MultiDayTable({
             Деталізація за днями
           </MetricLabel>
         </h2>
-        <span className="rep-muted">Суми за каналами вже за вирахуванням повернень · натисніть на день для годин</span>
       </header>
       <div className="rep-card-body is-flush">
         <div className="rep-table-scroll">

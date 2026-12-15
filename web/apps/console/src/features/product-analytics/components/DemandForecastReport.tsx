@@ -6,7 +6,6 @@ import { formatUnitLabel } from '@/shared/lib/salesFormat'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import type { Projection, Series } from '../api/businessAnalytics'
-import { dateLabel } from '../lib/format'
 import { ForecastDetail, formatValue } from './BusinessForecast'
 
 type Props = {
@@ -85,6 +84,8 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
     setOpened(true)
   }
 
+  const showPager = (pages > 1 || page > 1) && !loading
+
   return (
     <div className="ba-demand" aria-busy={loading}>
       {error ? <div role="alert" className="pa-card ba-load-error">Не вдалося оновити прогноз. <Button variant="default" onClick={reload}>Повторити</Button></div> : <>
@@ -97,19 +98,26 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
         )}
         <section className="pa-card ba-demand-list">
           <header className="pa-card-header">
-            <div><h2><MetricLabel icon={IconCalendarStats}>Попит і потреба в закупівлі</MetricLabel></h2><p>Продажі враховано до <time dateTime={forecast.asOf}>{dateLabel(forecast.asOf)}</time></p></div>
-            <SegmentedControl
-              aria-label="Період прогнозу"
-              value={kind}
-              onChange={(value) =>
-                update({
-                  kind: value,
-                  product: '',
-                  ...(value === 'category' && sort === 'order_desc' ? { sort: '' } : {}),
-                })
-              }
-              data={horizons}
-            />
+            <div><h2><MetricLabel icon={IconCalendarStats}>Попит і потреба в закупівлі</MetricLabel></h2></div>
+            <div className="ba-demand-header-actions">
+              <SegmentedControl
+                aria-label="Період прогнозу"
+                value={kind}
+                onChange={(value) =>
+                  update({
+                    kind: value,
+                    product: '',
+                    ...(value === 'category' && sort === 'order_desc' ? { sort: '' } : {}),
+                  })
+                }
+                data={horizons}
+              />
+              {showPager && <nav className="ba-demand-pager ba-demand-pager--top" aria-label="Сторінки прогнозу">
+                <Button size="xs" variant="default" disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Назад</Button>
+                <span>{formatValue(page)} / {formatValue(pages)}</span>
+                <Button size="xs" variant="default" disabled={page >= pages} onClick={() => update({ page: String(page + 1) })}>Далі</Button>
+              </nav>}
+            </div>
           </header>
           {loading ? <p role="status">Оновлюємо прогноз…</p> : forecast.rows.length > 0 ? (
             <div className="ba-table ba-demand-table" role="region" aria-label="Таблиця прогнозу попиту" tabIndex={0}>
@@ -123,19 +131,26 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
                   <th scope="col">Статус розрахунку</th>
                 </tr></thead>
                 <tbody>{forecast.rows.map((row) => (
-                  <tr key={keyOf(row)}>
+                  <tr
+                    key={keyOf(row)}
+                    className="app-row-clickable"
+                    onClick={(event) => {
+                      if (event.target instanceof HTMLElement && event.target.closest('a, button, input')) return
+                      show(row)
+                    }}
+                  >
                     <th scope="row"><button type="button" aria-haspopup="dialog" onClick={() => show(row)}>{cleanProductName(row.name)}<IconChevronRight size={14} aria-hidden="true" /></button></th>
                     <td>{orgs.get(row.org) ?? row.org}<small>{stores.get(row.store) ?? row.store}</small></td>
                     <td>{formatUnitLabel(row.unit, 'од.')}</td>
-                    <td>{formatValue(row.weeks.length ? row.weeks.reduce((sum, week) => sum + week.value, 0) : null)}</td>
-                    <td>{formatValue(row.purchase?.order)}</td>
+                    <td className="app-number">{formatValue(row.weeks.length ? row.weeks.reduce((sum, week) => sum + week.value, 0) : null)}</td>
+                    <td className="app-number">{formatValue(row.purchase?.order)}</td>
                     <td>{row.reason ?? row.purchase?.reason ?? 'Розраховано'}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
           ) : <p>Немає позицій для прогнозу за цими фільтрами.</p>}
-          {(pages > 1 || page > 1) && !loading && <nav className="ba-demand-pager" aria-label="Сторінки прогнозу">
+          {showPager && <nav className="ba-demand-pager app-table-bottom-pager" aria-label="Сторінки прогнозу">
             <Button variant="default" disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Назад</Button>
             <span>{formatValue(page)} / {formatValue(pages)}</span>
             <Button variant="default" disabled={page >= pages} onClick={() => update({ page: String(page + 1) })}>Далі</Button>
