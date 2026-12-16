@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { GoogleAnalytics, MicrosoftClarity, MetaPixel } from "@/features/analytics";
 import { defaultOpenGraph, SITE_NAME, siteUrl } from "@/features/seo";
@@ -6,6 +7,7 @@ import { getSeller } from "@/features/content/server";
 import "./globals.css";
 
 async function Marketing() {
+  await connection();
   const seller = await getSeller().catch(() => null);
   return seller?.metaPixelId ? <MetaPixel id={seller.metaPixelId} /> : null;
 }
