@@ -26,4 +26,4 @@ export function extraFieldMessages(failure: Failure | null, shown: readonly stri
     .map(([, message]) => message)
 }
 
-export const PASSWORD_HELP = 'Щонайменше 10 символів.'
+export const PASSWORD_HELP = 'Щонайменше 10 символів: велика й мала латинські літери, цифра та спецсимвол (наприклад, !@#$%).'

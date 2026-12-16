@@ -172,7 +172,7 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
             </Text>
           ) : (
             <>
-              <Text size="sm" c="dimmed">
+              <Text size="xs" c="dimmed">
                 Працівники можуть мати спільну робочу пошту (наприклад, shop.polivalko@gmail.com) — задайте кожному окремий логін для входу.
               </Text>
               <TextInput
