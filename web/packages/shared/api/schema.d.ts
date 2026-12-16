@@ -1955,6 +1955,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/partners/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleAccountingPartnerCleanup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/accounts": {
         parameters: {
             query?: never;
@@ -8904,6 +8920,22 @@ export interface components {
             agreements: components["schemas"]["AgreementRow"][];
             merged: components["schemas"]["PartnerRow"][];
             distinctFrom: components["schemas"]["PartnerRow"][];
+            /** @default false */
+            archived: boolean;
+        };
+        PartnerCleanupRequest: {
+            ids: string[];
+            action: string;
+        };
+        PartnerCleanupResult: {
+            /** Format: int32 */
+            deleted: number;
+            /** Format: int32 */
+            archived: number;
+            /** Format: int32 */
+            restored: number;
+            /** Format: int32 */
+            skipped: number;
         };
         PartnerMerge: {
             duplicates: string[];
@@ -14679,6 +14711,7 @@ export interface operations {
                 limit?: number;
                 role?: string;
                 sort?: string;
+                archived?: boolean;
             };
             header?: never;
             path?: never;
@@ -17255,6 +17288,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": number;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleAccountingPartnerCleanup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerCleanupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerCleanupResult"];
                 };
             };
             /** @description Unauthorized */

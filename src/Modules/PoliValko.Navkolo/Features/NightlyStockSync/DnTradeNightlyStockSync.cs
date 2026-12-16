@@ -49,7 +49,7 @@ internal sealed class DnTradeNightlyStockSync(
         decimal Quantity,
         decimal Price);
 
-    private sealed record DnTradePartner(
+    internal sealed record DnTradePartner(
         string SourceId,
         string Title,
         string? Kind,
@@ -396,12 +396,10 @@ internal sealed class DnTradeNightlyStockSync(
             []);
     }
 
-    private async Task<OperationsSyncStats> SyncOperationsInTransactionAsync(
-        List<DnTradePartner> pulledPartners,
-        List<DnTradeDocument> pulledDocs,
-        DateOnly kyivToday,
-        CancellationToken ct)
+    internal static async Task<(int Created, int Refreshed)> SyncPartnersAsync(
+        PoliValkoDbContext db, List<DnTradePartner> pulledPartners, CancellationToken ct)
     {
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.partners"}, 0))", ct);
         var partnersCreated = 0;
         var partnersRefreshed = 0;
         if (pulledPartners.Count > 0)
@@ -423,28 +421,38 @@ internal sealed class DnTradeNightlyStockSync(
                 if (partnerBySourceId.TryGetValue(partner.SourceId, out var existingId))
                 {
                     // Preserve manually cleaned title, note, and merged_into; refresh raw JSON details only.
-                    await db.Database.ExecuteSqlAsync($"""
+                    partnersRefreshed += await db.Database.ExecuteSqlAsync($"""
                         UPDATE accounting.partners
                         SET details = {partner.RawJson}::jsonb,
                             kind = COALESCE(kind, {partner.Kind})
-                        WHERE id = {existingId}
+                        WHERE id = {existingId} AND archived_at IS NULL
                         """, ct);
-                    partnersRefreshed++;
                 }
                 else
                 {
                     var partnerId = Guid.CreateVersion7();
-                    await db.Database.ExecuteSqlAsync($"""
+                    var inserted = await db.Database.ExecuteSqlAsync($"""
                         INSERT INTO accounting.partners (id, source_account, source_id, title, kind, details, source_title)
                         VALUES ({partnerId}, {SourceAccount}, {partner.SourceId}, {partner.Title}, {partner.Kind}, {partner.RawJson}::jsonb, {partner.Title})
                         ON CONFLICT DO NOTHING
                         """, ct);
+                    if (inserted == 0) continue; // Excluded by the import trigger or already present.
                     partnerBySourceId[partner.SourceId] = partnerId;
                     partnersCreated++;
                 }
             }
         }
 
+        return (partnersCreated, partnersRefreshed);
+    }
+
+    private async Task<OperationsSyncStats> SyncOperationsInTransactionAsync(
+        List<DnTradePartner> pulledPartners,
+        List<DnTradeDocument> pulledDocs,
+        DateOnly kyivToday,
+        CancellationToken ct)
+    {
+        var (partnersCreated, partnersRefreshed) = await SyncPartnersAsync(db, pulledPartners, ct);
         var existingDocByKey = new Dictionary<(string SourceIdLower, string EntityType), ExistingDocumentRow>();
         if (pulledDocs.Count > 0)
         {

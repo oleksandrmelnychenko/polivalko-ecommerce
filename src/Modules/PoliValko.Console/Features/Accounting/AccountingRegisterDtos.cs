@@ -19,7 +19,7 @@ public sealed record BalanceRow(long Position, bool Footer, string? PartnerTitle
     long? HeadingPosition, Guid? LinkedPartner, Guid? Candidate, int CandidateCount, Guid? OpeningId, bool HeadingConfirmed,
     string? PartnerName, string? PartnerCategory, bool RowLinked);
 public sealed record AgreementRow(string? Id, string? Title, string? Currency);
-public sealed record PartnerCard(PartnerRow Partner, List<AgreementRow> Agreements, List<PartnerRow> Merged, List<PartnerRow> DistinctFrom);
+public sealed record PartnerCard(PartnerRow Partner, List<AgreementRow> Agreements, List<PartnerRow> Merged, List<PartnerRow> DistinctFrom, bool Archived = false);
 public sealed record ProductMovement(Guid DocumentId, int Position, DateOnly? Day, string? Number, string? EntityType,
     string? Kind,string? Status,string? Title,string? Sku,string? Store,string? Quantity,string? Price,string? Total,string? Currency);
 public sealed record PartnerReconciliationRow(DateOnly Day, string Title, string Debit, string Credit);

@@ -16,6 +16,7 @@ public sealed class PaymentBillsApiTests(ApiFactory api)
     {
         using var admin = await Staff.AdminAsync(api);
 
+        var product = await api.AddProductAsync("ruchnyi-instrument", "Товар для рахунку контрагента", 450m, stock: 10);
         var (orgId, storeId, productId, productSku, partnerId) = await api.WithScopeAsync(async services =>
         {
             var db = services.GetRequiredService<PoliValkoDbContext>();
@@ -33,9 +34,6 @@ public sealed class PaymentBillsApiTests(ApiFactory api)
                 INSERT INTO accounting.partners(id, source_account, source_id, title, kind, phone, discount_percent, details)
                 VALUES ({partner}, 'polivalko-native', {partner.ToString()}, 'ТОВ Полив-Клієнт', 'juridical', '+380671112233', 0, jsonb_build_object())
                 """, Ct);
-            var product = await db.Database.SqlQuery<ProductPick>($"""
-                SELECT id, sku FROM catalog.products WHERE NOT is_archived ORDER BY id LIMIT 1
-                """).FirstAsync(Ct);
             return (org, store, product.Id, product.Sku, partner);
         });
 
@@ -177,5 +175,4 @@ public sealed class PaymentBillsApiTests(ApiFactory api)
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
-    private sealed record ProductPick(Guid Id, string Sku);
 }

@@ -1,4 +1,4 @@
-import { Alert, Button, CloseButton, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Checkbox, CloseButton, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import {
   IconArrowsSort,
   IconBuilding,
@@ -53,6 +53,7 @@ const SupplierOffersPanel = lazy(() => import('./SupplierOffersPanel').then((m) 
 const PartnerOpeningList = lazy(() => import('./PartnerOpenings').then((m) => ({ default: m.PartnerOpeningList })))
 
 type DistinctPair = components['schemas']['DistinctPair']
+import { PartnerCleanupDialog, type CleanupSelection } from './PartnerCleanupDialog'
 import './partners.css'
 
 const directory = '/finance/partners'
@@ -78,8 +79,9 @@ const validPartnerSorts = new Set([...partnerBaseSortOptions.map((o) => o.value)
 
 const DIRECTORY_PAGE_SIZE = 200
 
-async function loadDirectory(signal?: AbortSignal) {
-  const first = await read<Page<Partner>>('partners?pageSize=' + DIRECTORY_PAGE_SIZE, { signal })
+async function loadDirectory(archived: boolean, signal?: AbortSignal) {
+  const path = 'partners?archived=' + archived + '&pageSize=' + DIRECTORY_PAGE_SIZE
+  const first = await read<Page<Partner>>(path, { signal })
   if (!first.data) return { ...first, data: undefined }
   const records = new Map(first.data.items.map((row) => [row.id, row]))
   const batchSize = first.data.items.length || DIRECTORY_PAGE_SIZE
@@ -87,7 +89,7 @@ async function loadDirectory(signal?: AbortSignal) {
   for (let page = 2; page <= pages; page += 4) {
     const batch = await Promise.all(
       Array.from({ length: Math.min(4, pages - page + 1) }, (_, index) =>
-        read<Page<Partner>>('partners?pageSize=' + DIRECTORY_PAGE_SIZE + '&page=' + (page + index), { signal }),
+        read<Page<Partner>>(path + '&page=' + (page + index), { signal }),
       ),
     )
     for (const result of batch) {
@@ -119,7 +121,11 @@ function DirectoryList() {
   const [cleaning, setCleaning] = useState(false)
   const [merging, setMerging] = useState<Partner[] | null>(null)
   const { can } = usePermissions()
-  const query = useApiQuery('partner-directory', loadDirectory, { keepPrevious: true, staleTime: 180_000 })
+  const archived = list.get('archived') === 'true'
+  const editable = can(PermissionKeys.Accounting.Edit)
+  const [cleanup, setCleanup] = useState<CleanupSelection | null>(null)
+  const [selection, setSelection] = useState<string[]>([])
+  const query = useApiQuery('partner-directory:' + archived, signal => loadDirectory(archived, signal), { staleTime: 180_000 })
   const { reload } = query
   useEffect(() => {
     window.addEventListener(PARTNER_NAMES_CHANGED, reload)
@@ -135,6 +141,7 @@ function DirectoryList() {
 
   const update = useCallback(
     (values: Record<string, string>) => {
+      setSelection([])
       const next = new URLSearchParams(window.location.search)
       if (!('page' in values)) next.delete('page')
       for (const [key, value] of Object.entries(values)) {
@@ -304,6 +311,8 @@ function DirectoryList() {
   const requestedPage = Math.trunc(Number(list.get('page'))) || 1
   const page = Math.min(pages, Math.max(1, requestedPage))
   const visible = filtered.slice((page - 1) * size, page * size)
+  const selectable = visible.filter(row => archived || row.title.trim().toLowerCase() !== 'кінцевий споживач')
+  const selected = selectable.filter(row => selection.includes(row.id))
   const hasFilters = Boolean(kind || category || activeQuery || search || check || rawSort)
   const pager = (
     <Paginator
@@ -322,7 +331,7 @@ function DirectoryList() {
       <PageHeader
         title={title}
         actions={
-          can(PermissionKeys.Accounting.Edit) ? (
+          editable && !archived ? (
             <Group gap={6} wrap="nowrap">
               {unclean.size > 0 && (
                 <Button radius="xl" variant="default" aria-label={`Упорядкування назв · ${unclean.size}`} leftSection={<IconSparkles size={15} />} onClick={() => setCleaning(true)}>
@@ -431,6 +440,24 @@ function DirectoryList() {
           }}
         />
       </FilterBar>
+        <Group gap="xs" className="partner-cleanup-bar">
+          <Button size="xs" variant={archived ? 'filled' : 'default'} aria-pressed={archived}
+            onClick={() => update({ archived: archived ? '' : 'true', check: '' })}>
+            {archived ? 'З архіву до активних' : 'Архів'}
+          </Button>
+          {editable && selectable.length > 0 && (
+            <Checkbox size="sm" label="Уся сторінка" checked={selected.length === selectable.length}
+              indeterminate={selected.length > 0 && selected.length < selectable.length}
+              onChange={e => setSelection(e.currentTarget.checked ? selectable.map(row => row.id) : [])} />
+          )}
+          {editable && selected.length > 0 && <>
+            {!archived && <Button size="xs" variant="default" onClick={() => setCleanup({ cards: selected, action: 'archive' })}>Архівувати</Button>}
+            <Button size="xs" variant="light" color={archived ? undefined : 'red'}
+              onClick={() => setCleanup({ cards: selected, action: archived ? 'restore' : 'remove' })}>
+              {archived ? 'Відновити' : 'Видалити'} ({selected.length})
+            </Button>
+          </>}
+        </Group>
         {query.status !== 'ready' ? (
           <PageState kind={query.status} onRetry={query.reload} />
         ) : !visible.length ? (
@@ -445,6 +472,7 @@ function DirectoryList() {
                   <th scope="col">Знижка</th>
                   <th scope="col">Категорія</th>
                   <th scope="col">Вид</th>
+                  {editable && <th scope="col">Дії</th>}
                 </tr>
               </thead>
               <tbody>
@@ -458,6 +486,12 @@ function DirectoryList() {
                     }}
                   >
                     <td>
+                      <Group gap="xs" wrap="nowrap">
+                        {editable && selectable.includes(row) && (
+                          <Checkbox aria-label={'Вибрати ' + row.title} checked={selection.includes(row.id)}
+                            onClick={e => e.stopPropagation()}
+                            onChange={() => setSelection(prev => prev.includes(row.id) ? prev.filter(id => id !== row.id) : [...prev, row.id])} />
+                        )}
                       <PartnerDetailLink
                         className="partner-person"
                         id={row.id}
@@ -468,8 +502,9 @@ function DirectoryList() {
                           {row.note && <small>{row.note}</small>}
                         </span>
                       </PartnerDetailLink>
-                      {duplicate(row) && <TableChip tone="warning" value="Можливий дублікат" />}
-                      {check === 'duplicates' && can(PermissionKeys.Accounting.Edit) && duplicate(row) && (() => {
+                      </Group>
+                      {!archived && duplicate(row) && <TableChip tone="warning" value="Можливий дублікат" />}
+                      {!archived && check === 'duplicates' && can(PermissionKeys.Accounting.Edit) && duplicate(row) && (() => {
                         const members = group(row)
                         if (members[0]?.id !== row.id) return null
                         return (
@@ -508,6 +543,15 @@ function DirectoryList() {
                       )}
                     </td>
                     <td data-label="Вид">{kindLabel(row.kind)}</td>
+                    {editable && <td className="partner-cleanup-action">
+                      {selectable.includes(row) ? (
+                        <Button size="xs" variant="subtle" color={archived ? undefined : 'red'}
+                          aria-label={(archived ? 'Відновити ' : 'Видалити ') + row.title}
+                          onClick={() => setCleanup({ cards: [row], action: archived ? 'restore' : 'remove' })}>
+                          {archived ? 'Відновити' : 'Видалити'}
+                        </Button>
+                      ) : <Text size="xs" c="dimmed">Системна</Text>}
+                    </td>}
                   </tr>
                 ))}
               </tbody>
@@ -516,6 +560,8 @@ function DirectoryList() {
           </>
         )}
       </section>
+      {cleanup && <PartnerCleanupDialog selection={cleanup} close={() => setCleanup(null)}
+        saved={() => { setSelection([]); setCleanup(null) }} />}
       <Suspense fallback={null}>
         {merging && (
           <PartnerMergeDialog initial={merging} close={() => setMerging(null)} saved={() => setMerging(null)} />
@@ -557,7 +603,8 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const [unmerging, setUnmerging] = useState<string | null>(null)
   const [mergeError, setMergeError] = useState('')
   const [balanceTick, setBalanceTick] = useState(0)
-  const dialog = operationOpen || renaming || editingProfile || merging
+  const [cleanup, setCleanup] = useState<CleanupSelection | null>(null)
+  const dialog = !!cleanup || operationOpen || renaming || editingProfile || merging
   const [params] = useSearchParams()
   async function undoDistinct(other: string) {
     if (unmerging) return
@@ -627,7 +674,16 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
               ) : null}
             </div>
             {partner.note && <Text size="sm" className="partner-note">{partner.note}</Text>}
-            {can(PermissionKeys.Accounting.Edit) && !partner.mergedInto && (
+            {detail.data.archived && <TableChip tone="warning" value="В архіві" />}
+            {can(PermissionKeys.Accounting.Edit) && !partner.mergedInto && partner.title.trim().toLowerCase() !== 'кінцевий споживач' && (
+              detail.data.archived
+                ? <Button size="xs" onClick={() => setCleanup({ cards: [partner], action: 'restore' })}>Відновити</Button>
+                : <>
+                    <Button size="xs" variant="default" onClick={() => setCleanup({ cards: [partner], action: 'archive' })}>Архівувати</Button>
+                    <Button size="xs" color="red" variant="light" onClick={() => setCleanup({ cards: [partner], action: 'remove' })}>Видалити</Button>
+                  </>
+            )}
+            {can(PermissionKeys.Accounting.Edit) && !detail.data.archived && partner.title.trim().toLowerCase() !== 'кінцевий споживач' && !partner.mergedInto && (
               <>
                 <Button size="xs" variant="default" leftSection={<IconPhone size={14} />} onClick={() => setEditingProfile(true)}>
                   Телефон і знижка
@@ -640,7 +696,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
                 </Button>
               </>
             )}
-            {can(PermissionKeys.Analytics.ViewProducts) && can(PermissionKeys.Accounting.Edit) &&
+            {!detail.data.archived && can(PermissionKeys.Analytics.ViewProducts) && can(PermissionKeys.Accounting.Edit) &&
               <Button component={Link} size="xs" to={'/analytics/business?tab=offers&partner=' + id}>Підготувати пропозицію</Button>}
           </header>
           {partner.mergedInto && (
@@ -662,7 +718,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
                     <strong>{m.title}</strong>
                     <small>{[m.sourceTitle?.trim() !== m.title ? m.sourceTitle?.trim() : null, m.category, m.sourceId].filter(Boolean).join(' · ')}</small>
                   </span>
-                  {can(PermissionKeys.Accounting.Edit) && (
+                  {!detail.data?.archived && can(PermissionKeys.Accounting.Edit) && (
                     <Button size="compact-xs" variant="default" loading={unmerging === m.id} onClick={() => unmerge(m.id)}>
                       Скасувати об’єднання
                     </Button>
@@ -713,7 +769,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
           {active === 'offers' && (
             <section className="ledger-card partner-block">
               <Suspense fallback={<PageState kind="loading" />}>
-                <SupplierOffersPanel partnerId={id} disabled={Boolean(partner.mergedInto)} onDialogChange={setOperationOpen} />
+                <SupplierOffersPanel partnerId={id} disabled={Boolean(partner.mergedInto || detail.data.archived)} onDialogChange={setOperationOpen} />
               </Suspense>
             </section>
           )}
@@ -791,6 +847,8 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
           )}
         </>
       )}
+      {cleanup && <PartnerCleanupDialog selection={cleanup} close={() => setCleanup(null)}
+        saved={() => { setCleanup(null); closeModal() }} />}
       {merging && partner && (
         <Suspense fallback={null}>
           <PartnerMergeDialog

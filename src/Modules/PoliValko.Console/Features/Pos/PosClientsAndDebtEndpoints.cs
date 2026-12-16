@@ -249,7 +249,7 @@ internal static class PosClientsAndDebtEndpoints
                     p.discount_percent,
                     p.note
                 FROM accounting.partners p
-                WHERE p.merged_into IS NULL
+                WHERE p.merged_into IS NULL AND p.archived_at IS NULL
                   AND lower(trim(p.title)) <> lower('Кінцевий споживач')
                   AND (
                       NOT {hasQuery}
@@ -414,7 +414,7 @@ internal static class PosClientsAndDebtEndpoints
                 phone_digits = {phoneDigits},
                 discount_percent = {req.DiscountPercent},
                 note = CASE WHEN {req.Note}::text IS NOT NULL THEN {note} ELSE note END
-            WHERE id = {id} AND merged_into IS NULL
+            WHERE id = {id} AND merged_into IS NULL AND archived_at IS NULL
             """, ct);
         if (updated == 0) return Results.NotFound();
 

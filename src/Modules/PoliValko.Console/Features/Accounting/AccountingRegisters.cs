@@ -66,6 +66,7 @@ public static partial class AccountingRegisters
         PartnerOpenings.Map(group);
         StockOperations.Map(group);
         PartnerMerges.Map(group);
+        PartnerCleanup.Map(group);
         MoneyAccounts.Map(group);
         ExpenseConstructor.Map(group);
         AcquiringStatements.Map(group);

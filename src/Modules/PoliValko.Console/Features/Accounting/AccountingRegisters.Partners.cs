@@ -24,11 +24,12 @@ public static partial class AccountingRegisters
             FROM accounting.partners WHERE id IN (SELECT second_id FROM accounting.partner_distinct WHERE first_id={id}
                 UNION SELECT first_id FROM accounting.partner_distinct WHERE second_id={id})
             """).OrderBy(p => p.Title).ThenBy(p => p.Id).ToListAsync(ct);
-        return Results.Ok(new PartnerCard(partner, agreements, merged, namesakes));
+        var archived = await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM accounting.partners WHERE id={id} AND archived_at IS NOT NULL").AnyAsync(ct);
+        return Results.Ok(new PartnerCard(partner, agreements, merged, namesakes, archived));
     }
 
     private static async Task<IResult> Partners(PoliValkoDbContext db, string? q = null, int page = 1,
-        int? pageSize = null, int? limit = null, string? role = null, string? sort = null, CancellationToken ct = default)
+        int? pageSize = null, int? limit = null, string? role = null, string? sort = null, bool archived = false, CancellationToken ct = default)
     {
         role = AccountingSearch.NullIfBlank(role)?.ToLowerInvariant();
         sort = AccountingSearch.NullIfBlank(sort)?.ToLowerInvariant();
@@ -47,7 +48,7 @@ public static partial class AccountingRegisters
                        p.details->'category'->>'title' AS category, p.source_title, p.note, p.merged_into,
                        p.phone, p.discount_percent
                 FROM accounting.partners p
-                WHERE p.merged_into IS NULL
+                WHERE p.merged_into IS NULL AND (p.archived_at IS NOT NULL)={archived}
                   AND ({role}::text IS NULL
                        OR ({role}::text = 'supplier' AND (
                            coalesce(p.details->'category'->>'title', '') ~* 'постачальн|supplier'
@@ -148,7 +149,7 @@ public static partial class AccountingRegisters
                         coalesce(p.details::text, '') AS details_text
                     FROM accounting.partners p
                     LEFT JOIN alias_agg aa ON aa.main_id = p.id
-                    WHERE p.merged_into IS NULL
+                    WHERE p.merged_into IS NULL AND (p.archived_at IS NOT NULL)={archived}
                       AND ({role}::text IS NULL
                            OR ({role}::text = 'supplier' AND (
                                coalesce(p.details->'category'->>'title', '') ~* 'постачальн|supplier'

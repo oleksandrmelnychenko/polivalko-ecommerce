@@ -39,7 +39,7 @@ internal static class PartnerMerges
         if (ids.Length is < 2 or > 20) return Problem("Оберіть від 2 до 20 карток.", 400);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var found = await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM accounting.partners WHERE id=ANY({ids}) AND merged_into IS NULL
+            SELECT count(*)::int AS "Value" FROM accounting.partners WHERE id=ANY({ids}) AND merged_into IS NULL AND archived_at IS NULL
             """).SingleAsync(ct);
         if (found != ids.Length) return Problem("Картку не знайдено або її вже об’єднано з іншою.", 404);
         var added = await db.Database.ExecuteSqlAsync($"""
@@ -77,7 +77,7 @@ internal static class PartnerMerges
     private static Task<List<MergeCard>> Lock(PoliValkoDbContext db, Guid[] ids, CancellationToken ct) =>
         db.Database.SqlQuery<MergeCard>($"""
             SELECT id,merged_into,EXISTS(SELECT 1 FROM accounting.partners c WHERE c.merged_into=p.id) AS has_merged
-            FROM accounting.partners p WHERE id=ANY({ids}) ORDER BY id FOR UPDATE
+            FROM accounting.partners p WHERE id=ANY({ids}) AND archived_at IS NULL ORDER BY id FOR UPDATE
             """).ToListAsync(ct);
 
     private static async Task<IResult> Merge(Guid id, PartnerMerge input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
@@ -165,7 +165,7 @@ internal static class PartnerMerges
             SELECT main_id AS "Value" FROM accounting.partner_merges WHERE duplicate_id={id}
             """).SingleOrDefaultAsync(ct);
         if (main is not Guid mainId) return Problem("Цю картку не об’єднано з іншою.", 404);
-        await Lock(db, [id, mainId], ct);
+        if ((await Lock(db, [id, mainId], ct)).Count != 2) return Problem("Спочатку відновіть картку з архіву.");
         var confirmedSince = await db.Database.SqlQuery<int>($"""
             WITH m AS (SELECT moved FROM accounting.partner_merges WHERE duplicate_id={id}),
             logged AS (SELECT (jsonb_array_elements_text(moved->'openings'))::uuid AS id FROM m),

@@ -118,7 +118,7 @@ internal static class SearchConsole
                     WHERE merged_into IS NOT NULL
                     GROUP BY merged_into
                 ) aliases ON aliases.merged_into = p.id
-                WHERE p.merged_into IS NULL
+                WHERE p.merged_into IS NULL AND p.archived_at IS NULL
             ), direct_hits AS MATERIALIZED (
                 SELECT pr.id, pr.title, pr.category, pr.note, pr.source_id,
                        CASE
@@ -146,7 +146,7 @@ internal static class SearchConsole
                        4, word_similarity({anchor}, p.title)
                 FROM accounting.partners p
                 WHERE {anchor} <> '' AND NOT EXISTS (SELECT 1 FROM direct_hits)
-                  AND p.merged_into IS NULL AND {anchor} <% p.title AND p.title %> ALL ({words})
+                  AND p.merged_into IS NULL AND p.archived_at IS NULL AND {anchor} <% p.title AND p.title %> ALL ({words})
             )
             SELECT id, title, category, note, source_id
             FROM candidates
