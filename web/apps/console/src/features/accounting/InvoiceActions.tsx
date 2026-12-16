@@ -453,7 +453,7 @@ export function InvoiceActions({
               <Table.Td>{p.day}</Table.Td>
               <Table.Td>{p.method === 'cash' ? 'Готівка' : 'Банк'}</Table.Td>
               <Table.Td>{p.accountTitle}</Table.Td>
-              <Table.Td>{p.reference}</Table.Td>
+              <Table.Td>{p.reference || '—'}</Table.Td>
               <Table.Td>{amount(p.amount)}</Table.Td>
               {canReversePayment && (
                 <Table.Td>
@@ -837,7 +837,7 @@ export function PaymentForm({
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     const cleanRef = reference.trim()
-    if (selectedAccount && Number(due) > 0 && cleanRef) {
+    if (selectedAccount && Number(due) > 0) {
       void submit({
         id,
         day: effectiveDay,
@@ -911,7 +911,6 @@ export function PaymentForm({
           <TextInput
             label="Підстава / номер платіжного документа"
             placeholder={selectedAccount?.kind === 'cash' ? 'Наприклад: Готівка в касу / квитанція' : 'Наприклад: Платіжне доручення № 12'}
-            required
             maxLength={150}
             value={reference}
             onChange={(e) => setReference(e.currentTarget.value)}
@@ -919,7 +918,7 @@ export function PaymentForm({
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button variant="default" disabled={busy} onClick={close}>Скасувати</Button>
-            <Button type="submit" loading={busy} disabled={!selectedAccount || !reference.trim() || Number(due) <= 0}>
+            <Button type="submit" loading={busy} disabled={!selectedAccount || Number(due) <= 0}>
               {submitLabel ?? `Зареєструвати ${purchase ? 'виплату' : 'оплату'}`}
             </Button>
           </Group>

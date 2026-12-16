@@ -21,7 +21,7 @@ public sealed record StockImpact(Guid ProductId, string Title, decimal Before, d
     decimal? ReservedQuantity = null, bool FirstMovement = false, bool UnlinkedFromShop = false);
 public sealed record InvoicePayment(Guid Id, DateOnly Day,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
-    string Method, string AccountTitle, string Reference, Guid? AccountId = null);
+    string Method, string AccountTitle, string? Reference = null, Guid? AccountId = null);
 public sealed record RecordedPayment(Guid Id, DateOnly Day, string Amount, string Method, string AccountTitle, string Reference, Guid? AccountId = null);
 public sealed record InvoiceOfferReservation(decimal Quantity, string Unit);
 public sealed record InvoiceState(string Status, Guid OrgId, Guid StoreId, string Store, string Revision, string Total, string Paid, string? Due,
@@ -895,7 +895,7 @@ internal static class InvoiceWorkflow
             : null;
         return Results.Ok(new InvoiceState(invoice.Status, invoice.OrgId, invoice.StoreId, docMeta.Store, docMeta.Revision, Money(invoice.Total), Money(invoice.Paid),
             invoice.Due is { } dueValue ? Money(dueValue) : null, await Impact(id, db, ct),
-            payments.Select(p => new RecordedPayment(p.Id, p.Day, Money(p.Amount), p.Method, p.AccountTitle, p.Reference, p.AccountId)).ToList(),
+            payments.Select(p => new RecordedPayment(p.Id, p.Day, Money(p.Amount), p.Method, p.AccountTitle, p.Reference ?? "", p.AccountId)).ToList(),
             offer == null ? null : new InvoiceOfferReservation(offer.Quantity, offer.Unit),
             Money(offsetTotal), Money(automaticOffset), docMeta.Provisional, docMeta.Number, docMeta.Day,
             pairedDropshipCount, docMeta.HasFiscalReceipt, docMeta.LinkedOrderNumber, hasPostedCustomerReturns, pairedDropshipOutgoingNumber));
@@ -1277,10 +1277,10 @@ internal static class InvoiceWorkflow
         if (payment.Id == Guid.Empty || payment.Amount <= 0 || decimal.Round(payment.Amount, 2) != payment.Amount ||
             payment.Method is not ("bank" or "cash") ||
             (payment.AccountId is null && string.IsNullOrWhiteSpace(payment.AccountTitle)) ||
-            payment.AccountTitle is { Length: > 150 } || string.IsNullOrWhiteSpace(payment.Reference) || payment.Reference.Length > 150)
-            return Results.BadRequest(new { title = "Вкажіть рахунок або касу, номер документа і суму в гривнях до копійки." });
+            payment.AccountTitle is { Length: > 150 } || payment.Reference is { Length: > 150 })
+            return Results.BadRequest(new { title = "Вкажіть рахунок або касу і суму в гривнях до копійки." });
         var accountTitle = payment.AccountTitle?.Trim() ?? "";
-        var reference = payment.Reference.Trim();
+        var reference = payment.Reference?.Trim() ?? "";
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         Guid? openingId = opening ? id : null, documentId = opening ? null : id;
         Guid targetOrgId;
