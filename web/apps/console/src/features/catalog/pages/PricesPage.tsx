@@ -7,8 +7,10 @@ import {
   Checkbox,
   CloseButton,
   Group,
+  Popover,
   Progress,
   Select,
+  SimpleGrid,
   Skeleton,
   Stack,
   Text,
@@ -19,6 +21,7 @@ import { useDebouncedCallback } from '@mantine/hooks'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import {
+  IconAdjustmentsHorizontal,
   IconAlertTriangle,
   IconArrowBackUp,
   IconArrowDown,
@@ -40,7 +43,6 @@ import { NETWORK_ERROR, fieldErrors, problemMessage } from '@/shared/api/problem
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
-import { FilterBar } from '@/shared/ui/FilterBar'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
@@ -444,6 +446,8 @@ const PriceTableRow = memo(function PriceTableRow({
   )
 })
 
+let persistedPricesSelected: Set<string> = new Set()
+
 export function PricesPage() {
   const [params, setParams] = useSearchParams()
   const filterState = useMemo(() => readPricesFilterState(params), [params])
@@ -456,13 +460,36 @@ export function PricesPage() {
     if (q !== searchInput.trim()) setSearchInput(q)
   }
   const [showChangedOnlyRaw, setShowChangedOnly] = useState(false)
-  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(persistedPricesSelected))
+  useEffect(() => {
+    persistedPricesSelected = new Set(selected)
+  }, [selected])
   const [pending, setPending] = useState<Record<string, PendingEntry>>({})
   const [undoSnapshot, setUndoSnapshot] = useState<Record<string, PendingEntry> | null>(null)
   const [conflictsById, setConflictsById] = useState<Record<string, string>>({})
 
   // Bulk formula controls
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [formulaOpen, setFormulaOpen] = useState(false)
+  const toolbarRef = useRef<HTMLDivElement | null>(null)
+  const actionsRef = useRef<HTMLDivElement | null>(null)
+  const [collapseCategory, setCollapseCategory] = useState(false)
   const [bulkMode, setBulkMode] = useState<BulkPriceMode>('percent')
+
+  useEffect(() => {
+    const node = toolbarRef.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const updateFit = () => {
+      const actionsWidth = actionsRef.current?.offsetWidth ?? 460
+      const needed = actionsWidth + 520 + 16
+      setCollapseCategory(node.clientWidth > 0 && node.clientWidth < needed)
+    }
+    updateFit()
+    const observer = new ResizeObserver(updateFit)
+    observer.observe(node)
+    if (actionsRef.current) observer.observe(actionsRef.current)
+    return () => observer.disconnect()
+  }, [])
   const [bulkValue, setBulkValue] = useState('')
   const [rounding, setRounding] = useState<PriceRoundingMode>('int')
   const [compareAction, setCompareAction] = useState<ComparePriceAction>('keep')
@@ -1133,14 +1160,13 @@ export function PricesPage() {
       />
 
       <div className="prices-register">
-        <FilterBar
-          activeCount={activeFilterCount + (sort ? 1 : 0)}
-          search={
-            <>
+        <div className="prices-toolbar" role="search" aria-label="Пошук і фільтри цін">
+          <div ref={toolbarRef} className="prices-toolbar-row">
+            <div className="prices-toolbar-fields">
               <TextInput
-                className="app-filter-wide"
+                className="prices-toolbar-search"
                 aria-label="Пошук"
-                placeholder={showChangedOnly ? 'Пошук серед змінених товарів…' : 'Пошук: назва, артикул, бренд або штрихкод…'}
+                placeholder={showChangedOnly ? 'Пошук серед змінених товарів…' : 'Пошук: назва, артикул, бренд…'}
                 leftSection={<IconSearch size={16} stroke={1.7} />}
                 value={searchInput}
                 autoComplete="off"
@@ -1155,65 +1181,141 @@ export function PricesPage() {
                   ) : null
                 }
               />
-              <Select
-                className="prices-filter-select"
-                aria-label="Категорія"
-                placeholder="Усі категорії"
-                data={withCurrentOption(categoryOptions, categoryId, 'Поточна категорія')}
-                value={categoryId || null}
-                searchable
-                clearable
-                filter={categoryFilter}
-                nothingFoundMessage="Нічого не знайдено"
-                onChange={(val) => changeFilter({ categoryId: val, page: 1 })}
-              />
-              <Select
-                className="prices-filter-select"
-                aria-label="Бренд"
-                placeholder="Усі бренди"
-                data={withCurrentOption(brandOptions, brand, brand)}
-                value={brand || null}
-                searchable
-                clearable
-                filter={smartOptionsFilter}
-                nothingFoundMessage="Нічого не знайдено"
-                onChange={(val) => changeFilter({ brand: val, page: 1 })}
-              />
-              <Select
-                className="prices-filter-select"
-                aria-label="Наявність"
-                data={PRICES_STOCK_OPTIONS}
-                value={stockFilter}
-                allowDeselect={false}
-                onChange={(val) => changeFilter({ stock: val ?? 'all', page: 1 })}
-              />
-              <Select
-                className="prices-filter-select"
-                aria-label="Ціна"
-                data={PRICES_PRICE_FILTER_OPTIONS}
-                value={priceFilter}
-                allowDeselect={false}
-                onChange={(val) => changeFilter({ price: val ?? 'all', page: 1 })}
-              />
-              <Select
-                className="prices-filter-select"
-                aria-label="Сортування"
-                data={PRICES_SORT_OPTIONS}
-                value={sort}
-                allowDeselect={false}
-                onChange={(val) => changeFilter({ sort: val || null, page: 1 })}
-              />
-            </>
-          }
-          actions={
-            <>
+
+              {!collapseCategory ? (
+                <Select
+                  className="prices-toolbar-category"
+                  aria-label="Категорія"
+                  placeholder="Усі категорії"
+                  data={withCurrentOption(categoryOptions, categoryId, 'Поточна категорія')}
+                  value={categoryId || null}
+                  searchable
+                  clearable
+                  filter={categoryFilter}
+                  nothingFoundMessage="Нічого не знайдено"
+                  onChange={(val) => changeFilter({ categoryId: val, page: 1 })}
+                />
+              ) : null}
+
+              <Popover
+                opened={filtersOpen}
+                onChange={setFiltersOpen}
+                width={500}
+                position="bottom-start"
+                shadow="md"
+                withinPortal
+                trapFocus={false}
+                closeOnClickOutside
+              >
+                <Popover.Target>
+                  <Button
+                    className="prices-toolbar-pill-btn"
+                    variant={
+                      (collapseCategory ? activeFilterCount : activeFilterCount - (categoryId ? 1 : 0)) + (sort ? 1 : 0) > 0
+                        ? 'light'
+                        : 'default'
+                    }
+                    aria-expanded={filtersOpen}
+                    leftSection={<IconAdjustmentsHorizontal size={16} stroke={1.7} />}
+                    rightSection={
+                      (collapseCategory ? activeFilterCount : activeFilterCount - (categoryId ? 1 : 0)) + (sort ? 1 : 0) > 0 ? (
+                        <span className="app-filter-toggle-count">
+                          {(collapseCategory ? activeFilterCount : activeFilterCount - (categoryId ? 1 : 0)) + (sort ? 1 : 0)}
+                        </span>
+                      ) : null
+                    }
+                    onClick={() => setFiltersOpen((o) => !o)}
+                  >
+                    Фільтри
+                  </Button>
+                </Popover.Target>
+                <Popover.Dropdown className="prices-filters-popover">
+                  <Group justify="space-between" mb="xs">
+                    <Text size="sm" fw={600}>Фільтри та сортування</Text>
+                    {hasFilters ? (
+                      <Button size="compact-xs" variant="subtle" color="gray" onClick={() => { resetFilters(); setFiltersOpen(false) }}>
+                        Очистити
+                      </Button>
+                    ) : null}
+                  </Group>
+                  <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+                    {collapseCategory ? (
+                      <Select
+                        label="Категорія"
+                        placeholder="Усі категорії"
+                        data={withCurrentOption(categoryOptions, categoryId, 'Поточна категорія')}
+                        value={categoryId || null}
+                        searchable
+                        clearable
+                        filter={categoryFilter}
+                        comboboxProps={{ withinPortal: false }}
+                        nothingFoundMessage="Нічого не знайдено"
+                        onChange={(val) => changeFilter({ categoryId: val, page: 1 })}
+                      />
+                    ) : null}
+                    <Select
+                      label="Бренд"
+                      placeholder="Усі бренди"
+                      data={withCurrentOption(brandOptions, brand, brand)}
+                      value={brand || null}
+                      searchable
+                      clearable
+                      filter={smartOptionsFilter}
+                      comboboxProps={{ withinPortal: false }}
+                      nothingFoundMessage="Нічого не знайдено"
+                      onChange={(val) => changeFilter({ brand: val, page: 1 })}
+                    />
+                    <Select
+                      label="Наявність"
+                      data={PRICES_STOCK_OPTIONS}
+                      value={stockFilter}
+                      allowDeselect={false}
+                      comboboxProps={{ withinPortal: false }}
+                      onChange={(val) => changeFilter({ stock: val ?? 'all', page: 1 })}
+                    />
+                    <Select
+                      label="Ціна"
+                      data={PRICES_PRICE_FILTER_OPTIONS}
+                      value={priceFilter}
+                      allowDeselect={false}
+                      comboboxProps={{ withinPortal: false }}
+                      onChange={(val) => changeFilter({ price: val ?? 'all', page: 1 })}
+                    />
+                    <Select
+                      label="Сортування"
+                      data={PRICES_SORT_OPTIONS}
+                      value={sort}
+                      allowDeselect={false}
+                      comboboxProps={{ withinPortal: false }}
+                      onChange={(val) => changeFilter({ sort: val || null, page: 1 })}
+                    />
+                  </SimpleGrid>
+                  <Group justify="flex-end" mt="sm">
+                    <Button size="xs" onClick={() => setFiltersOpen(false)}>Готово</Button>
+                  </Group>
+                </Popover.Dropdown>
+              </Popover>
+
+              <Button
+                className="prices-toolbar-pill-btn"
+                variant={formulaOpen || visibleSelectedCount > 0 ? 'light' : 'default'}
+                leftSection={<IconPercentage size={15} stroke={1.8} />}
+                rightSection={visibleSelectedCount > 0 ? <span className="app-filter-toggle-count">{visibleSelectedCount}</span> : null}
+                onClick={() => setFormulaOpen((o) => !o)}
+              >
+                Формула
+              </Button>
+
               {hasFilters ? (
                 <Tooltip label="Скинути фільтри">
-                  <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={resetFilters}>
+                  <ActionIcon variant="default" size={36} radius="xl" aria-label="Скинути фільтри" onClick={resetFilters}>
                     <IconFilterOff size={17} stroke={1.7} />
                   </ActionIcon>
                 </Tooltip>
               ) : null}
+            </div>
+
+            <div ref={actionsRef} className="prices-toolbar-actions">
               {page && !showChangedOnly ? (
                 <span className="app-filter-summary">Товарів: {countFormat.format(page.totalItems)}</span>
               ) : showChangedOnly ? (
@@ -1223,11 +1325,12 @@ export function PricesPage() {
                 </span>
               ) : null}
               {pager}
-            </>
-          }
-        />
+            </div>
+          </div>
+        </div>
 
-        <div className="prices-formula-bar" role="region" aria-label="Масове коригування цін">
+        {formulaOpen ? (
+          <div className="prices-formula-bar" role="region" aria-label="Масове коригування цін">
           <span className="prices-formula-target">
             {visibleSelectedCount > 0
               ? `Вибрано: ${visibleSelectedCount}`
@@ -1327,7 +1430,8 @@ export function PricesPage() {
               Скасувати формулу
             </Button>
           ) : null}
-        </div>
+          </div>
+        ) : null}
 
         {saveProgress && saveProgress.total > 1 ? (
           <Stack gap={4} px="md" py="xs">

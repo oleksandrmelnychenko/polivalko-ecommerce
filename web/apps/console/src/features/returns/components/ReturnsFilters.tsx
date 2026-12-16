@@ -36,11 +36,12 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
     reset()
   }
 
-  const activeCount = [state.channel, state.from, state.to].filter(Boolean).length
+  const activeCount = [state.channel, state.from || state.to].filter(Boolean).length
 
   return (
     <FilterBar
       activeCount={activeCount}
+      inlineMinWidth={640}
       search={
         <>
           <Select
@@ -70,16 +71,6 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
               if (event.key === 'Enter') flush()
             }}
           />
-          <Select
-            className="app-filter-date"
-            aria-label="Спосіб"
-            placeholder="Спосіб"
-            data={CHANNEL_OPTIONS}
-            value={state.channel || null}
-            clearable
-            onChange={(value) => updateWithSearch({ channel: value })}
-          />
-          <DateRangeFilter hideLabel className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
         </>
       }
       actions={
@@ -94,6 +85,18 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
           {actions}
         </>
       }
-    />
+    >
+      <Select
+        className="app-filter-date"
+        aria-label="Спосіб"
+        placeholder="Спосіб"
+        data={CHANNEL_OPTIONS}
+        value={state.channel || null}
+        clearable
+        comboboxProps={{ withinPortal: false }}
+        onChange={(value) => updateWithSearch({ channel: value })}
+      />
+      <DateRangeFilter hideLabel className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
+    </FilterBar>
   )
 }

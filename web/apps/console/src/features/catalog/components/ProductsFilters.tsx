@@ -1,6 +1,6 @@
 import { ActionIcon, Button, CloseButton, Group, Pill, Popover, Select, SimpleGrid, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconFilterOff, IconSearch } from '@tabler/icons-react'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import '@/shared/ui/filter-bar.css'
@@ -43,8 +43,28 @@ function findLabel(options: readonly Option[] | null | undefined, value: string,
   return options?.find((option) => option.value === value)?.label ?? fallback
 }
 
+const CATEGORY_FIELDS_MIN_WIDTH = 575
+
 export function ProductsFilters({ state, tab, counts, onTabChange, categories, categoryMeta, brands, labels, filtered, update, reset, actions }: ProductsFiltersProps) {
   const [moreOpen, setMoreOpen] = useState(false)
+  const toolbarRef = useRef<HTMLDivElement | null>(null)
+  const actionsRef = useRef<HTMLDivElement | null>(null)
+  const [collapseCategory, setCollapseCategory] = useState(false)
+
+  useEffect(() => {
+    const node = toolbarRef.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const updateFit = () => {
+      const actionsWidth = actionsRef.current?.offsetWidth ?? 520
+      const needed = actionsWidth + CATEGORY_FIELDS_MIN_WIDTH + 16
+      setCollapseCategory(node.clientWidth > 0 && node.clientWidth < needed)
+    }
+    updateFit()
+    const observer = new ResizeObserver(updateFit)
+    observer.observe(node)
+    if (actionsRef.current) observer.observe(actionsRef.current)
+    return () => observer.disconnect()
+  }, [])
   const commitQ = useCallback((value: string) => update({ q: value }), [update])
   const search = useDebouncedSearch(state.q, commitQ, 250)
   const categoryFilter = useMemo(() => createSmartOptionsFilter(categoryMeta), [categoryMeta])
@@ -72,10 +92,32 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
   }
 
   function resetSecondary() {
-    updateAfterFlush({ brand: null, labelId: null, fill: null, edited: null, stock: null, visible: null, availabilityMode: null, price: null, sort: null })
+    updateAfterFlush({
+      ...(collapseCategory ? { categoryId: null } : {}),
+      brand: null,
+      labelId: null,
+      fill: null,
+      edited: null,
+      stock: null,
+      visible: null,
+      availabilityMode: null,
+      price: null,
+      sort: null,
+    })
   }
 
-  const secondaryCount = [state.brand, state.labelId, state.fill, state.edited, state.stock, state.visible, state.availabilityMode, state.price, state.sort].filter(Boolean).length
+  const secondaryCount = [
+    ...(collapseCategory ? [state.categoryId] : []),
+    state.brand,
+    state.labelId,
+    state.fill,
+    state.edited,
+    state.stock,
+    state.visible,
+    state.availabilityMode,
+    state.price,
+    state.sort,
+  ].filter(Boolean).length
 
   const activeChips = useMemo(() => {
     const chips: { key: string; label: string; clear: () => void }[] = []
@@ -139,7 +181,7 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
 
   return (
     <div className="products-toolbar" role="search" aria-label="Пошук і фільтри товарів">
-      <div className="products-toolbar-row">
+      <div ref={toolbarRef} className="products-toolbar-row">
         <div className="products-toolbar-fields">
           {!state.archived ? (
             <Select
@@ -181,18 +223,20 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
             }}
           />
 
-          <Select
-            className="products-toolbar-category"
-            aria-label="Категорія"
-            placeholder="Усі категорії"
-            data={withCurrent(categories, state.categoryId, 'Поточна категорія')}
-            value={state.categoryId || null}
-            searchable
-            clearable
-            filter={categoryFilter}
-            nothingFoundMessage="Нічого не знайдено"
-            onChange={(value) => updateAfterFlush({ categoryId: value })}
-          />
+          {!collapseCategory ? (
+            <Select
+              className="products-toolbar-category"
+              aria-label="Категорія"
+              placeholder="Усі категорії"
+              data={withCurrent(categories, state.categoryId, 'Поточна категорія')}
+              value={state.categoryId || null}
+              searchable
+              clearable
+              filter={categoryFilter}
+              nothingFoundMessage="Нічого не знайдено"
+              onChange={(value) => updateAfterFlush({ categoryId: value })}
+            />
+          ) : null}
 
           <Popover
             opened={moreOpen}
@@ -226,6 +270,20 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
                 ) : null}
               </Group>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+                {collapseCategory ? (
+                  <Select
+                    label="Категорія"
+                    placeholder="Усі категорії"
+                    data={withCurrent(categories, state.categoryId, 'Поточна категорія')}
+                    value={state.categoryId || null}
+                    searchable
+                    clearable
+                    filter={categoryFilter}
+                    comboboxProps={{ withinPortal: false }}
+                    nothingFoundMessage="Нічого не знайдено"
+                    onChange={(value) => updateAfterFlush({ categoryId: value })}
+                  />
+                ) : null}
                 {brands ? (
                   <Select
                     label="Бренд"
@@ -333,7 +391,7 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
           ) : null}
         </div>
 
-        <div className="products-toolbar-actions">{actions}</div>
+        <div ref={actionsRef} className="products-toolbar-actions">{actions}</div>
       </div>
 
       {activeChips.length > 0 ? (

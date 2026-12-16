@@ -24,7 +24,7 @@
 .app-filter-fields {
   align-items: flex-end;
   display: flex;
-  flex: 1 1 520px;
+  flex: 1 1 360px;
   flex-wrap: wrap;
   gap: 8px 10px;
   min-width: 0;
@@ -38,12 +38,13 @@
 }
 
 .app-filter-fields > .app-filter-wide {
-  flex: 2 1 240px;
+  flex: 1 1 190px;
+  min-width: 140px;
 }
 
 .app-filter-fields > .app-status-select {
-  flex: 0 1 220px;
-  min-width: 180px;
+  flex: 0 1 185px;
+  min-width: 150px;
 }
 
 .app-filter-bar .app-status-select .mantine-Input-input {
@@ -97,6 +98,20 @@
 
 .app-filter-fields > .app-filter-toggle {
   display: none;
+}
+
+.app-filter-fields > .app-filter-popover-btn {
+  border-radius: 999px;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  height: var(--app-filter-control-height);
+  min-height: var(--app-filter-control-height);
+  padding-inline: 12px;
+}
+
+.app-filter-popover-dropdown .mantine-Input-input {
+  border-radius: 12px;
 }
 
 .app-filter-toggle-count {

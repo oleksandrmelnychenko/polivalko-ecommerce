@@ -11,38 +11,95 @@
   overflow: hidden;
 }
 
-[data-section='catalog'] .prices-register > .app-filter-bar,
-.prices-register > .app-filter-bar {
-  border: 0;
+.prices-toolbar {
+  background: white;
   border-bottom: 1px solid var(--app-line);
-  border-radius: 0;
-  box-shadow: none;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  padding: 10px var(--app-card-inset-inline);
 }
 
-.prices-register .app-filter-bar .mantine-Input-input {
-  border-radius: 999px;
+.prices-toolbar-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
 }
 
-.prices-register .app-filter-fields > .app-filter-wide {
-  flex: 1 1 180px;
+.prices-toolbar-fields {
+  align-items: center;
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.prices-toolbar-search {
+  flex: 1 1 200px;
+  max-width: 280px;
   min-width: 150px;
 }
 
-.prices-register .app-filter-fields > .prices-filter-select {
-  flex: 0 1 130px;
-  min-width: 100px;
+.prices-toolbar-category {
+  flex: 0 1 170px;
+  max-width: 200px;
+  min-width: 135px;
+}
+
+.prices-toolbar-pill-btn {
+  border-radius: 999px;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  height: 36px;
+  min-height: 36px;
+  padding-inline: 12px;
+}
+
+.prices-toolbar .mantine-Input-input {
+  background: white;
+  border-color: var(--mantine-color-gray-3);
+  border-radius: 999px;
+  font-size: 13px;
+  height: 36px;
+  min-height: 36px;
+}
+
+.prices-toolbar-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.prices-filters-popover {
+  max-width: calc(100vw - 24px);
 }
 
 .prices-formula-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   align-items: center;
-  gap: 8px;
-  padding: 8px var(--app-card-inset-inline);
+  gap: 6px;
+  padding: 6px var(--app-card-inset-inline);
   background: var(--app-ground);
   border: 0;
   border-bottom: 1px solid var(--app-line);
   border-radius: 0;
+}
+
+.prices-formula-bar > * {
+  flex: 0 0 auto;
 }
 
 .prices-formula-target {
@@ -60,7 +117,7 @@
 }
 
 .prices-table-wrap {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   overflow: auto;
   border: 0;

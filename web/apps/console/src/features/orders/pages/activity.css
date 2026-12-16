@@ -47,14 +47,15 @@
 }
 
 .sales-activity-page .app-filter-fields > .activity-view-tabs {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 0;
   border: 0;
   background: transparent;
-  height: var(--app-filter-control-height);
+  min-height: var(--app-filter-control-height);
 }
 
 .sales-activity-page .activity-view-tabs button {
@@ -119,13 +120,14 @@
 
 .activity-toolbar-end {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-left: auto;
 }
 
 .activity-table-wrap {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   width: 100%;
   overflow: auto;
