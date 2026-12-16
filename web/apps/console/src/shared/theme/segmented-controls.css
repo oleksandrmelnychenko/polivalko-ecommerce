@@ -1,7 +1,7 @@
 .mantine-SegmentedControl-root {
   background: var(--mantine-color-white) !important;
   border-color: transparent !important;
-  border-radius: var(--segmented-radius, 999px) !important;
+  border-radius: var(--segmented-radius) !important;
   box-shadow: none !important;
   height: fit-content;
   outline: 1px solid var(--mantine-color-gray-2);
@@ -10,9 +10,9 @@
 
 .mantine-SegmentedControl-root .mantine-SegmentedControl-indicator,
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label[data-active]::before {
-  background: var(--segmented-active-background, var(--brand-ink)) !important;
-  border-radius: var(--segmented-option-radius, 999px) !important;
-  box-shadow: var(--segmented-active-shadow, none) !important;
+  background: var(--brand-graphite) !important;
+  border-radius: var(--app-compact-radius) !important;
+  box-shadow: var(--app-graphite-shadow) !important;
 }
 
 .mantine-SegmentedControl-root .mantine-SegmentedControl-control::before {
@@ -21,7 +21,7 @@
 
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
   background: transparent !important;
-  border-radius: var(--segmented-option-radius, 999px) !important;
+  border-radius: var(--app-compact-radius) !important;
 }
 
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label:not([data-active]):not([data-disabled]) {
@@ -38,7 +38,7 @@
   max-width: 100%;
   padding: 4px;
   border: 1px solid var(--app-line);
-  border-radius: 999px;
+  border-radius: var(--segmented-radius);
   background: white;
   gap: 2px;
 }

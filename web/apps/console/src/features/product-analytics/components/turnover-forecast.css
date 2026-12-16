@@ -9,11 +9,7 @@
 }
 .turnover-report .pa-card-header { align-items: center; flex-wrap: wrap; border-bottom: 1px dashed var(--app-line); }
 .turnover-report .pa-card-header:last-child { border: 0; }
-.turnover-report :is(.mantine-SegmentedControl-root, .mantine-SegmentedControl-indicator) { border-radius: 999px; }
-.turnover-report .mantine-SegmentedControl-indicator { background: var(--brand-ink); }
 .turnover-report .mantine-SegmentedControl-label { padding-inline: 14px; font-family: var(--font-mono); }
-.turnover-report .mantine-SegmentedControl-label[data-active] { color: white; }
-.turnover-report .mantine-SegmentedControl-control::before { display: none; }
 .turnover-source, .turnover-state {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 20px;
   padding: 10px 14px; margin: 0; font-size: 13px; color: var(--pa-muted);

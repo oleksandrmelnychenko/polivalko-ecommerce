@@ -10,7 +10,6 @@
   min-height: 0;
   padding: 0;
 }
-.app-editor-modal .mantine-ActionIcon-root { border-radius: 999px; }
 .app-sheet-body {
   display: flex;
   flex-direction: column;

@@ -116,7 +116,8 @@
 }
 
 .app-date-range-calendar .mantine-DatePicker-day:is([data-first-in-range], [data-last-in-range], [data-selected]) {
-  background: var(--brand-accent);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: var(--mantine-color-white);
 }
 

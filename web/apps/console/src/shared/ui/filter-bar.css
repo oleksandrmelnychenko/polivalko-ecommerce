@@ -50,7 +50,6 @@
 .app-filter-bar .app-status-select .mantine-Input-input {
   background: white;
   border-color: var(--mantine-color-gray-3);
-  border-radius: 999px;
   color: var(--brand-ink);
   cursor: pointer;
   font-weight: 600;
@@ -101,17 +100,13 @@
 }
 
 .app-filter-fields > .app-filter-popover-btn {
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   flex: 0 0 auto;
   font-size: 13px;
   font-weight: 600;
   height: var(--app-filter-control-height);
   min-height: var(--app-filter-control-height);
   padding-inline: 12px;
-}
-
-.app-filter-popover-dropdown .mantine-Input-input {
-  border-radius: 12px;
 }
 
 .app-filter-toggle-count {
@@ -156,7 +151,6 @@
 .app-filter-bar .mantine-Input-input {
   background: var(--mantine-color-white);
   border-color: var(--mantine-color-gray-3);
-  border-radius: 12px;
   font-size: 13px;
   height: var(--app-filter-control-height);
   min-height: var(--app-filter-control-height);
@@ -178,7 +172,6 @@
 }
 
 .app-filter-bar .app-filter-actions > .mantine-Button-root {
-  border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
   height: var(--app-filter-control-height);
@@ -187,7 +180,6 @@
 }
 
 .app-filter-bar .app-filter-actions > .mantine-ActionIcon-root {
-  border-radius: 12px;
   height: var(--app-filter-control-height);
   min-height: var(--app-filter-control-height);
   min-width: var(--app-filter-control-height);
@@ -215,7 +207,7 @@
   }
 
   .app-filter-fields > .app-filter-toggle {
-    border-radius: 12px;
+    border-radius: var(--app-control-radius);
     display: inline-flex;
     flex: 0 0 auto;
     font-size: 13px;

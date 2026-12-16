@@ -125,7 +125,7 @@
   color: var(--brand-ink);
   background: var(--app-ground);
   padding: 4px 9px;
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
 }
 
 .staff-role-description {

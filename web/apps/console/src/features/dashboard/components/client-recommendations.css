@@ -12,7 +12,6 @@
 .client-rec-summary > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .client-rec-summary strong { font: 600 1.85rem/1.2 var(--font-money); }
 .client-rec-summary small { font-size: .78rem; }
-.client-rec-panel .mantine-TextInput-input { border-radius: 999px; }
 .client-rec-summary h3, .client-rec-card h3 { font-size: 1rem; margin: 0; }
 .client-rec-summary small, .client-rec-card small { color: var(--mantine-color-gray-7); }
 .client-rec-card, .client-rec-stock { overflow: clip; }
@@ -77,7 +76,7 @@
 }
 .client-rec-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block: 6px; }
 .client-rec-change { display: inline-flex; flex-wrap: wrap; max-width: 100%; align-items: center; gap: 6px; }
-.client-rec-change input { width: 6em; padding: 5px 9px; color: var(--brand-ink); font: 500 13px/1.4 var(--font-money); background: white; border: 1px solid var(--mantine-color-default-border); border-radius: 999px; }
+.client-rec-change input { width: 6em; padding: 5px 9px; color: var(--brand-ink); font: 500 13px/1.4 var(--font-money); background: white; border: 1px solid var(--mantine-color-default-border); border-radius: var(--app-control-radius); }
 .client-rec-journal { display: grid; gap: 5px; padding: 12px 14px; }
 .client-rec-journal + .client-rec-journal { margin-top: 8px; }
 .client-rec-journal small { color: var(--mantine-color-gray-7); }

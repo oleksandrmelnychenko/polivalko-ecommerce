@@ -2,7 +2,7 @@
   align-self: flex-start;
   background: white;
   border: 1px solid var(--app-line);
-  border-radius: 24px;
+  border-radius: var(--segmented-radius);
   display: flex;
   flex-wrap: wrap;
   gap: 3px;
@@ -12,7 +12,7 @@
 .return-statuses button {
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   color: var(--mantine-color-gray-7);
   cursor: pointer;
   font: inherit;
@@ -20,7 +20,7 @@
   padding: 7px 12px;
 }
 .return-statuses button:hover { background: var(--app-ground); }
-.return-statuses button[aria-pressed='true'] { background: var(--brand-ink); color: white; }
+.return-statuses button[aria-pressed='true'] { background: var(--brand-graphite); box-shadow: var(--app-graphite-shadow); color: white; }
 .return-statuses button:focus-visible, .return-trigger:focus-visible { outline: 2px solid var(--brand-accent); }
 .return-trigger { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 0; border: 0; background: transparent; text-align: start; color: inherit; font: inherit; max-width: 100%; }
 .return-trigger svg { box-sizing: content-box; background: var(--app-ground); border-radius: 50%; padding: 4px; flex: none; }

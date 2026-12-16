@@ -50,7 +50,7 @@
 }
 
 .prices-toolbar-pill-btn {
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   flex: 0 0 auto;
   font-size: 13px;
   font-weight: 600;
@@ -62,7 +62,6 @@
 .prices-toolbar .mantine-Input-input {
   background: white;
   border-color: var(--mantine-color-gray-3);
-  border-radius: 999px;
   font-size: 13px;
   height: 36px;
   min-height: 36px;

@@ -43,7 +43,6 @@
 .pb-workbench-bar .mantine-Input-input {
   height: 34px;
   min-height: 34px;
-  border-radius: 999px;
   border-color: var(--mantine-color-gray-3);
   background: white;
   font-size: 12.5px;
@@ -63,7 +62,6 @@
 .pb-workbench-bar .mantine-Button-root {
   height: 34px;
   min-height: 34px;
-  border-radius: 999px;
   font-size: 12.5px;
   font-weight: 600;
   padding-inline: 12px;
@@ -349,7 +347,7 @@
   align-items: center;
   gap: 4px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   border: 1px solid var(--mantine-color-gray-3);
   background: white;
   color: var(--mantine-color-gray-8);
@@ -1345,7 +1343,7 @@
   padding: 36px 28px;
   background: white;
   border: 1px solid rgb(25 25 32 / 6%);
-  border-radius: 24px;
+  border-radius: var(--app-panel-radius);
   box-shadow: var(--app-card-shadow);
   gap: 14px;
 }

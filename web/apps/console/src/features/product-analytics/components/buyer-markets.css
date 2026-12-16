@@ -7,12 +7,8 @@
 .market-controls { align-items: flex-end; }
 .market-controls label, .market-year { display: grid; gap: 5px; font-size: 13px; font-weight: 550; }
 .market-year { display: flex; align-items: center; gap: 8px; }
-.buyer-markets select, .market-search { max-width: 100%; min-width: 0; min-height: 36px; border: 1px solid var(--app-line); border-radius: 999px; background: white; color: var(--brand-ink); padding: 5px 12px; font: inherit; font-weight: 400; }
+.buyer-markets select, .market-search { max-width: 100%; min-width: 0; min-height: 36px; border: 1px solid var(--app-line); border-radius: var(--app-control-radius); background: white; color: var(--brand-ink); padding: 5px 12px; font: inherit; font-weight: 400; }
 .market-year select, .market-pages span, .market-stats strong, .buyer-markets td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.buyer-markets .mantine-Button-root, .buyer-markets .mantine-SegmentedControl-root, .buyer-markets .mantine-SegmentedControl-indicator { border-radius: 999px; }
-.buyer-markets .mantine-SegmentedControl-indicator { background: var(--brand-ink); }
-.buyer-markets .mantine-SegmentedControl-label[data-active] { color: white; }
-.buyer-markets .mantine-SegmentedControl-control::before { display: none; }
 .market-search { display: flex; align-items: center; gap: 8px; color: var(--pa-muted); font-size: 13px; }
 .market-search input { min-width: 0; width: 100%; border: 0; background: transparent; color: var(--brand-ink); font: inherit; }
 .market-search:focus-within { outline: 2px solid var(--brand-accent); }
@@ -26,7 +22,7 @@
 .market-status[role='alert'] { color: var(--mantine-color-red-8); }
 .market-geography { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .market-figure:only-child { grid-column: 1 / -1; }
-.ba-market-map { background: var(--app-ground); border-radius: 18px; padding: 12px; }
+.ba-market-map { background: var(--app-ground); border-radius: var(--app-panel-radius); padding: 12px; }
 .ba-market-map svg { display: block; width: 100%; height: clamp(180px, 24vw, 335px); }
 .ba-market-map [role='button'], .market-method summary { cursor: pointer; }
 .ba-market-map [role='button']:is(:hover, :focus-visible) { stroke: #123e32; stroke-width: 2.8; }

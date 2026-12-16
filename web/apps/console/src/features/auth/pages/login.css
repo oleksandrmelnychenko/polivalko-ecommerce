@@ -15,7 +15,7 @@
 .login-content {
   background: white;
   border: 1px solid #e8e8ea;
-  border-radius: 32px;
+  border-radius: var(--app-panel-radius);
   box-shadow: 0 22px 64px -38px rgb(24 24 30 / 23%);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -27,7 +27,7 @@
 
 .login-brand-panel {
   background: #f4f4f4;
-  border-radius: 23px;
+  border-radius: var(--app-control-radius);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -154,7 +154,6 @@
 .login-card .mantine-Input-input {
   background: #fcfcfc;
   border: 1px solid #c6c6ca;
-  border-radius: 12px;
   color: var(--login-ink);
   font-size: 16px;
   height: 48px;
@@ -225,8 +224,6 @@
 .login-feedback svg { flex: none; margin-top: 1px; }
 
 .login-card .login-submit {
-  background: var(--login-ink);
-  border-radius: 999px;
   color: white;
   font-size: 15px;
   font-weight: 550;
@@ -234,9 +231,6 @@
   margin-top: 8px;
   padding-inline: 20px 9px;
 }
-
-.login-card .login-submit:hover { background: #343436; }
-.login-card .login-submit:disabled { background: #e5e5e7; color: #68686b; }
 .login-submit .mantine-Button-inner { justify-content: space-between; }
 .login-submit .mantine-Button-section {
   background: #373739;
@@ -268,8 +262,8 @@
 .login-help svg { flex: none; }
 
 @media (max-width: 45em) {
-  .login-content { grid-template-columns: 1fr; max-width: 460px; border-radius: 24px; padding: 7px; }
-  .login-brand-panel { border-radius: 17px; min-height: 144px; padding: 18px 22px; }
+  .login-content { grid-template-columns: 1fr; max-width: 460px; padding: 7px; }
+  .login-brand-panel { min-height: 144px; padding: 18px 22px; }
   .login-brand { gap: 6px; }
   .login-brand-mascot { height: 40px; width: 30px; }
   .login-wordmark { gap: 2px; }

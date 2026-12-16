@@ -11,8 +11,6 @@
   padding: 0;
 }
 .collection-editor .catalog-card { min-width: 0; padding: 16px; }
-.collection-editor .mantine-Button-root,
-.collection-editor .mantine-ActionIcon-root { border-radius: 999px; }
 .collection-setup,
 .collection-editor > .mantine-Alert-root { grid-column: 1 / -1; }
 .collection-visible { align-self: end; padding-block: 8px; }

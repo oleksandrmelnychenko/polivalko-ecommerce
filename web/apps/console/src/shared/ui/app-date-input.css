@@ -24,7 +24,8 @@
 }
 
 .mantine-DateInput-day[data-selected] {
-  background: var(--brand-accent);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: var(--mantine-color-white);
 }
 

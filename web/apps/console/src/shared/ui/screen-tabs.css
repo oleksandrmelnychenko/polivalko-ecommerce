@@ -23,7 +23,7 @@
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   box-sizing: border-box;
   color: var(--mantine-color-gray-7);
   cursor: pointer;
@@ -56,7 +56,8 @@
 }
 
 .app-screen-tab.is-active {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: white;
   font-weight: 600;
 }
@@ -125,7 +126,6 @@
 .app-screen-tabs.is-pills .app-screen-tab {
   background: white;
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 999px;
   color: var(--mantine-color-gray-8);
   font-size: 13px;
   font-weight: 500;
@@ -141,7 +141,7 @@
 }
 
 .app-screen-tabs.is-pills .app-screen-tab.is-active {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
   border-color: var(--brand-ink);
   color: white;
   font-weight: 600;

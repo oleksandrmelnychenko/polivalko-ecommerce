@@ -36,7 +36,6 @@
   flex: none;
 }
 .import-card form { margin-top: 12px; }
-.import-page .mantine-Button-root { border-radius: 999px; }
 .import-picker {
   position: relative;
   border: 1px dashed var(--mantine-color-gray-4);
@@ -103,7 +102,6 @@
 }
 
 .catalog-card .import-runs-search .mantine-Input-input {
-  border-radius: 999px;
   height: 32px;
   min-height: 32px;
 }

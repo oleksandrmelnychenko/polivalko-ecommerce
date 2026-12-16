@@ -64,7 +64,7 @@
   gap: 6px;
   height: var(--app-filter-control-height);
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   border: 1px solid var(--app-line);
   background: white;
   color: var(--brand-ink);
@@ -81,7 +81,8 @@
 
 .sales-activity-page .activity-view-tabs button[aria-selected='true'] {
   border-color: var(--brand-ink);
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: white;
 }
 
@@ -551,6 +552,7 @@ td.open-cart-items-price {
 }
 
 .sales-activity-page .orders-status-options button[aria-selected='true'] {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: white;
 }

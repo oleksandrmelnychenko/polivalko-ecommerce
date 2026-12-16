@@ -39,7 +39,7 @@
   letter-spacing: -.05em;
 }
 
-.sales-status-card[aria-pressed='true'] .metric-label svg { background: var(--brand-ink); color: white; }
+.sales-status-card[aria-pressed='true'] .metric-label svg { background: var(--brand-graphite); color: white; }
 .sales-status-card:hover { border-color: color-mix(in srgb, var(--app-line), var(--brand-ink) 14%); }
 @media (max-width: 50em) {
   .sales-status-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }

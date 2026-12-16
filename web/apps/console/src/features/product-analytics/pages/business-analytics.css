@@ -103,13 +103,13 @@
   max-width: 100%;
   padding: 3px;
   border: 1px solid rgb(25 25 32 / 9%);
-  border-radius: 20px;
+  border-radius: var(--segmented-radius);
   background: white;
   box-shadow: 0 1px 3px rgb(25 25 32 / 4%);
 }
 .ba-report-tab {
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   background: transparent;
   color: var(--mantine-color-gray-8);
   cursor: pointer;
@@ -124,18 +124,14 @@
   color: var(--brand-ink);
 }
 .ba-report-tab[aria-selected='true'] {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: white;
 }
 .ba-report-tab:focus-visible {
   outline: 2px solid var(--brand-accent);
   outline-offset: -2px;
 }
-.ba-page[data-report-content] .mantine-SegmentedControl-root,
-.ba-page[data-report-content] .mantine-SegmentedControl-indicator { border-radius: 999px; }
-.ba-page[data-report-content] .mantine-SegmentedControl-indicator { background: var(--brand-ink); }
-.ba-page[data-report-content] .mantine-SegmentedControl-label[data-active] { color: white; }
-.ba-page[data-report-content] .mantine-SegmentedControl-control::before { display: none; }
 .ba-run-state {
   display: flex;
   align-items: center;
@@ -192,8 +188,8 @@
 .ba-page .pa-filters.ba-controls .ba-select-field .mantine-Select-label,
 .ba-page .pa-filters.ba-controls .ba-search-field .mantine-TextInput-label { font-size: 0.85rem; font-weight: 550; margin-bottom: 5px; }
 .ba-page .pa-filters.ba-controls .ba-search-field { flex: 1 1 200px; min-width: 170px; }
-.ba-page .pa-filters.ba-controls :is(input, select):not(.mantine-Input-input) { width: 100%; min-width: 0; max-width: none; border-radius: 999px; padding-inline: 12px; min-height: 36px; font-weight: 400; }
-.ba-page .pa-filters.ba-controls .mantine-Input-input { border-radius: 999px; min-height: 36px; }
+.ba-page .pa-filters.ba-controls :is(input, select):not(.mantine-Input-input) { width: 100%; min-width: 0; max-width: none; border-radius: var(--app-control-radius); padding-inline: 12px; min-height: 36px; font-weight: 400; }
+.ba-page .pa-filters.ba-controls .mantine-Input-input { min-height: 36px; }
 .ba-page .pa-filters.ba-controls input[type='date'] { font-family: var(--font-mono); }
 .ba-sort-btn {
   display: inline-flex;
@@ -210,7 +206,6 @@
 }
 .ba-sort-btn:hover { color: var(--brand-accent-hover); }
 .ba-sort-btn svg { flex: none; }
-.ba-page[data-report-content] .mantine-Button-root { border-radius: 999px; }
 .ba-page .ba-overview-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 8px; }
 .ba-overview-metrics > .pa-card {
   display: flex;
@@ -295,7 +290,7 @@
 .ba-model-facts dt { font-size: 12px; color: var(--pa-muted); }
 .ba-model-facts dd { margin: 4px 0 0; }
 .ba-model-facts > div:not(:first-child) dd, .ba-demand-modal .ba-controls input { font-family: var(--font-mono); }
-.ba-demand-modal .mantine-Button-root, .ba-demand-modal .ba-controls input { border-radius: 999px; }
+.ba-demand-modal .mantine-Button-root, .ba-demand-modal .ba-controls input { border-radius: var(--app-control-radius); }
 .ba-demand-modal .ba-controls { max-width: 100%; }
 .ba-demand-modal .ba-controls label, .ba-demand-modal .ba-controls input { min-width: 0; max-width: 100%; }
 .ba-demand-modal summary { font-weight: 550; }

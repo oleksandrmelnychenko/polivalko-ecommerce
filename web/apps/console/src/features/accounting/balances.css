@@ -2,7 +2,7 @@
 .balance-report-option small { color: var(--mantine-color-gray-7); overflow-wrap: anywhere; }
 .balance-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 5px; }
 .balance-row-actions:empty { display: none; }
-.balance-row-actions .mantine-Button-root { border-radius: 999px; padding-inline: 9px; }
+.balance-row-actions .mantine-Button-root { padding-inline: 9px; }
 .balance-summary dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));

@@ -1,4 +1,4 @@
-import { Alert, Autocomplete, Badge, Button, Combobox, createTheme, Drawer, Modal, MultiSelect, Select, Tooltip, parseThemeColor, type MantineColorsTuple } from '@mantine/core'
+import { ActionIcon, Alert, Autocomplete, Badge, Button, Combobox, createTheme, Drawer, Modal, MultiSelect, Select, Tooltip, parseThemeColor, type MantineColorsTuple } from '@mantine/core'
 import './chip-palette.css'
 import './alerts.css'
 import './buttons.css'
@@ -130,6 +130,12 @@ const chipTones: Record<string, string> = {
   violet: 'product',
 }
 
+function graphiteControl({ variant, color }: { variant?: string; color?: string }) {
+  const filled = !variant || variant === 'filled'
+  const dark = color === 'dark' || color === 'black' || color === 'var(--brand-ink)'
+  return filled && dark ? { root: 'app-btn-graphite' } : {}
+}
+
 export const theme = createTheme({
   fontFamily,
   fontFamilyMonospace: 'var(--font-mono)',
@@ -142,12 +148,11 @@ export const theme = createTheme({
   cursorType: 'pointer',
   components: {
     Button: Button.extend({
-      defaultProps: { color: 'dark', radius: 'xl' },
-      classNames: (_current, props) => {
-        const isFilled = !props.variant || props.variant === 'filled'
-        const isDark = !props.color || props.color === 'dark' || props.color === 'var(--brand-ink)'
-        return isFilled && isDark ? { root: 'app-btn-graphite' } : {}
-      },
+      defaultProps: { color: 'dark' },
+      classNames: (_theme, props) => graphiteControl({ variant: props.variant, color: props.color ?? 'dark' }),
+    }),
+    ActionIcon: ActionIcon.extend({
+      classNames: (_theme, props) => graphiteControl(props),
     }),
     Combobox: Combobox.extend({
       defaultProps: { position: 'bottom-start' },
@@ -173,7 +178,7 @@ export const theme = createTheme({
     Alert: Alert.extend({ classNames: { root: 'app-alert' } }),
     Modal: Modal.extend({
       defaultProps: {
-        radius: 20,
+        radius: 16,
         overlayProps: { backgroundOpacity: 0.25, blur: 2 },
         transitionProps: { transition: 'pop', duration: 220, timingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' },
       },

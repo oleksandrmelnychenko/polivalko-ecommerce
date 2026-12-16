@@ -19,7 +19,7 @@
 .assortment-header .ba-pager { margin: 0; gap: 8px; align-items: center; }
 .assortment-header h2 { margin: 0; }
 .assortment-search label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--pa-muted); }
-.assortment-search input { min-width: 0; max-width: 100%; border: 1px solid var(--app-line); height: 36px; border-radius: 999px; background: white; color: var(--brand-ink); font: inherit; padding: 0 12px; }
+.assortment-search input { min-width: 0; max-width: 100%; border: 1px solid var(--app-line); height: 36px; border-radius: var(--app-control-radius); background: white; color: var(--brand-ink); font: inherit; padding: 0 12px; }
 .assortment-caption, .assortment-empty, .assortment-footer { color: var(--pa-muted); font-size: 13px; line-height: 1.5; }
 .assortment-footer { border-top: 1px dashed var(--app-line); justify-content: space-between; }
 .assortment-footer .ba-controls { gap: 8px; align-items: center; }

@@ -301,7 +301,6 @@
 
 .console-header-page-actions .mantine-Button-root {
   --button-height: 34px;
-  border-radius: 999px;
   box-sizing: border-box;
   flex: none;
   font-size: 13px;
@@ -312,7 +311,6 @@
 }
 
 .console-header-page-actions .mantine-ActionIcon-root {
-  border-radius: 999px;
   flex: none;
   height: 34px;
   min-height: 34px;
@@ -330,7 +328,6 @@
 
 .console-header-page-actions .mantine-Input-input {
   border-color: var(--app-line);
-  border-radius: 999px;
   font-size: 13px;
   height: 34px;
   min-height: 34px;
@@ -385,7 +382,7 @@
   align-items: center;
   background: var(--mantine-color-gray-0);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   color: var(--mantine-color-gray-7);
   display: inline-flex;
   flex: none;
@@ -451,7 +448,7 @@
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   color: var(--mantine-color-gray-8);
   cursor: pointer;
   display: inline-flex;
@@ -627,7 +624,8 @@
 }
 
 .console-mobile-link.is-active {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: white;
   font-weight: 600;
 }
@@ -793,7 +791,7 @@
 }
 
 .console-sidebar[data-collapsed='true'] .console-mobile-link {
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   height: 42px;
   justify-content: center;
   min-height: 42px;

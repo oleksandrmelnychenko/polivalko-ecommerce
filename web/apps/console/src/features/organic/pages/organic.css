@@ -43,7 +43,7 @@
   align-items: center;
   border: 1px solid var(--app-line);
   padding: 6px 12px;
-  border-radius: 20px;
+  border-radius: var(--app-control-radius);
   font-weight: 600;
   font-size: 12px;
 }
@@ -64,9 +64,6 @@
 }
 .organic-table-panel .app-filter-bar {
   border-bottom: 1px solid var(--app-line);
-}
-.organic-table-panel .app-filter-bar .mantine-Input-input {
-  border-radius: 999px;
 }
 .organic-table-panel .app-filter-fields > .organic-type-select {
   flex: 0 1 200px;

@@ -6,10 +6,6 @@
   border-bottom: 0;
 }
 
-.exp-filter-card .app-filter-bar .mantine-Input-input {
-  border-radius: 999px;
-}
-
 .exp-filter-card .app-filter-fields > .exp-filter-range {
   flex: 0 0 218px;
 }

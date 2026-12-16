@@ -1,8 +1,20 @@
+/* Keep legacy xl controls aligned with the register without changing badges, switches or avatars. */
+.mantine-Button-root,
+.mantine-ActionIcon-root,
+.mantine-Input-wrapper {
+  --mantine-radius-default: var(--app-control-radius);
+  --mantine-radius-xl: var(--app-control-radius);
+}
+
+.mantine-Button-root[data-size^='compact'] {
+  --app-control-radius: var(--app-compact-radius);
+}
+
 /* Primary dark buttons styled after the storefront graphite add-to-cart button. */
-.mantine-Button-root.app-btn-graphite {
+:is(.mantine-Button-root, .mantine-ActionIcon-root).app-btn-graphite {
   background: var(--brand-graphite);
   border: 1px solid rgb(255 255 255 / 8%);
-  border-radius: 10px !important;
+  border-radius: var(--app-control-radius);
   box-shadow:
     0 3px 8px -2px rgb(0 0 0 / 28%),
     0 1px 2px rgb(0 0 0 / 16%),
@@ -12,7 +24,7 @@
   transition: background 220ms ease, box-shadow 220ms ease, color 220ms ease;
 }
 
-.mantine-Button-root.app-btn-graphite:hover:not(:disabled, [data-disabled]) {
+:is(.mantine-Button-root, .mantine-ActionIcon-root).app-btn-graphite:hover:not(:disabled, [data-disabled]) {
   background: var(--brand-graphite-hover);
   box-shadow:
     0 5px 12px -3px rgb(0 0 0 / 34%),
@@ -21,27 +33,23 @@
   color: #ffffff;
 }
 
-.mantine-Button-root.app-btn-graphite:active:not(:disabled, [data-disabled]) {
+:is(.mantine-Button-root, .mantine-ActionIcon-root).app-btn-graphite:active:not(:disabled, [data-disabled]) {
   box-shadow:
     0 1px 3px rgb(0 0 0 / 24%),
     inset 0 1px 0 rgb(255 255 255 / 8%);
   transform: translateY(0.5px);
 }
 
-.mantine-Button-root.app-btn-graphite[data-size^='compact'] {
-  border-radius: 8px !important;
-  box-shadow:
-    0 2px 5px -1px rgb(0 0 0 / 22%),
-    inset 0 1px 0 rgb(255 255 255 / 10%);
+:is(.mantine-Button-root[data-size^='compact'], .mantine-ActionIcon-root).app-btn-graphite {
+  border-radius: var(--app-compact-radius);
+  box-shadow: var(--app-graphite-shadow);
 }
 
-.mantine-Button-root.app-btn-graphite[data-size^='compact']:hover:not(:disabled, [data-disabled]) {
-  box-shadow:
-    0 3px 8px -2px rgb(0 0 0 / 28%),
-    inset 0 1px 0 rgb(255 255 255 / 14%);
+:is(.mantine-Button-root[data-size^='compact'], .mantine-ActionIcon-root).app-btn-graphite:hover:not(:disabled, [data-disabled]) {
+  box-shadow: var(--app-graphite-hover-shadow);
 }
 
-.mantine-Button-root.app-btn-graphite:is(:disabled, [data-disabled]) {
+:is(.mantine-Button-root, .mantine-ActionIcon-root).app-btn-graphite:is(:disabled, [data-disabled]) {
   background: var(--mantine-color-gray-2);
   border-color: var(--mantine-color-gray-3);
   box-shadow: none;
@@ -49,7 +57,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mantine-Button-root.app-btn-graphite {
+  :is(.mantine-Button-root, .mantine-ActionIcon-root).app-btn-graphite {
     transition: none;
   }
 }

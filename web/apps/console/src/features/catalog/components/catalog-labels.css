@@ -19,7 +19,7 @@
 }
 .label-preview .catalog-section-title { margin: 0; }
 .label-preview > span { min-width: 0; max-width: 100%; }
-.label-editor-form .catalog-tone-option { border-radius: 999px; padding-inline: 10px; }
+.label-editor-form .catalog-tone-option { border-radius: var(--app-compact-radius); padding-inline: 10px; }
 .label-editor-form .catalog-tone-option .catalog-label-chip {
   border-radius: 50%;
   height: 12px;

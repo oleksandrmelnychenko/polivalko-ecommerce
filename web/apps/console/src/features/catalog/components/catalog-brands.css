@@ -23,7 +23,7 @@
 }
 
 .data-table-row.app-split-row-active .catalog-brand-mark {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
   color: var(--mantine-color-white);
 }
 
@@ -50,7 +50,6 @@
 .brand-editor-form .catalog-image-field-label { position: absolute; clip-path: inset(50%); }
 .brand-editor-form .catalog-image-field-row { align-items: center; }
 .brand-editor-form .mantine-InputWrapper-description { font-family: var(--font-mono); }
-.brand-editor-modal .mantine-Button-root { border-radius: 999px; }
 
 @media (max-width: 50em) {
   .catalog-brands-page:has(.app-split-layout[data-picked]) .app-screen-tabs { display: none; }

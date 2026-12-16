@@ -1,6 +1,6 @@
 [data-section='partners'] .console-frame:has(.partners-workspace) { overflow-y: auto; }
 .partners-workspace, .partners-page { display: grid; align-content: start; min-width: 0; gap: 12px; }
-.partners-workspace .app-filter-bar input { border-radius: 999px; }
+.partners-workspace .app-filter-bar input { border-radius: var(--app-control-radius); }
 .partners-workspace .app-filter-summary, .partner-code, .partner-id code { font-family: var(--font-mono); }
 .partner-return { width: fit-content; }
 .partner-table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -37,10 +37,10 @@
 .partners-workspace:has(.partners-page) { padding-block: 10px 16px; }
 .partner-sections {
   display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%;
-  padding: 4px; border: 1px solid var(--app-line); border-radius: 22px; background: white;
+  padding: 4px; border: 1px solid var(--app-line); border-radius: var(--segmented-radius); background: white;
 }
-.partner-sections a { padding: 7px clamp(8px, 1.3vw, 16px); border-radius: 999px; color: var(--brand-ink); font-size: 13px; text-decoration: none; }
-.partner-sections a[aria-current] { background: var(--brand-ink); color: white; }
+.partner-sections a { padding: 7px clamp(8px, 1.3vw, 16px); border-radius: var(--app-compact-radius); color: var(--brand-ink); font-size: 13px; text-decoration: none; }
+.partner-sections a[aria-current] { background: var(--brand-graphite); box-shadow: var(--app-graphite-shadow); color: white; }
 .partner-sections a:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
 .partner-block, .partner-documents { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-content: start; gap: 12px; }
 .partner-block { padding: 14px 16px; }
@@ -54,7 +54,7 @@
 .partner-payments th:nth-child(2) { text-align: end; }
 .partner-block .register-scroll td { overflow-wrap: anywhere; }
 .partner-documents .app-filter-bar { padding: 0 0 10px; border-bottom: 1px dashed var(--app-line); }
-.partner-documents .app-filter-fields > .app-filter-toggle { display: inline-flex; flex: none; border-radius: 999px; }
+.partner-documents .app-filter-fields > .app-filter-toggle { display: inline-flex; flex: none; border-radius: var(--app-control-radius); }
 .partner-documents .app-filter-bar:not([data-expanded]) .app-filter-more { display: none; }
 .partner-documents .app-filter-bar[data-expanded] .app-filter-more { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; }
 .partner-doc-name { display: grid; gap: 2px; white-space: normal; overflow-wrap: anywhere; }

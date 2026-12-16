@@ -56,12 +56,8 @@
   width: auto;
   max-width: 100%;
   border: 1px solid var(--app-line);
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   padding: 1px;
-}
-
-.customers-list-page .app-filter-bar .mantine-Input-input {
-  border-radius: 999px;
 }
 
 .customers-list-page .app-filter-fields > .customers-filter-sort {
@@ -102,7 +98,6 @@
 .customer-modal .app-split-stats dd { font-family: var(--font-mono); font-size: clamp(16px, 2.2vw, 25px); overflow-wrap: anywhere; }
 .customer-modal .app-split-hero h2 { font-size: clamp(20px, 2.4vw, 28px); overflow-wrap: anywhere; }
 .customer-modal .app-split-hero-aliases { overflow-wrap: anywhere; }
-.customer-modal .mantine-Button-root { border-radius: 999px; }
 .customer-modal a[href^='tel:'], .customers-list-page .app-split-item-meta, .customer-phone { font-family: var(--font-mono); }
 @media (max-width: 42em) {
   .customer-modal .app-sheet-scroll { padding: 8px; }

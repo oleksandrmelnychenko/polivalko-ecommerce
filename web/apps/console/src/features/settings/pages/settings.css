@@ -59,7 +59,7 @@
 @media (max-width: 52em) {
   .settings-navigation nav { display: none; }
   .settings-section-select { display: block; }
-  .settings-navigation .settings-section-select select { border-radius: 999px; }
+  .settings-navigation .settings-section-select select { border-radius: var(--app-control-radius); }
   .settings-form .app-split-fields > div { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -112,7 +112,7 @@
 .settings-drawer-form .mantine-Input-input {
   background: var(--mantine-color-white);
   border-color: var(--mantine-color-gray-3);
-  border-radius: 12px;
+  border-radius: var(--app-control-radius);
 }
 
 .settings-form .mantine-Input-input:focus,

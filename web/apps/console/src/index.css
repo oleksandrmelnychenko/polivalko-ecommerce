@@ -19,7 +19,12 @@
   --brand-graphite: linear-gradient(145deg, #3a3a3f 0%, #26262b 52%, #1a1a1e 100%);
   --brand-graphite-hover: linear-gradient(145deg, #444449 0%, #303035 52%, #222227 100%);
   --app-line: #e4e4e7;
-  --app-panel-radius: 20px;
+  --app-panel-radius: 16px;
+  --app-control-radius: 10px;
+  --app-compact-radius: 8px;
+  --segmented-radius: 11px;
+  --app-graphite-shadow: 0 2px 5px -1px rgb(0 0 0 / 22%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  --app-graphite-hover-shadow: 0 3px 8px -2px rgb(0 0 0 / 28%), inset 0 1px 0 rgb(255 255 255 / 14%);
   --app-card-heading-top: 20px;
   --app-card-inset-inline: 16px;
   --app-metric-inset: var(--app-card-heading-top) var(--app-card-inset-inline);
@@ -259,7 +264,7 @@ select {
 
 .app-form-sheet .mantine-Input-input {
   border-color: var(--mantine-color-gray-3);
-  border-radius: 12px;
+  border-radius: var(--app-control-radius);
 }
 
 .app-form-sheet .mantine-Input-input:focus,

@@ -633,7 +633,6 @@
 .catalog-editor .catalog-card { padding: 12px 14px; }
 .catalog-editor .catalog-card-title { margin-bottom: 8px; }
 .catalog-editor .catalog-card-head .catalog-card-title { margin: 0; }
-.catalog-editor .catalog-card .mantine-Button-root { border-radius: 999px; }
 .catalog-editor .catalog-dl { margin-bottom: 10px; }
 .product-related-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .product-related-links > a { flex: 1 1 auto; }
@@ -1066,7 +1065,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   align-items: center;
   background: var(--mantine-color-gray-0);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 999px;
+  border-radius: var(--segmented-radius);
   box-sizing: border-box;
   display: inline-flex;
   flex: 0 0 auto;
@@ -1079,7 +1078,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   color: var(--mantine-color-gray-7);
   cursor: pointer;
   display: inline-flex;
@@ -1094,7 +1093,8 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 .catalog-view-toggle-button[aria-pressed='true'] {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
+  box-shadow: var(--app-graphite-shadow);
   color: white;
 }
 
@@ -1156,7 +1156,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 .catalog-tile {
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: var(--app-panel-radius);
+  border-radius: var(--app-control-radius);
   box-shadow: var(--app-card-shadow);
   content-visibility: auto;
   contain-intrinsic-size: auto 340px;
@@ -1190,7 +1190,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 .catalog-tile-photo {
   aspect-ratio: 1 / 1;
   background: var(--mantine-color-gray-0);
-  border-radius: calc(var(--app-panel-radius) - 8px);
+  border-radius: var(--app-compact-radius);
   height: auto;
   margin: 8px 8px 0;
   overflow: hidden;
@@ -1385,7 +1385,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 [data-section='catalog'] .app-split-row-active .app-split-kind-icon {
-  background: var(--brand-ink);
+  background: var(--brand-graphite);
   color: white;
 }
 
@@ -1488,7 +1488,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 .products-toolbar-more-btn {
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   flex: 0 0 auto;
   font-size: 13px;
   font-weight: 600;
@@ -1500,7 +1500,6 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 .products-toolbar .mantine-Input-input {
   background: white;
   border-color: var(--mantine-color-gray-3);
-  border-radius: 999px;
   font-size: 13px;
   height: 36px;
   min-height: 36px;
@@ -1515,7 +1514,6 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 .products-toolbar .app-status-select .mantine-Input-input {
   background: white;
   border-color: var(--mantine-color-gray-3);
-  border-radius: 999px;
   color: var(--brand-ink);
   cursor: pointer;
   font-weight: 600;

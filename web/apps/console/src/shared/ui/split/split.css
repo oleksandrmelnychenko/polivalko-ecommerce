@@ -386,6 +386,7 @@
 
 .app-split-tags li.is-link {
   padding: 0;
+  border-radius: var(--app-compact-radius);
 }
 
 .app-split-tags li.is-link a {
@@ -414,7 +415,7 @@
 }
 
 .app-split-tags li.is-link a:focus-visible {
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   outline: 2px solid var(--brand-accent);
   outline-offset: 1px;
 }
@@ -473,7 +474,7 @@
 }
 
 .app-split-tags li.is-link button:focus-visible {
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   outline: 2px solid var(--brand-accent);
   outline-offset: 1px;
 }

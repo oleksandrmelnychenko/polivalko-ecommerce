@@ -1,4 +1,3 @@
-.audit-page .app-filter-fields .mantine-Input-input { border-radius: 999px; }
 .audit-page .app-split-list .data-table-row.app-split-row-active > .data-table-cell,
 .audit-page .app-split-list .data-table-row.app-split-row-active:hover > .data-table-cell {
   --data-table-cell-bg: var(--app-ground);
@@ -282,7 +281,7 @@
 .audit-card-link {
   align-items: center;
   background: var(--app-ground);
-  border-radius: 999px;
+  border-radius: var(--app-control-radius);
   border: 0;
   color: var(--brand-ink);
   cursor: pointer;

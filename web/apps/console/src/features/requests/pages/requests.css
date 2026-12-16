@@ -46,8 +46,6 @@
 .request-panel p { font-size: 14px; }
 .request-comment { white-space: pre-wrap; }
 .request-modal .mantine-SegmentedControl-root { max-width: 100%; }
-.request-modal .mantine-SegmentedControl-indicator { background: var(--brand-ink); }
-.request-modal .mantine-SegmentedControl-label[data-active] { color: white; }
 @media (max-width: 32em) {
   .request-modal .app-sheet-scroll { padding: 8px; }
   .request-panel { padding: 12px; }

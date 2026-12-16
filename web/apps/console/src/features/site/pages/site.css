@@ -375,7 +375,7 @@
   align-items: baseline;
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-3);
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   color: var(--brand-ink);
   cursor: pointer;
   display: inline-flex;

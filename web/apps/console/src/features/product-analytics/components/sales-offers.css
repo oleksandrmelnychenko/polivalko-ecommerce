@@ -42,10 +42,10 @@
 .offer-card-sums dd { margin: 4px 0 0; font: 550 18px/1.4 var(--font-mono); }
 .offer-card .offer-letter { white-space: pre-wrap; color: var(--brand-ink); font-size: 14px; }
 .offer-invoice > .mantine-InputWrapper-root { flex: 1 1 16rem; max-width: 32rem; }
-.offer-invoice button, .offer-editor button.mantine-Button-root { border-radius: 999px; }
+.offer-invoice button, .offer-editor button.mantine-Button-root { border-radius: var(--app-control-radius); }
 .offer-feedback, .sales-offers .pa-card > p { padding: 12px 16px; margin: 0; font-size: 13px; }
 .offer-editor .app-sheet-scroll { background: var(--app-ground); padding: 12px; }
-.offer-section { display: grid; gap: 12px; background: white; border: 1px solid var(--app-line); border-radius: 18px; padding: 16px; }
+.offer-section { display: grid; gap: 12px; background: white; border: 1px solid var(--app-line); border-radius: var(--app-panel-radius); padding: 16px; }
 .offer-section + .offer-section { margin-top: 10px; }
 .offer-section p { margin: 0; color: var(--mantine-color-gray-7); font-size: 13px; }
 .offer-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }

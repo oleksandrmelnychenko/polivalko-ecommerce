@@ -547,13 +547,6 @@
 .pa-product-workspace .pa-filters { margin: 0; padding: 12px 16px; gap: 10px 14px; }
 .pa-product-workspace .pa-source-field { gap: 4px; }
 .pa-product-workspace .pa-filters .mantine-InputWrapper-label { font-size: 13px; font-weight: 550; }
-.pa-product-workspace :is(.mantine-SegmentedControl-root, .mantine-SegmentedControl-indicator, .mantine-SegmentedControl-label, .mantine-Input-input, .mantine-Button-root) {
-  border-radius: 999px;
-}
-.pa-product-workspace .mantine-SegmentedControl-root { background: var(--app-ground); }
-.pa-product-workspace .mantine-SegmentedControl-control::before { display: none; }
-.pa-product-workspace .mantine-SegmentedControl-indicator { background: var(--brand-ink); }
-.pa-product-workspace .mantine-SegmentedControl-label[data-active] { color: white; }
 .pa-product-workspace .pa-period-options .mantine-SegmentedControl-label { padding-inline: clamp(9px, 1.2vw, 18px); }
 .pa-product-workspace .pa-coverage:not([data-attention]) { background: white; }
 .pa-product-workspace .pa-coverage > svg { background: var(--app-ground); border-radius: 50%; box-sizing: content-box; padding: 7px; }
