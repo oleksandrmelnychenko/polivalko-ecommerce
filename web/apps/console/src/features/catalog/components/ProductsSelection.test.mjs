@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url)
 const { MantineProvider } = require('@mantine/core')
 const { MemoryRouter } = require('react-router-dom')
 const dependencies = {
+  'react-dom': { createPortal: children => children },
   '@/shared/ui/ListPage': { ListPageFooter: ({ children }) => children },
   '@polivalko/shared/lib/searchEngine': {},
   '@polivalko/shared/lib/format': {},
@@ -28,21 +29,21 @@ function load(url) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   })
   const result = {}
-  runInThisContext(`(exports, require) => { ${outputText}\n }`)(result, name => {
+  runInThisContext(`(exports, require, document) => { ${outputText}\n }`)(result, name => {
     if (name.endsWith('.css')) return {}
     if (dependencies[name]) return dependencies[name]
     if (!name.startsWith('.')) return require(name)
     const source = new URL(name + '.ts', url)
     return load(existsSync(source) ? source : new URL(name + '.tsx', url))
-  })
+  }, { body: {} })
   return result
 }
 
 test('archive and permanent deletion have independent permissions', () => {
-  const { ProductsBulkBar } = load(new URL('./ProductsBulkBar.tsx', import.meta.url))
+  const { ProductsBulkMenu } = load(new URL('./ProductsBulkBar.tsx', import.meta.url))
   for (const canEdit of [false, true]) {
     for (const canDelete of [false, true]) {
-      const html = renderToStaticMarkup(h(MantineProvider, null, h(ProductsBulkBar, { count: 2, pending: null, canEdit, canDelete })))
+      const html = renderToStaticMarkup(h(MantineProvider, null, h(ProductsBulkMenu, { position: { x: 0, y: 0 }, count: 2, pending: null, canEdit, canDelete })))
       assert.equal(html.includes('В архів'), canEdit)
       assert.equal(html.includes('Видалити назавжди'), canDelete)
     }
