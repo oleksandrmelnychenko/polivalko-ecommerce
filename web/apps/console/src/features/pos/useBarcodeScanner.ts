@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import {
   isEditableEventTarget,
-  isValidGtinChecksum,
   physicalKeyFromCode,
   sanitizeBarcode,
 } from './barcodeScanner'
@@ -11,7 +10,9 @@ const AUTO_COMMIT_INTER_KEY_MS = 55
 const IDLE_RESET_MS = 160
 const AUTO_COMMIT_IDLE_MS = 175
 const MIN_SCAN_LENGTH = 4
-const MIN_AUTO_COMMIT_DIGITS = 8
+function canCommitDigits(code: string, gap: number): boolean {
+  return /^\d{8,15}$/.test(code) && gap <= AUTO_COMMIT_INTER_KEY_MS
+}
 
 type UseBarcodeScannerOptions = {
   /** Disable while a modal is open or POS is not ready. */
@@ -58,22 +59,14 @@ export function useBarcodeScanner({ enabled, onScan }: UseBarcodeScannerOptions)
       }
     }
 
-    const scheduleIdleCheck = () => {
-      if (resetTimer !== null) window.clearTimeout(resetTimer)
-      resetTimer = window.setTimeout(() => {
-        const cleaned = sanitizeBarcode(buffer)
-        // Auto-commit suffix-less hardware scanners when an 8..14 digit burst arrives at scanner speed.
-        const looksLikeHardwareDigitScan =
-          /^\d{8,15}$/.test(cleaned) &&
-          maxGap <= AUTO_COMMIT_INTER_KEY_MS &&
-          (cleaned.length >= MIN_AUTO_COMMIT_DIGITS || isValidGtinChecksum(cleaned))
-
-        if (looksLikeHardwareDigitScan) {
-          commitIfReady(cleaned)
-        } else {
-          clearBuffer()
-        }
-      }, AUTO_COMMIT_IDLE_MS)
+    const finishDigits = () => {
+      const code = sanitizeBarcode(buffer)
+      if (canCommitDigits(code, maxGap)) {
+        commitIfReady(code)
+        return true
+      }
+      clearBuffer()
+      return false
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -84,6 +77,11 @@ export function useBarcodeScanner({ enabled, onScan }: UseBarcodeScannerOptions)
         return
       }
 
+      if (event.key === 'F9' && finishDigits()) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
       const now = performance.now()
 
       if (event.key === 'Enter' || event.key === 'Tab') {
@@ -121,12 +119,15 @@ export function useBarcodeScanner({ enabled, onScan }: UseBarcodeScannerOptions)
 
       buffer += char
       lastKeyAt = now
-      scheduleIdleCheck()
+      if (resetTimer !== null) window.clearTimeout(resetTimer)
+      resetTimer = window.setTimeout(finishDigits, AUTO_COMMIT_IDLE_MS)
     }
 
     window.addEventListener('keydown', handleKeyDown, true)
+    window.addEventListener('pointerdown', finishDigits, true)
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true)
+      window.removeEventListener('pointerdown', finishDigits, true)
       clearBuffer()
     }
   }, [enabled])
@@ -135,8 +136,8 @@ export function useBarcodeScanner({ enabled, onScan }: UseBarcodeScannerOptions)
 type UseSearchInputScannerOptions = {
   /** Called when a fast hardware scanner burst is detected inside the search input. */
   onHardwareScan: (barcode: string) => void
-  /** Called to clear or restore the search text when a burst gets separated from stale text (e.g. "газоно611698159668"). */
-  onStripBurstFromInput: () => void
+  /** Preserve an editable amount before a scanner types into the focused field. */
+  onBurstStart?: () => void
 }
 
 /**
@@ -147,7 +148,7 @@ type UseSearchInputScannerOptions = {
  */
 export function useSearchInputScanner({
   onHardwareScan,
-  onStripBurstFromInput,
+  onBurstStart,
 }: UseSearchInputScannerOptions) {
   const burstRef = useRef({
     chars: '',
@@ -157,11 +158,11 @@ export function useSearchInputScanner({
   })
 
   const onScanRef = useRef(onHardwareScan)
-  const onStripRef = useRef(onStripBurstFromInput)
+  const onStartRef = useRef(onBurstStart)
   useEffect(() => {
     onScanRef.current = onHardwareScan
-    onStripRef.current = onStripBurstFromInput
-  }, [onHardwareScan, onStripBurstFromInput])
+    onStartRef.current = onBurstStart
+  }, [onHardwareScan, onBurstStart])
 
   const resetBurst = useCallback(() => {
     const state = burstRef.current
@@ -176,6 +177,16 @@ export function useSearchInputScanner({
 
   useEffect(() => () => resetBurst(), [resetBurst])
 
+  // A suffix-less scan can be followed immediately by a click or F9, before the idle timer fires.
+  const finishBurst = useCallback(() => {
+    const { chars, maxGap } = burstRef.current
+    const code = sanitizeBarcode(chars)
+    resetBurst()
+    if (!canCommitDigits(code, maxGap)) return false
+    onScanRef.current(code)
+    return true
+  }, [resetBurst])
+
   /**
    * Call from the search input's `onKeyDown`.
    * Returns `true` when the key was handled as a hardware barcode scan commit (Enter/Tab).
@@ -187,6 +198,11 @@ export function useSearchInputScanner({
         return false
       }
 
+      if (event.key === 'F9' && finishBurst()) {
+        event.preventDefault()
+        event.stopPropagation()
+        return true
+      }
       const state = burstRef.current
       const now = performance.now()
 
@@ -197,9 +213,9 @@ export function useSearchInputScanner({
           recent && code.length >= MIN_SCAN_LENGTH && state.maxGap <= MAX_INTER_KEY_MS
 
         resetBurst()
-        if (isFastBurst) {
+        const eligible = onStartRef.current ? /^\d{5,15}$/.test(code) : /\d/.test(code) && !/\s/.test(code)
+        if (isFastBurst && eligible) {
           event.preventDefault()
-          onStripRef.current()
           onScanRef.current(code)
           return true
         }
@@ -227,28 +243,17 @@ export function useSearchInputScanner({
         }
       }
 
+      if (!state.chars) onStartRef.current?.()
       state.chars += char
       state.lastAt = now
 
       if (state.timer !== null) window.clearTimeout(state.timer)
-      state.timer = window.setTimeout(() => {
-        const code = sanitizeBarcode(state.chars)
-        const looksLikeSuffixlessScan =
-          /^\d{8,15}$/.test(code) &&
-          state.maxGap <= AUTO_COMMIT_INTER_KEY_MS &&
-          (code.length >= MIN_AUTO_COMMIT_DIGITS || isValidGtinChecksum(code))
-
-        resetBurst()
-        if (looksLikeSuffixlessScan) {
-          onStripRef.current()
-          onScanRef.current(code)
-        }
-      }, IDLE_RESET_MS)
+      state.timer = window.setTimeout(finishBurst, IDLE_RESET_MS)
 
       return false
     },
-    [resetBurst],
+    [finishBurst, resetBurst],
   )
 
-  return { handleInputKeyDown, resetBurst }
+  return { handleInputKeyDown, resetBurst, finishBurst }
 }

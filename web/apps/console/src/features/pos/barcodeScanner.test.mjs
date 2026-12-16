@@ -9,6 +9,7 @@ import {
   physicalKeyFromCode,
   sanitizeBarcode,
   uniqueScanMatch,
+  resolvePosScan,
   currentLookup,
   scaleFallback,
 } from './barcodeScanner.ts'
@@ -129,4 +130,42 @@ test('scanner never selects a partial, ambiguous or prefix-only hit automaticall
   assert.equal(uniqueScanMatch([hit, hit], false), undefined)
   assert.equal(uniqueScanMatch([hit], true), undefined)
   assert.equal(uniqueScanMatch([partial, hit], false), hit)
+})
+
+test('failed scans do not suggest binding or retry a scale barcode as PLU', async () => {
+  const calls = []
+  for (const mode of ['offline', 'http-error']) {
+    const result = await resolvePosScan('2012345007505', async code => {
+      calls.push(code)
+      if (mode === 'offline') throw new Error('offline')
+      return undefined
+    })
+    assert.equal(result.kind, 'error')
+    assert.equal(result.bindable, false)
+  }
+  assert.deepEqual(calls, ['2012345007505', '2012345007505'])
+})
+
+test('weighted scans cannot sell a piece product as a fraction', async () => {
+  const label = '2012345007505'
+  const item = { sku: '12345', barcode: null, unit: 'шт', exactMatch: true }
+  const run = items => resolvePosScan(label, async code => code === label ? [] : items)
+  const wrongUnit = await run([item])
+  assert.equal(wrongUnit.kind, 'missing')
+  assert.equal(wrongUnit.bindable, false)
+  const kilos = { ...item, unit: 'кг' }
+  assert.deepEqual(await run([kilos]), { kind: 'add', item: kilos, quantity: 0.75, code: label })
+  const choice = await run([kilos, { ...kilos, sku: 'other' }])
+  assert.equal(choice.kind, 'choose')
+  assert.equal(choice.quantity, 0.75)
+})
+
+test('legacy SKU plus truncated EAN needs manual confirmation even for a valid check digit', async () => {
+  const item = { sku: '97715', barcode: '977156411501311', unit: 'шт', exactMatch: true }
+  for (const code of ['6411501311993', '6411501311009']) {
+    const result = await resolvePosScan(code, async () => [item])
+    assert.equal(result.kind, 'choose')
+  }
+  const literal = await resolvePosScan(item.barcode, async () => [item])
+  assert.equal(literal.kind, 'add')
 })

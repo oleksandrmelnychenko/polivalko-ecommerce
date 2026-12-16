@@ -880,7 +880,7 @@ public static partial class PosEndpoints
                           AND w.store_id = {effectiveStoreId}::uuid
                         GROUP BY w.product_id
                     ),
-                    prepared AS (
+                    prepared AS MATERIALIZED (
                         SELECT
                             p.id,
                             coalesce(nullif(btrim(p.display_name), ''), p.name) AS name,
@@ -976,7 +976,7 @@ public static partial class PosEndpoints
                         WHERE NOT p.is_archived
                           AND ({categoryId}::uuid IS NULL OR p.category_id IN (SELECT id FROM selected_cats))
                     ),
-                    scored AS (
+                    scored AS MATERIALIZED (
                         SELECT
                             pr.id,
                             pr.name,
@@ -985,6 +985,12 @@ public static partial class PosEndpoints
                             pr.stock,
                             pr.exact_barcode,
                             pr.exact_sku,
+                            ({needsTitleText} AND {hasTokens} AND NOT EXISTS (
+                                SELECT 1 FROM unnest({tokens}) AS tok
+                                WHERE CASE WHEN tok ~ '^[0-9]+$'
+                                    THEN pr.title_text !~ ('(^|[^0-9])' || tok || '([^0-9]|$)')
+                                    ELSE strpos(pr.title_text, tok) = 0 END
+                            )) AS title_match,
                             CASE WHEN {hasTokens} THEN NOT EXISTS (
                                 SELECT 1 FROM unnest({tokens}) AS tok
                                 WHERE strpos(pr.search_text, tok) = 0
@@ -1048,7 +1054,9 @@ public static partial class PosEndpoints
                            OR s.translit_tokens_match
                            OR s.homoglyph_tokens_match
                            OR s.code_partial_match
-                           OR s.fuzzy_score >= {fuzzyThreshold}
+                           OR (s.fuzzy_score >= {fuzzyThreshold} AND NOT EXISTS (
+                               SELECT 1 FROM scored direct WHERE direct.title_match OR direct.exact_barcode OR direct.exact_sku
+                           ))
                     ),
                     paged AS MATERIALIZED (
                         SELECT
@@ -1063,6 +1071,7 @@ public static partial class PosEndpoints
                         ORDER BY
                             CASE WHEN {useRelevance} THEN (CASE WHEN f.exact_barcode THEN 0 ELSE 1 END) END ASC,
                             CASE WHEN {useRelevance} THEN (CASE WHEN f.exact_sku THEN 0 ELSE 1 END) END ASC,
+                            CASE WHEN {useRelevance} THEN (CASE WHEN f.title_match THEN 0 ELSE 1 END) END ASC,
                             CASE WHEN {useRelevance} THEN (CASE WHEN strpos(translate(lower(f.name), {normFrom}, {normTo}), {lower}) = 1 OR ({layoutAlt} <> '' AND strpos(translate(lower(f.name), {normFrom}, {normTo}), {layoutAlt}) = 1) THEN 0 ELSE 1 END) END ASC,
                             CASE WHEN {useRelevance} THEN (CASE WHEN f.all_tokens_match THEN 0 ELSE 1 END) END ASC,
                             CASE WHEN {useRelevance} THEN (CASE WHEN f.alt_tokens_match THEN 0 ELSE 1 END) END ASC,
@@ -1110,6 +1119,14 @@ public static partial class PosEndpoints
                     ORDER BY pg.rn
                     """).ToListAsync(ct);
 
+        // Compilation of the many text predicates can cost more than the search itself.
+        // Scope the planner setting to this read so pooled connections keep their defaults.
+        await using var searchTransaction = hasTerm ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (searchTransaction is not null)
+        {
+            await db.Database.ExecuteSqlRawAsync("SET LOCAL jit = off", ct);
+        }
+
         var rows = await QueryPageAsync(pageSize, offset);
         int total;
         if (rows.Count > 0)
@@ -1125,6 +1142,8 @@ public static partial class PosEndpoints
         {
             total = 0;
         }
+
+        if (searchTransaction is not null) await searchTransaction.CommitAsync(ct);
 
         var items = rows.Select(r => new PosLookupItemDto(
             r.Id,

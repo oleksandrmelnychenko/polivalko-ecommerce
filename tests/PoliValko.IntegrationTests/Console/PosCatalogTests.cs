@@ -14,6 +14,24 @@ public sealed class PosCatalogTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Pos_catalog_ranks_volume_in_the_title_above_digits_in_codes_and_description_hits()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var marker = "Tara" + Guid.NewGuid().ToString("N")[..6];
+        var first = await api.AddProductAsync("hospodarchi-tovary", $"Ізотермічний контейнер {marker}, 10 л", 949m);
+        var target = await api.AddProductAsync("hospodarchi-tovary", $"Ізотермічний контейнер {marker}, 6 л", 789m);
+        var extra = await api.AddProductAsync("hospodarchi-tovary", "Засіб для компосту", 65m);
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            UPDATE catalog.products SET source_code = '61642' WHERE id = {first.Id};
+            UPDATE catalog.products SET description_html = 'Використовуйте контейнер 6 л ' || {marker} WHERE id = {extra.Id}
+            """, Ct));
+
+        var result = await admin.ReadAsync<PosCatalogPageDto>($"{PosRoot}/catalog?q={Uri.EscapeDataString($"контейнер 6 {marker}")}");
+        result.Items[0].Id.ShouldBe(target.Id);
+        result.Items[0].ExactMatch.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_partial_code_or_retired_article_must_not_auto_select_a_product()
     {
         using var admin = await Staff.AdminAsync(api);

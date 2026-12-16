@@ -4,9 +4,11 @@ import {
   Alert,
   Button,
   CloseButton,
+  Drawer,
   Group,
   Modal,
   NumberInput,
+  type NumberInputProps,
   SegmentedControl,
   Select,
   Stack,
@@ -15,6 +17,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import {
   IconArrowBackUp,
   IconArrowsExchange,
@@ -30,6 +33,7 @@ import {
   IconChevronUp,
   IconCreditCard,
   IconDiscount,
+  IconDots,
   IconExternalLink,
   IconFileInvoice,
   IconGift,
@@ -55,7 +59,7 @@ import {
   IconWallet,
   IconX,
 } from '@tabler/icons-react'
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -104,7 +108,7 @@ import {
   type PosShiftStatus,
   type PosStoreShiftState,
 } from './posApi'
-import { currentLookup, parseBarcodeScan, scaleFallback, uniqueScanMatch } from './barcodeScanner'
+import { usePosScans } from './usePosScans'
 import {
   formatPosDateTime,
   formatPosMoney,
@@ -260,48 +264,27 @@ function pickupOrderBlockReason(order: PosPickupOrder): string | null {
   return null
 }
 
-const PosLookupRow = memo(function PosLookupRow({ item, index, active, onHighlight, onAdd }: {
-  item: PosLookupItem
-  index: number
-  active: boolean
-  onHighlight: (index: number) => void
-  onAdd: (item: PosLookupItem) => void
-}) {
+// Restore the pre-scan value if the scanner landed in a quantity, discount or payment field.
+function SaleNumberInput({ onScan, ...props }: NumberInputProps & { onScan: (code: string) => void }) {
+  const before = useRef(props.value)
+  const { handleInputKeyDown, finishBurst } = useSearchInputScanner({
+    onBurstStart: () => { before.current = props.value },
+    onHardwareScan: code => {
+      props.onChange?.(before.current ?? '')
+      onScan(code)
+    },
+  })
   return (
-    <button
-      type="button"
-      role="option"
-      aria-selected={active}
-      data-active={active}
-      className="pos-lookup-row"
-      onPointerEnter={(event) => { if (event.pointerType === 'mouse') onHighlight(index) }}
-      onClick={() => onAdd(item)}
-    >
-      {item.imageUrl ? (
-        <img src={item.imageUrl} alt="" className="pos-lookup-thumb" />
-      ) : (
-        <div className="pos-lookup-thumb">
-          <IconPackage size={18} />
-        </div>
-      )}
-      <div className="pos-lookup-info">
-        <div className="pos-lookup-name">{item.name}</div>
-        <div className="pos-lookup-meta">
-          <ProductMeta id={item.id} sku={item.sku} />
-          {item.barcode ? <span>Штрихкод: {item.barcode}</span> : null}
-        </div>
-      </div>
-      <div className="pos-lookup-right">
-        <div className="pos-lookup-price">{formatMoney(item.price)} ₴</div>
-        <div className="pos-lookup-stock" data-empty={item.stock <= 0}>
-          Залишок: {formatQty(item.stock)} {item.unit}
-        </div>
-      </div>
-    </button>
+    <NumberInput
+      {...props}
+      onKeyDown={handleInputKeyDown}
+      onBlur={event => { finishBurst(); props.onBlur?.(event) }}
+    />
   )
-})
+}
 
-const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCartQty, updateCartPrice, removeCartItem }: {
+const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCartQty, updateCartPrice, removeCartItem, onScan }: {
+  onScan: (code: string) => void
   item: CartItem
   normalizedDiscount: number
   updateCartQty: (productId: string, quantity: number) => void
@@ -351,7 +334,8 @@ const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCa
           >
             <IconMinus size={12} stroke={2.1} />
           </button>
-          <NumberInput
+          <SaleNumberInput
+            onScan={onScan}
             size="xs"
             hideControls
             min={0.001}
@@ -376,7 +360,8 @@ const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCa
 
         <div className="pos-cart-price-wrap">
           <span className="pos-cart-times" aria-hidden="true">×</span>
-          <NumberInput
+          <SaleNumberInput
+            onScan={onScan}
             size="xs"
             hideControls
             min={0.01}
@@ -397,6 +382,30 @@ const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCa
     </div>
   )
 })
+
+function PosToolPanel({ compact, opened, title, onClose, children }: {
+  compact: boolean
+  opened: boolean
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  if (!compact) return children
+  return (
+    <Drawer
+      position="bottom"
+      size="fit-content"
+      radius="lg"
+      opened={opened}
+      title={title}
+      onClose={onClose}
+      closeButtonProps={{ 'aria-label': 'Закрити' }}
+      classNames={{ content: 'pos-mobile-sheet', body: 'pos-sheet-body' }}
+    >
+      {children}
+    </Drawer>
+  )
+}
 
 export function PosPage() {
   const { can } = usePermissions()
@@ -425,20 +434,15 @@ export function PosPage() {
   const [confirmCloseShift, setConfirmCloseShift] = useState(false)
 
   const [query, setQuery] = useState('')
-  const [lookupBatch, setLookupBatch] = useState<{
-    query: string
-    items: PosLookupItem[]
-    quantity: number
-    store: string | null
-    org: string | null
-  } | null>(null)
-  const searchRevision = useRef(0)
-  const [lookupOpen, setLookupOpen] = useState(false)
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const keyboardChoice = useRef<string | null>(null)
-  const [highlightedIdx, setHighlightedIdx] = useState(0)
+  const [keyboardIndex, setKeyboardIndex] = useState<number | null>(null)
+  const catalogRef = useRef<HTMLElement>(null)
 
   const [mobilePanel, setMobilePanel] = useState<'products' | 'cart' | 'payment'>('products')
+  const compact = useMediaQuery('(max-width: 820px)') ?? false
+  const [mobileSheet, setMobileSheet] = useState<'categories' | 'operations' | null>(null)
+  if (!compact && mobileSheet !== null) setMobileSheet(null)
+  const sheetOpen = compact && mobileSheet !== null
+  const closeSheet = useCallback(() => setMobileSheet(null), [])
   const mobileNav = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const nav = mobileNav.current
@@ -516,7 +520,8 @@ export function PosPage() {
   const [catalogItems, setCatalogItems] = useState<PosLookupItem[]>([])
   const [catalogTotal, setCatalogTotal] = useState(0)
   const [catalogPage, setCatalogPage] = useState(1)
-  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogResultKey, setCatalogResultKey] = useState<string | null>(null)
+  const [catalogError, setCatalogError] = useState(false)
   const [catalogLoadingMore, setCatalogLoadingMore] = useState(false)
   const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0)
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
@@ -534,7 +539,6 @@ export function PosPage() {
     code: string
   } | null>(null)
   const scanFeedbackTimerRef = useRef<number | null>(null)
-  const [unmatchedBarcode, setUnmatchedBarcode] = useState<{ code: string; formatTag: string } | null>(null)
   const [bindModalOpen, setBindModalOpen] = useState(false)
   const [bindQuery, setBindQuery] = useState('')
   const [bindResults, setBindResults] = useState<PosLookupItem[]>([])
@@ -579,7 +583,10 @@ export function PosPage() {
   const categories = useMemo<PosCategory[]>(() => categoriesQuery.data ?? [], [categoriesQuery.data])
 
   const scannerRef = useRef<HTMLInputElement>(null)
-  const scannerWrapRef = useRef<HTMLDivElement>(null)
+  const focusScanner = useCallback(() => {
+    // Keep the touch keyboard closed until the cashier taps the search input.
+    if (!window.matchMedia('(pointer: coarse)').matches) scannerRef.current?.focus({ preventScroll: true })
+  }, [])
   const catalogGenRef = useRef(0)
   const loadMoreControllerRef = useRef<AbortController | null>(null)
   const [recentSearch, setRecentSearch] = useState('')
@@ -749,57 +756,47 @@ export function PosPage() {
     return map
   }, [cart])
 
-  // Load visual product catalog for selected category / search / warehouse.
+  // Only results for the current search, filters and warehouse are selectable.
+  const searchTerm = query.trim()
+  const catalogKey = JSON.stringify([searchTerm, selectedCategoryId, effectiveStoreId, effectiveOrgId, inStockOnly, catalogRefreshNonce])
+  const catalogLoading = catalogResultKey !== catalogKey
   useEffect(() => {
-    if (contextQuery.status !== 'ready' || centerTab !== 'catalog') return
+    if (contextQuery.status !== 'ready' || centerTab !== 'catalog' || !catalogLoading) return
     const gen = ++catalogGenRef.current
     loadMoreControllerRef.current?.abort()
-    loadMoreControllerRef.current = null
-
     const controller = new AbortController()
-    const trimmed = query.trim()
     const timer = window.setTimeout(async () => {
-      setCatalogLoadingMore(false)
-      setCatalogLoading(true)
       try {
-        const res = await getPosCatalog(
-          {
-            categoryId: selectedCategoryId,
-            q: trimmed || undefined,
-            storeId: effectiveStoreId,
-            orgId: effectiveOrgId,
-            inStockOnly,
-            page: 1,
-            pageSize: 36,
-          },
-          controller.signal,
-        )
-        if (!controller.signal.aborted && gen === catalogGenRef.current && res.data) {
-          setCatalogItems(res.data.items)
-          setCatalogTotal(res.data.total)
-          setCatalogPage(1)
-        }
+        const res = await getPosCatalog({
+          categoryId: selectedCategoryId,
+          q: searchTerm || undefined,
+          storeId: effectiveStoreId,
+          orgId: effectiveOrgId,
+          inStockOnly,
+          page: 1,
+          pageSize: 36,
+        }, controller.signal)
+        if (controller.signal.aborted || gen !== catalogGenRef.current) return
+        setCatalogItems(res.data?.items ?? [])
+        setCatalogTotal(res.data?.total ?? 0)
+        setCatalogPage(1)
+        setCatalogError(!res.data)
       } catch {
-        // Ignore aborted catalog requests.
+        if (!controller.signal.aborted) setCatalogError(true)
       } finally {
-        if (!controller.signal.aborted && gen === catalogGenRef.current) setCatalogLoading(false)
+        if (!controller.signal.aborted && gen === catalogGenRef.current) {
+          setCatalogResultKey(catalogKey)
+          setCatalogLoadingMore(false)
+        }
       }
-    }, trimmed ? 160 : 0)
-
+    }, searchTerm ? 180 : 0)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [
-    contextQuery.status,
-    centerTab,
-    selectedCategoryId,
-    query,
-    effectiveStoreId,
-    effectiveOrgId,
-    inStockOnly,
-    catalogRefreshNonce,
-  ])
+  }, [catalogKey, catalogLoading, contextQuery.status, centerTab, selectedCategoryId, searchTerm, effectiveStoreId, effectiveOrgId, inStockOnly])
+
+  useEffect(() => () => loadMoreControllerRef.current?.abort(), [])
 
   const handleLoadMoreCatalog = useCallback(async () => {
     if (catalogLoadingMore || catalogItems.length >= catalogTotal) return
@@ -836,8 +833,6 @@ export function PosPage() {
     } finally {
       if (loadMoreControllerRef.current === controller) {
         loadMoreControllerRef.current = null
-      }
-      if (!controller.signal.aborted && gen === catalogGenRef.current) {
         setCatalogLoadingMore(false)
       }
     }
@@ -854,6 +849,7 @@ export function PosPage() {
   ])
 
   const handleToggleInStockOnly = useCallback(() => {
+    setKeyboardIndex(null)
     setInStockOnly((v) => !v)
   }, [])
 
@@ -1029,7 +1025,11 @@ export function PosPage() {
       setPickupLoading(false)
       setPickupOrder(null)
       setPickupError('')
-      if (clearCartToo) setCart([])
+      if (clearCartToo) {
+        setCart([])
+        setSaleId(newOperationId())
+        setScanFeedback(null)
+      }
       if (searchParams.has('orderId')) {
         const next = new URLSearchParams(searchParams)
         next.delete('orderId')
@@ -1045,57 +1045,8 @@ export function PosPage() {
 
   // Autofocus scanner input on mount.
   useEffect(() => {
-    if (contextQuery.status === 'ready') {
-      scannerRef.current?.focus()
-    }
-  }, [contextQuery.status])
-
-  // Close lookup dropdown on outside click.
-  useEffect(() => {
-    const onPointerDown = (event: MouseEvent) => {
-      if (scannerWrapRef.current && !scannerWrapRef.current.contains(event.target as Node)) {
-        setLookupOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    return () => document.removeEventListener('mousedown', onPointerDown)
-  }, [])
-
-  const activeLookup = lookupBatch?.store === effectiveStoreId && lookupBatch.org === effectiveOrgId
-    ? currentLookup(lookupBatch, query)
-    : null
-  const lookupResults = activeLookup?.items ?? []
-
-  // Debounced live product search.
-  useEffect(() => {
-    const trimmed = query.trim()
-    if (!trimmed || activeLookup) return
-    const revision = searchRevision.current
-
-    const controller = new AbortController()
-    const timer = window.setTimeout(async () => {
-      if (revision !== searchRevision.current) return
-      setLookupLoading(true)
-      try {
-        const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveOrgId, controller.signal)
-        if (!controller.signal.aborted && revision === searchRevision.current && res.data) {
-          keyboardChoice.current = null
-          setLookupBatch({ query, items: res.data, quantity: 1, store: effectiveStoreId, org: effectiveOrgId })
-          setHighlightedIdx(0)
-          setLookupOpen(true)
-        }
-      } catch {
-        // Ignore aborted requests.
-      } finally {
-        if (!controller.signal.aborted) setLookupLoading(false)
-      }
-    }, 140)
-
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [query, effectiveStoreId, effectiveOrgId, activeLookup])
+    if (contextQuery.status === 'ready') focusScanner()
+  }, [contextQuery.status, focusScanner])
 
   const addItemToCart = useCallback(
     (item: PosLookupItem, options?: { keepSearch?: boolean; quantity?: number }) => {
@@ -1125,171 +1076,106 @@ export function PosPage() {
       })
       if (!options?.keepSearch) {
         setQuery('')
-        setLookupBatch(null)
-        scannerRef.current?.focus()
-      }
-      setLookupOpen(false)
-    },
-    [],
-  )
-
-  const addLookupItem = useCallback(
-    (item: PosLookupItem) => {
-      searchRevision.current++
-      addItemToCart(item, { quantity: activeLookup?.quantity })
-    },
-    [addItemToCart, activeLookup?.quantity],
-  )
-
-  const handleCatalogAddProduct = useCallback(
-    (item: PosLookupItem) => addItemToCart(item, { keepSearch: true }),
-    [addItemToCart],
-  )
-
-  const resolveBarcodeMatch = useCallback(
-    async (rawCode: string, fromHardwareScanner: boolean) => {
-      const parsed = parseBarcodeScan(rawCode)
-      if (!parsed.code) return
-
-      const revision = ++searchRevision.current
-      const displayCode = parsed.rescuedFromPrefix ? rawCode.trim() : parsed.code
-      const formatTag = parsed.format === 'SCALE' ? 'Ваговий · ' : ''
-
-      // Clear glued stale prefix like "газоно611698159668" immediately so the next scan starts clean.
-      if (parsed.rescuedFromPrefix) {
-        setQuery('')
-        setLookupBatch(null)
-        setLookupOpen(false)
-      }
-
-      setLookupLoading(true)
-      try {
-        // Backend PosSearchParser handles UPC-A/EAN-13 leading-zero variants, GS1, layout flip, compact SKU, and stems.
-        let res = await lookupPosProducts(displayCode, effectiveStoreId, effectiveOrgId)
-        let items = res.data ?? []
-        let matchedQty = 1
-
-        // Fallback for weighted EAN-13 scale labels (20..29): look up by PLU and apply parsed weight.
-        const scale = scaleFallback(parsed)
-        if (items.length === 0 && scale) {
-          res = await lookupPosProducts(scale.code, effectiveStoreId, effectiveOrgId)
-          items = res.data ?? []
-          matchedQty = scale.quantity
-        }
-
-        if (!fromHardwareScanner && revision !== searchRevision.current) return
-        const qtyBadge = matchedQty === 1 ? '+1' : `+${formatQty(matchedQty)}`
-
-        const exactMatches = items.filter((item) => item.exactMatch)
-        const exact = uniqueScanMatch(items, parsed.rescuedFromPrefix)
-        if (exact) {
-          setUnmatchedBarcode(null)
-          addItemToCart(exact, { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
-          if (soundEnabled) playScanSuccess()
-          showScanFeedback('ok', `${qtyBadge} ${exact.name}`, `${formatTag}${exact.barcode ?? exact.sku}`)
-          return
-        }
-        if (revision !== searchRevision.current) return
-        const batch = { query: displayCode, items, quantity: matchedQty, store: effectiveStoreId, org: effectiveOrgId }
-        if (!fromHardwareScanner && !parsed.rescuedFromPrefix && items.length === 1) {
-          setUnmatchedBarcode(null)
-          addItemToCart(items[0], { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
-          if (soundEnabled) playScanSuccess()
-          showScanFeedback('ok', `${qtyBadge} ${items[0].name}`, `${formatTag}${items[0].barcode ?? items[0].sku}`)
-          return
-        }
-        if (!fromHardwareScanner && !parsed.rescuedFromPrefix && exactMatches.length === 0 && items.length > 0 && lookupOpen && highlightedIdx < items.length) {
-          const chosen = items[highlightedIdx]
-          setUnmatchedBarcode(null)
-          addItemToCart(chosen, { quantity: matchedQty })
-          if (soundEnabled) playScanSuccess()
-          showScanFeedback('ok', `${qtyBadge} ${chosen.name}`, `${formatTag}${chosen.barcode ?? chosen.sku}`)
-          return
-        }
-
-        if (((fromHardwareScanner || parsed.rescuedFromPrefix) && items.length > 0) || exactMatches.length > 1) {
-          setUnmatchedBarcode(null)
-          keyboardChoice.current = null
-          setQuery(displayCode)
-          setCenterTab('catalog')
-          setLookupBatch(batch)
-          setHighlightedIdx(0)
-          setLookupOpen(true)
-          scannerRef.current?.focus()
-          if (soundEnabled) playScanError()
-          const message = items.length === 1 ? 'Підтвердьте товар вручну' : `Знайдено кілька товарів (${items.length}) — оберіть зі списку`
-          showScanFeedback('err', message, `${formatTag}${displayCode}`)
-          return
-        }
-
-        setLookupBatch(batch)
-        setLookupOpen(items.length > 0)
-        if (items.length === 0) {
-          const looksBindable = parsed.format !== 'SKU' || /^\d{6,15}$/.test(displayCode)
-          setUnmatchedBarcode(looksBindable ? { code: displayCode, formatTag } : null)
-          if (soundEnabled) playScanError()
-          showScanFeedback('err', `Товар за кодом «${displayCode}» не знайдено`, `${formatTag}${displayCode}`)
-          notifyError(`Товар за кодом «${displayCode}» не знайдено.`)
-        }
-      } finally {
-        setLookupLoading(false)
+        setKeyboardIndex(null)
+        focusScanner()
       }
     },
-    [
-      addItemToCart,
-      effectiveOrgId,
-      effectiveStoreId,
-      highlightedIdx,
-      lookupOpen,
-      showScanFeedback,
-      soundEnabled,
-    ],
+    [focusScanner],
   )
 
-  const handleScannerEnter = () => {
-    const selected = lookupResults[highlightedIdx]
-    if (lookupOpen && selected && keyboardChoice.current === query) {
-      keyboardChoice.current = null
-      setUnmatchedBarcode(null)
-      addLookupItem(selected)
-      if (soundEnabled) playScanSuccess()
-      return
-    }
-    return resolveBarcodeMatch(query, false)
-  }
+  const addScannedItem = useCallback((item: PosLookupItem, quantity: number, code: string) => {
+    addItemToCart(item, { keepSearch: true, quantity })
+    if (soundEnabled) playScanSuccess()
+    showScanFeedback('ok', '+' + formatQty(quantity) + ' ' + item.name, code)
+  }, [addItemToCart, soundEnabled, showScanFeedback])
 
-  const handleHardwareBarcodeScan = useCallback(
-    (code: string) => {
-      void resolveBarcodeMatch(code, true)
-    },
-    [resolveBarcodeMatch],
-  )
+  const requestScanReview = useCallback(() => {
+    setScanFeedback(null)
+    setKeyboardIndex(null)
+    setMobilePanel('products')
+    setCenterTab('catalog')
+    if (soundEnabled) playScanError()
+  }, [soundEnabled])
 
-  const clearScannerInputForBurst = useCallback(() => {
-    searchRevision.current++
-    setQuery('')
-    setLookupBatch(null)
-    setLookupOpen(false)
+  const { scan, pending, review, reviewCount, dismiss } = usePosScans({
+    saleId,
+    storeId: effectiveStoreId,
+    orgId: effectiveOrgId,
+    registerId: effectiveRegister?.id ?? null,
+    onAdd: addScannedItem,
+    onReview: requestScanReview,
+  })
+  const unmatchedBarcode = review?.bindable ? review : null
+  const choices = review?.kind === 'choose' && !searchTerm ? review : null
+  const visibleItems = choices?.items ?? (catalogLoading || catalogError ? [] : catalogItems)
+  const selecting = centerTab === 'catalog' && Boolean(choices || searchTerm)
+  const selectedItem = selecting && keyboardIndex !== null ? visibleItems[keyboardIndex] : undefined
+  const scannerEnabled = contextQuery.status === 'ready' && !submitting && !pickupLoading &&
+    !completedSale && !returnTarget && !completedReturn && !bindModalOpen && !debtModalOpen &&
+    !shiftModalOpen && !certModalOpen && !reminderModalOpen && !confirmCloseShift && !sheetOpen
+
+  useEffect(() => {
+    if (catalogRef.current) catalogRef.current.scrollTop = 0
+  }, [catalogKey, choices])
+
+  const changeSearch = useCallback((value: string) => {
+    setKeyboardIndex(null)
+    setQuery(value)
+    setCenterTab('catalog')
   }, [])
 
-  const { handleInputKeyDown: handleScannerInputBurstKeyDown } = useSearchInputScanner({
-    onHardwareScan: handleHardwareBarcodeScan,
-    onStripBurstFromInput: clearScannerInputForBurst,
-  })
+  const handleCatalogAddProduct = useCallback((item: PosLookupItem) => {
+    if (submitting) return
+    if (choices) {
+      dismiss()
+      setKeyboardIndex(null)
+      addScannedItem(item, choices.quantity, choices.code)
+    } else {
+      addItemToCart(item, { keepSearch: true })
+    }
+    focusScanner()
+  }, [addItemToCart, addScannedItem, choices, dismiss, focusScanner, submitting])
 
-  useBarcodeScanner({
-    enabled:
-      contextQuery.status === 'ready' &&
-      !completedSale &&
-      !returnTarget &&
-      !completedReturn &&
-      !bindModalOpen &&
-      !debtModalOpen &&
-      !shiftModalOpen &&
-      !certModalOpen &&
-      !reminderModalOpen,
-    onScan: handleHardwareBarcodeScan,
+  const handleHardwareBarcodeScan = useCallback((code: string) => {
+    if (sheetOpen) {
+      notifyError('Закрийте меню каси й відскануйте товар ще раз.')
+      return
+    }
+    if (!scannerEnabled) return
+    setMobilePanel('products')
+    changeSearch('')
+    setScanFeedback(null)
+    focusScanner()
+    void scan(code)
+  }, [changeSearch, focusScanner, scan, scannerEnabled, sheetOpen])
+
+  const { handleInputKeyDown: handleScannerInputBurstKeyDown, resetBurst, finishBurst } = useSearchInputScanner({
+    onHardwareScan: handleHardwareBarcodeScan,
   })
+  // Consume the scanner suffix even in the menu so Enter cannot activate the focused action.
+  useBarcodeScanner({ enabled: scannerEnabled || sheetOpen, onScan: handleHardwareBarcodeScan })
+
+  const handleScannerEnter = () => {
+    if (selectedItem) {
+      handleCatalogAddProduct(selectedItem)
+      return
+    }
+    if (choices && !selectedItem) {
+      setKeyboardIndex(0)
+      return
+    }
+    if (!searchTerm) return
+    // Manual input is constrained by the visible filters. Never pick a fuzzy/partial match by default.
+    if (catalogLoading || catalogError || !visibleItems.length) return
+    const exact = visibleItems.filter(item => item.exactMatch)
+    const literal = exact[0]?.barcode === searchTerm || exact[0]?.sku.toLowerCase() === searchTerm.toLowerCase()
+    if (exact.length === 1 && literal) {
+      handleCatalogAddProduct(exact[0])
+      changeSearch('')
+    } else {
+      setKeyboardIndex(0)
+    }
+  }
 
   // Debounced product search inside the quick barcode-binding modal.
   useEffect(() => {
@@ -1337,18 +1223,18 @@ export function PosPage() {
           return
         }
         const boundCode = res.data.barcode
-        addItemToCart({ ...item, barcode: boundCode })
+        addItemToCart({ ...item, barcode: boundCode }, { quantity: unmatchedBarcode.quantity })
         if (soundEnabled) playScanSuccess()
-        showScanFeedback('ok', `Збережено й додано: ${item.name}`, `${unmatchedBarcode.formatTag}${boundCode}`)
+        showScanFeedback('ok', `Збережено й додано: ${item.name}`, boundCode)
         notifySuccess(`Штрихкод ${boundCode} збережено для товару «${item.name}».`)
-        setUnmatchedBarcode(null)
+        dismiss()
         setBindModalOpen(false)
         setCatalogRefreshNonce((n) => n + 1)
       } finally {
         setBindBusyId(null)
       }
     },
-    [addItemToCart, bindBusyId, showScanFeedback, soundEnabled, unmatchedBarcode],
+    [addItemToCart, bindBusyId, dismiss, showScanFeedback, soundEnabled, unmatchedBarcode],
   )
 
   const updateCartQty = useCallback((productId: string, nextQty: number) => {
@@ -1394,6 +1280,8 @@ export function PosPage() {
   }, [])
 
   const handleSelectSidebarCategory = useCallback((nextId: string | null) => {
+    setKeyboardIndex(null)
+    setMobileSheet(null)
     setSelectedCategoryId(nextId)
     setCenterTab('catalog')
   }, [])
@@ -1541,20 +1429,22 @@ export function PosPage() {
     !missingCashAccount &&
     !missingBankAccount &&
     !pickupBlockedReason &&
+    !pickupLoading &&
+    pending === 0 &&
+    !review &&
     !submitting
 
   const terminalRef = useRef<PosTerminalHandle | null>(null)
 
   const handleCheckout = useCallback(async (skipTerminal = false) => {
     if (!canCheckout || !effectiveStoreId) return
-    if (!skipTerminal && cardAmount > 0 && terminalRef.current) {
-      const ok = await terminalRef.current.ensureChargedForCheckout(cardAmount)
-      if (!ok) return
-    }
     setSubmitting(true)
     setSubmitError('')
-
     try {
+      if (!skipTerminal && cardAmount > 0 && terminalRef.current) {
+        const ok = await terminalRef.current.ensureChargedForCheckout(cardAmount)
+        if (!ok) return
+      }
       const result = await withCsrf((headers) =>
         createPosSale(headers, {
           id: saleId,
@@ -1658,17 +1548,18 @@ export function PosPage() {
     setCertPanelOpen(false)
     setIssueFiscalReceipt(true)
     setSubmitError('')
-    searchRevision.current++
-    setQuery('')
-    setLookupBatch(null)
+    changeSearch('')
+    setScanFeedback(null)
+    resetBurst()
     clearPickupOrder(false)
-    window.setTimeout(() => scannerRef.current?.focus(), 40)
-  }, [clearPickupOrder])
+    window.setTimeout(focusScanner, 40)
+  }, [changeSearch, clearPickupOrder, focusScanner, resetBurst])
 
   // Keyboard shortcuts: F9 to checkout, Enter on completed modal for new sale.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
+        sheetOpen ||
         returnTarget ||
         completedReturn ||
         debtModalOpen ||
@@ -1700,6 +1591,7 @@ export function PosPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     completedSale,
+    sheetOpen,
     mobilePanel,
     canCheckout,
     handleCheckout,
@@ -2144,7 +2036,8 @@ export function PosPage() {
                 aria-label="Склад"
                 leftSection={<IconBuildingWarehouse size={15} />}
                 value={effectiveStoreId}
-                onChange={(value) => setSelectedStoreId(value)}
+                disabled={submitting || pending > 0 || !!review}
+                onChange={(value) => { setKeyboardIndex(null); setSelectedStoreId(value) }}
                 data={storeOptions}
                 allowDeselect={false}
               />
@@ -2159,139 +2052,162 @@ export function PosPage() {
         <>
           <div className="pos-mobile-nav" role="group" aria-label="Етап продажу" ref={mobileNav}>
             {(['products', 'cart', 'payment'] as const).map(panel => (
-              <button key={panel} type="button" aria-pressed={mobilePanel === panel} onClick={() => setMobilePanel(panel)}>
+              <button
+                key={panel}
+                type="button"
+                aria-pressed={mobilePanel === panel}
+                onClick={() => {
+                  if (panel === 'products') setCenterTab('catalog')
+                  setMobilePanel(panel)
+                }}
+              >
                 {panel === 'products' ? 'Товари' : panel === 'cart' ? 'Чек (' + cart.length + ')' : 'Оплата'}
               </button>
             ))}
           </div>
         <div className="pos-workspace" data-panel={mobilePanel}>
           {/* Left column: Product Categories Tree */}
-          <PosCategoriesSidebar
-            categories={categories}
-            loading={categoriesQuery.status === 'loading'}
-            selectedCategoryId={selectedCategoryId}
-            onSelectCategory={handleSelectSidebarCategory}
-          />
+          <PosToolPanel compact={compact} opened={mobileSheet === 'categories'} title="Категорії" onClose={closeSheet}>
+            <PosCategoriesSidebar
+              categories={categories}
+              loading={categoriesQuery.status === 'loading'}
+              selectedCategoryId={selectedCategoryId}
+              onSelectCategory={handleSelectSidebarCategory}
+            />
+          </PosToolPanel>
 
           {/* Center column: POS Operations Bar + Pickup Banner + Scanner/Search + Visual Product Grid / Recent Sales */}
           <div className="pos-center-col">
-            <div className="pos-ops-bar" role="toolbar" aria-label="Операції каси">
-              <Tooltip
-                label={
-                  currentStoreShift
-                    ? `Зміна відкрита · у касі має бути ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
-                    : 'Відкрити зміну і вказати готівку в касі'
-                }
-              >
-                <button
-                  type="button"
-                  className={`pos-toolbar-pill ${currentStoreShift ? 'is-shift-open' : 'is-shift-closed'}`}
-                  onClick={() => openShiftModal('shift')}
-                >
-                  {currentStoreShift ? <IconLockOpen size={14} /> : <IconLock size={14} />}
-                  <span>
-                    {currentStoreShift
-                      ? `Зміна · ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
-                      : 'Відкрити зміну'}
-                  </span>
-                </button>
-              </Tooltip>
-
-              <Tooltip label="Проміжний звіт за зміну (готівка та картка)">
-                <button
-                  type="button"
-                  className="pos-toolbar-pill"
-                  onClick={() => openShiftModal('xreport')}
-                >
-                  <IconReportMoney size={14} />
-                  <span>Звіт за зміну</span>
-                </button>
-              </Tooltip>
-
-              <Tooltip label="Покласти або забрати готівку з каси">
-                <button
-                  type="button"
-                  className="pos-toolbar-pill"
-                  onClick={() => openShiftModal('cash')}
-                >
-                  <IconArrowsExchange size={13} />
-                  <span>Готівка</span>
-                </button>
-              </Tooltip>
-
-              <Tooltip label="Борги клієнтів та оплата боргу">
-                <button
-                  type="button"
-                  className={`pos-toolbar-pill${debtorsCount > 0 ? ' is-warn' : ''}`}
-                  onClick={() => openDebtModal(selectedClient?.id ?? null)}
-                >
-                  <IconWallet size={14} />
-                  <span>Борги</span>
-                  {debtorsCount > 0 ? <span className="pos-toolbar-badge">{debtorsCount}</span> : null}
-                </button>
-              </Tooltip>
-
-              <Tooltip label="Продаж та список подарункових сертифікатів">
-                <button
-                  type="button"
-                  className="pos-toolbar-pill"
-                  onClick={() => setCertModalOpen(true)}
-                >
-                  <IconGift size={14} />
-                  <span>Сертифікати</span>
-                </button>
-              </Tooltip>
-
-              <div
-                className="pos-toolbar-fiscal"
-                role="group"
-                aria-label="Режим фіскалізації чека (ДПС)"
-                data-fiscal={effectiveFiscal || undefined}
-              >
+            <PosToolPanel compact={compact} opened={mobileSheet === 'operations'} title="Операції каси" onClose={closeSheet}>
+              <div className="pos-ops-bar" role="toolbar" aria-label="Операції каси">
+                {compact && (
+                  <>
+                    <button type="button" className="pos-toolbar-pill" onClick={() => { closeSheet(); setCenterTab('recent') }}>
+                      <IconHistory size={16} /> Історія чеків ({displayedSalesTotal})
+                    </button>
+                    <button type="button" className="pos-toolbar-pill" onClick={() => { closeSheet(); setCenterTab('reminders') }}>
+                      <IconBell size={16} /> Нагадування
+                      {dueRemindersCount > 0 && <span className="pos-reminders-badge">{dueRemindersCount}</span>}
+                    </button>
+                  </>
+                )}
                 <Tooltip
                   label={
-                    effectiveRegister
-                      ? `Передавати чек у ДПС через ПРРО (${effectiveRegister.label})`
-                      : 'Увімкніть ПРРО у шапці, щоб фіскалізувати чеки в ДПС'
+                    currentStoreShift
+                      ? `Зміна відкрита · у касі має бути ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
+                      : 'Відкрити зміну і вказати готівку в касі'
                   }
                 >
-                  <span className="pos-toolbar-fiscal-tip">
-                    <button
-                      type="button"
-                      className="pos-toolbar-fiscal-opt"
-                      aria-pressed={effectiveFiscal}
-                      data-active={effectiveFiscal || undefined}
-                      disabled={!effectiveRegister}
-                      onClick={() => setIssueFiscalReceipt(true)}
-                    >
-                      <IconShieldCheck size={14} />
-                      <span>Фіскальний (ДПС)</span>
-                    </button>
-                  </span>
+                  <button
+                    type="button"
+                    className={`pos-toolbar-pill ${currentStoreShift ? 'is-shift-open' : 'is-shift-closed'}`}
+                    onClick={() => { closeSheet(); openShiftModal('shift') }}
+                  >
+                    {currentStoreShift ? <IconLockOpen size={14} /> : <IconLock size={14} />}
+                    <span>
+                      {currentStoreShift
+                        ? `Зміна · ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
+                        : 'Відкрити зміну'}
+                    </span>
+                  </button>
                 </Tooltip>
-                <Tooltip
-                  label={
-                    effectiveRegister
-                      ? 'Провести чек без передачі в ДПС (товарний чек)'
-                      : 'ПРРО вимкнено — чеки зараз проводяться як нефіскальні'
-                  }
+
+                <Tooltip label="Проміжний звіт за зміну (готівка та картка)">
+                  <button
+                    type="button"
+                    className="pos-toolbar-pill"
+                    onClick={() => { closeSheet(); openShiftModal('xreport') }}
+                  >
+                    <IconReportMoney size={14} />
+                    <span>Звіт за зміну</span>
+                  </button>
+                </Tooltip>
+
+                <Tooltip label="Покласти або забрати готівку з каси">
+                  <button
+                    type="button"
+                    className="pos-toolbar-pill"
+                    onClick={() => { closeSheet(); openShiftModal('cash') }}
+                  >
+                    <IconArrowsExchange size={13} />
+                    <span>Готівка</span>
+                  </button>
+                </Tooltip>
+
+                <Tooltip label="Борги клієнтів та оплата боргу">
+                  <button
+                    type="button"
+                    className={`pos-toolbar-pill${debtorsCount > 0 ? ' is-warn' : ''}`}
+                    onClick={() => { closeSheet(); openDebtModal(selectedClient?.id ?? null) }}
+                  >
+                    <IconWallet size={14} />
+                    <span>Борги</span>
+                    {debtorsCount > 0 ? <span className="pos-toolbar-badge">{debtorsCount}</span> : null}
+                  </button>
+                </Tooltip>
+
+                <Tooltip label="Продаж та список подарункових сертифікатів">
+                  <button
+                    type="button"
+                    className="pos-toolbar-pill"
+                    onClick={() => { closeSheet(); setCertModalOpen(true) }}
+                  >
+                    <IconGift size={14} />
+                    <span>Сертифікати</span>
+                  </button>
+                </Tooltip>
+
+                <div
+                  className="pos-toolbar-fiscal"
+                  role="group"
+                  aria-label="Режим фіскалізації чека (ДПС)"
+                  data-fiscal={effectiveFiscal || undefined}
                 >
-                  <span className="pos-toolbar-fiscal-tip">
-                    <button
-                      type="button"
-                      className="pos-toolbar-fiscal-opt"
-                      aria-pressed={!effectiveFiscal}
-                      data-active={!effectiveFiscal || undefined}
-                      disabled={!effectiveRegister}
-                      onClick={() => setIssueFiscalReceipt(false)}
-                    >
-                      <IconReceiptOff size={14} />
-                      <span>Нефіскальний</span>
-                    </button>
-                  </span>
-                </Tooltip>
+                  <Tooltip
+                    label={
+                      effectiveRegister
+                        ? `Передавати чек у ДПС через ПРРО (${effectiveRegister.label})`
+                        : 'Увімкніть ПРРО у шапці, щоб фіскалізувати чеки в ДПС'
+                    }
+                  >
+                    <span className="pos-toolbar-fiscal-tip">
+                      <button
+                        type="button"
+                        className="pos-toolbar-fiscal-opt"
+                        aria-pressed={effectiveFiscal}
+                        data-active={effectiveFiscal || undefined}
+                        disabled={!effectiveRegister}
+                        onClick={() => setIssueFiscalReceipt(true)}
+                      >
+                        <IconShieldCheck size={14} />
+                        <span>Фіскальний (ДПС)</span>
+                      </button>
+                    </span>
+                  </Tooltip>
+                  <Tooltip
+                    label={
+                      effectiveRegister
+                        ? 'Провести чек без передачі в ДПС (товарний чек)'
+                        : 'ПРРО вимкнено — чеки зараз проводяться як нефіскальні'
+                    }
+                  >
+                    <span className="pos-toolbar-fiscal-tip">
+                      <button
+                        type="button"
+                        className="pos-toolbar-fiscal-opt"
+                        aria-pressed={!effectiveFiscal}
+                        data-active={!effectiveFiscal || undefined}
+                        disabled={!effectiveRegister}
+                        onClick={() => setIssueFiscalReceipt(false)}
+                      >
+                        <IconReceiptOff size={14} />
+                        <span>Нефіскальний</span>
+                      </button>
+                    </span>
+                  </Tooltip>
+                </div>
               </div>
-            </div>
+            </PosToolPanel>
             {pickupLoading && orderIdParam ? (
               <Alert color="blue" variant="light" p="xs">
                 <Text size="xs">Завантаження замовлення #{orderIdParam} для самовивозу…</Text>
@@ -2341,11 +2257,11 @@ export function PosPage() {
 
             <section className="pos-card pos-search-strip">
               <div className="pos-search-strip-row">
-                <div className="pos-scanner-box" ref={scannerWrapRef}>
+                <div className="pos-scanner-box">
                   <TextInput
                     ref={scannerRef}
                     size="sm"
-                    placeholder="Штрихкод, назва або артикул товару…"
+                    placeholder={compact ? 'Назва або код…' : 'Штрихкод, назва або артикул товару…'}
                     leftSection={<IconBarcode size={17} />}
                     rightSection={
                       query ? (
@@ -2355,11 +2271,8 @@ export function PosPage() {
                           size="sm"
                           aria-label="Очистити пошук"
                           onClick={() => {
-                            searchRevision.current++
-                            setQuery('')
-                            setLookupBatch(null)
-                            setLookupLoading(false)
-                            setLookupOpen(false)
+                            resetBurst()
+                            changeSearch('')
                             scannerRef.current?.focus()
                           }}
                         >
@@ -2368,61 +2281,30 @@ export function PosPage() {
                       ) : null
                     }
                     value={query}
-                    onChange={(e) => {
-                      const next = e.currentTarget.value
-                      keyboardChoice.current = null
-                      searchRevision.current++
-                      setLookupBatch(null)
-                      setQuery(next)
-                      setCenterTab('catalog')
-                      if (!next.trim()) {
-                        setLookupOpen(false)
-                        setLookupLoading(false)
-                      }
-                    }}
-                    onFocus={() => {
-                      if (lookupResults.length > 0) setLookupOpen(true)
-                    }}
+                    aria-label="Пошук товарів або сканування штрихкоду"
+                    autoComplete="off"
+                    maxLength={160}
+                    disabled={submitting}
+                    onChange={(e) => changeSearch(e.currentTarget.value)}
+                    onBlur={finishBurst}
                     onKeyDown={(e) => {
-                      if (handleScannerInputBurstKeyDown(e)) return
-                      if (e.key === 'ArrowDown' && lookupOpen && lookupResults.length > 0) {
+                      if (e.nativeEvent.isComposing || !scannerEnabled || handleScannerInputBurstKeyDown(e)) return
+                      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && selecting && visibleItems.length) {
                         e.preventDefault()
-                        keyboardChoice.current = query
-                        setHighlightedIdx((prev) => (prev + 1) % lookupResults.length)
-                      } else if (e.key === 'ArrowUp' && lookupOpen && lookupResults.length > 0) {
-                        e.preventDefault()
-                        keyboardChoice.current = query
-                        setHighlightedIdx((prev) => (prev - 1 + lookupResults.length) % lookupResults.length)
+                        const step = e.key === 'ArrowDown' ? 1 : -1
+                        setKeyboardIndex(prev => {
+                          if (prev === null) return step > 0 ? 0 : visibleItems.length - 1
+                          return (prev + step + visibleItems.length) % visibleItems.length
+                        })
                       } else if (e.key === 'Escape') {
-                        keyboardChoice.current = null
-                        setLookupOpen(false)
+                        e.preventDefault()
+                        changeSearch('')
                       } else if (e.key === 'Enter') {
                         e.preventDefault()
-                        void handleScannerEnter()
+                        handleScannerEnter()
                       }
                     }}
                   />
-
-                  {lookupOpen && (lookupLoading || lookupResults.length > 0) ? (
-                    <div className="pos-lookup-dropdown" role="listbox" aria-label="Результати пошуку товарів">
-                      {lookupLoading && lookupResults.length === 0 ? (
-                        <Text size="xs" c="dimmed" p="sm">
-                          Пошук товарів…
-                        </Text>
-                      ) : (
-                        lookupResults.map((item, idx) => (
-                          <PosLookupRow
-                            key={item.id}
-                            item={item}
-                            index={idx}
-                            active={idx === highlightedIdx}
-                            onHighlight={setHighlightedIdx}
-                            onAdd={addLookupItem}
-                          />
-                        ))
-                      )}
-                    </div>
-                  ) : null}
                 </div>
 
                 <Tooltip
@@ -2433,7 +2315,7 @@ export function PosPage() {
                   }
                 >
                   <ActionIcon
-                    size="md"
+                    size={compact ? 40 : 'md'}
                     variant="subtle"
                     color={soundEnabled ? 'teal' : 'gray'}
                     style={soundEnabled ? { color: 'var(--pos-sage-dark)' } : undefined}
@@ -2444,44 +2326,64 @@ export function PosPage() {
                   </ActionIcon>
                 </Tooltip>
 
-                <SegmentedControl
-                  size="xs"
-                  value={centerTab}
-                  onChange={(value) => setCenterTab(value as CenterTab)}
-                  data={[
-                    {
-                      value: 'catalog',
-                      label: (
-                        <Group gap={5} wrap="nowrap">
-                          <IconLayoutGrid size={14} />
-                          <span>Товари</span>
-                        </Group>
-                      ),
-                    },
-                    {
-                      value: 'recent',
-                      label: (
-                        <Group gap={5} wrap="nowrap">
-                          <IconHistory size={14} />
-                          <span>Чеки ({displayedSalesTotal})</span>
-                        </Group>
-                      ),
-                    },
-                    {
-                      value: 'reminders',
-                      label: (
-                        <Group gap={5} wrap="nowrap">
-                          {dueRemindersCount > 0 ? <IconBellRinging size={14} /> : <IconBell size={14} />}
-                          <span>Нагадування</span>
-                          {dueRemindersCount > 0 ? (
-                            <span className="pos-reminders-badge">{dueRemindersCount}</span>
-                          ) : null}
-                        </Group>
-                      ),
-                    },
-                  ]}
-                />
+                {compact ? (
+                  <ActionIcon
+                    size={40}
+                    variant="light"
+                    color="gray"
+                    radius="md"
+                    aria-label="Операції каси"
+                    aria-haspopup="dialog"
+                    aria-expanded={mobileSheet === 'operations'}
+                    onClick={() => setMobileSheet('operations')}
+                  >
+                    <IconDots size={20} />
+                  </ActionIcon>
+                ) : (
+                  <SegmentedControl
+                    size="xs"
+                    value={centerTab}
+                    onChange={(value) => setCenterTab(value as CenterTab)}
+                    data={[
+                      {
+                        value: 'catalog',
+                        label: (
+                          <Group gap={5} wrap="nowrap">
+                            <IconLayoutGrid size={14} />
+                            <span>Товари</span>
+                          </Group>
+                        ),
+                      },
+                      {
+                        value: 'recent',
+                        label: (
+                          <Group gap={5} wrap="nowrap">
+                            <IconHistory size={14} />
+                            <span>Чеки ({displayedSalesTotal})</span>
+                          </Group>
+                        ),
+                      },
+                      {
+                        value: 'reminders',
+                        label: (
+                          <Group gap={5} wrap="nowrap">
+                            {dueRemindersCount > 0 ? <IconBellRinging size={14} /> : <IconBell size={14} />}
+                            <span>Нагадування</span>
+                            {dueRemindersCount > 0 ? (
+                              <span className="pos-reminders-badge">{dueRemindersCount}</span>
+                            ) : null}
+                          </Group>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
               </div>
+
+              {compact && centerTab !== 'catalog' && (
+                <Button size="compact-sm" mt={6} variant="subtle" leftSection={<IconChevronLeft size={15} />}
+                  onClick={() => setCenterTab('catalog')}>До товарів</Button>
+              )}
 
               {dueRemindersCount > 0 && centerTab !== 'reminders' && !reminderBannerDismissed ? (
                 <div className="pos-reminder-alert-strip">
@@ -2513,63 +2415,62 @@ export function PosPage() {
                 </div>
               ) : null}
 
-              {scanFeedback ? (
-                <div
-                  key={scanFeedback.id}
-                  className="pos-scan-feedback"
-                  data-tone={scanFeedback.tone}
-                  role="status"
-                  aria-live="polite"
-                >
+              {pending > 0 && <Text role="status" mt={6} size="xs">Перевіряємо штрихкоди ({pending})…</Text>}
+              {review ? (
+                <Alert color={review.kind === 'error' ? 'red' : 'orange'} variant="light" py={8} px="sm" mt={6}>
+                  <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                    <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
+                      {review.kind === 'error' ? 'Не вдалося перевірити штрихкод' :
+                        review.kind === 'missing' ? 'Товар не знайдено' : 'Підтвердьте товар'} · <b>{review.code}</b>
+                      {reviewCount > 1 && ' · Очікують підтвердження: ' + reviewCount}
+                    </Text>
+                    <Group gap={6}>
+                      {review.kind === 'choose' && (!choices || centerTab !== 'catalog') ? (
+                        <Button size="compact-xs" onClick={() => changeSearch('')}>Показати збіги</Button>
+                      ) : null}
+                      {review.kind === 'error' ? (
+                        <Button size="compact-xs" onClick={() => { dismiss(); void scan(review.code) }}>Повторити</Button>
+                      ) : null}
+                      {unmatchedBarcode && canBindBarcode ? (
+                        <Button size="compact-xs" leftSection={<IconLink size={13} />} onClick={openBindBarcodeModal}>
+                          Додати до товару
+                        </Button>
+                      ) : null}
+                      <Button size="compact-xs" variant="default" onClick={() => {
+                        dismiss()
+                        setKeyboardIndex(null)
+                        focusScanner()
+                      }}>Пропустити</Button>
+                    </Group>
+                  </Group>
+                </Alert>
+              ) : scanFeedback && !pending ? (
+                <div key={scanFeedback.id} className="pos-scan-feedback" data-tone={scanFeedback.tone} role="status">
                   <span className="pos-scan-feedback-dot" aria-hidden="true" />
                   <span className="pos-scan-feedback-text">{scanFeedback.text}</span>
                   <span className="pos-scan-feedback-code">{scanFeedback.code}</span>
                 </div>
               ) : null}
-
-              {unmatchedBarcode && canBindBarcode ? (
-                <Alert color="orange" variant="light" py={8} px="sm" mt={6}>
-                  <Group justify="space-between" align="center" gap="xs" wrap="wrap">
-                    <Text size="xs">
-                      Штрихкод <b>{unmatchedBarcode.code}</b> не знайдено — можна одразу додати його до товару.
-                    </Text>
-                    <Group gap={6}>
-                      <Button
-                        size="compact-xs"
-                        variant="filled"
-                        leftSection={<IconLink size={13} />}
-                        onClick={openBindBarcodeModal}
-                      >
-                        Додати до товару
-                      </Button>
-                      <ActionIcon
-                        size="sm"
-                        variant="subtle"
-                        color="gray"
-                        aria-label="Сховати підказку"
-                        onClick={() => setUnmatchedBarcode(null)}
-                      >
-                        <IconX size={14} />
-                      </ActionIcon>
-                    </Group>
-                  </Group>
-                </Alert>
-              ) : null}
             </section>
 
             {centerTab === 'catalog' ? (
-              <section className="pos-card pos-catalog-card">
+              <section className="pos-card pos-catalog-card" ref={catalogRef} inert={submitting}>
                 <PosCatalogGrid
-                  items={catalogItems}
-                  total={catalogTotal}
-                  loading={catalogLoading}
+                  items={choices?.items ?? catalogItems}
+                  total={choices ? choices.items.length : catalogTotal}
+                  loading={!choices && catalogLoading}
+                  error={!choices && !catalogLoading && catalogError}
+                  onRetry={() => setCatalogRefreshNonce(n => n + 1)}
                   loadingMore={catalogLoadingMore}
-                  hasMore={catalogItems.length < catalogTotal}
+                  hasMore={!choices && catalogItems.length < catalogTotal}
                   inStockOnly={inStockOnly}
                   onToggleInStockOnly={handleToggleInStockOnly}
                   categoryPath={categoryPath}
-                  onSelectCategory={setSelectedCategoryId}
-                  searchQuery={catalogItems.length === 0 ? query.trim() : ''}
+                  onOpenCategories={compact ? () => setMobileSheet('categories') : undefined}
+                  onSelectCategory={handleSelectSidebarCategory}
+                  searchQuery={searchTerm}
+                  activeId={selectedItem?.id ?? null}
+                  scanCode={choices?.code}
                   cartQtyByProductId={cartQtyByProductId}
                   onAddProduct={handleCatalogAddProduct}
                   onLoadMore={handleLoadMoreCatalogClick}
@@ -3034,7 +2935,7 @@ export function PosPage() {
           {/* Right column: Cart + Discount + Payment (PRRO switch lives in Header) */}
           <div className="pos-right-col">
             {/* Cart in Right Checkout Column */}
-            <section className="pos-card pos-cart-card">
+            <section className="pos-card pos-cart-card" inert={submitting}>
               <div className="pos-card-head pos-card-head-tight">
                 <h2 className="pos-card-title">
                   <IconShoppingCart size={16} />
@@ -3059,9 +2960,11 @@ export function PosPage() {
                       setCertLookupError('')
                       setIssueFiscalReceipt(true)
                       setSaleId(newOperationId())
+                      setScanFeedback(null)
+                      resetBurst()
                       setSubmitError('')
                       clearPickupOrder(false)
-                      scannerRef.current?.focus()
+                      focusScanner()
                     }}
                   >
                     <IconTrash size={13} />
@@ -3088,6 +2991,7 @@ export function PosPage() {
                         updateCartQty={updateCartQty}
                         updateCartPrice={updateCartPrice}
                         removeCartItem={removeCartItem}
+                        onScan={handleHardwareBarcodeScan}
                       />
                     ))}
                   </div>
@@ -3181,7 +3085,8 @@ export function PosPage() {
                             {pct}%
                           </button>
                         ))}
-                        <NumberInput
+                        <SaleNumberInput
+                          onScan={handleHardwareBarcodeScan}
                           size="xs"
                           w={60}
                           className="pos-discount-input"
@@ -3344,7 +3249,8 @@ export function PosPage() {
                       {paymentMode === 'cash' ? (
                         <div className="pos-cash-block">
                           <div className="pos-cash-input-row">
-                            <NumberInput
+                            <SaleNumberInput
+                              onScan={handleHardwareBarcodeScan}
                               size="xs"
                               className="pos-cash-field"
                               hideControls
@@ -3394,7 +3300,8 @@ export function PosPage() {
 
                       {paymentMode === 'mixed' ? (
                         <Group grow align="flex-start" gap="xs">
-                          <NumberInput
+                          <SaleNumberInput
+                            onScan={handleHardwareBarcodeScan}
                             size="xs"
                             label="Готівка"
                             min={0}
@@ -3411,7 +3318,8 @@ export function PosPage() {
                             }}
                             onBlur={() => setMixedDraft(null)}
                           />
-                          <NumberInput
+                          <SaleNumberInput
+                            onScan={handleHardwareBarcodeScan}
                             size="xs"
                             label="Картка"
                             min={0}
@@ -3459,7 +3367,8 @@ export function PosPage() {
                           </div>
 
                           <Group grow align="flex-start" gap="xs">
-                            <NumberInput
+                            <SaleNumberInput
+                              onScan={handleHardwareBarcodeScan}
                               size="xs"
                               label="Зараз готівкою"
                               min={0}
@@ -3471,7 +3380,8 @@ export function PosPage() {
                                 setDebtPrepayCash(Math.min(remainingAfterCert, toPosMoney(val)))
                               }}
                             />
-                            <NumberInput
+                            <SaleNumberInput
+                              onScan={handleHardwareBarcodeScan}
                               size="xs"
                               label="Зараз карткою"
                               min={0}
@@ -3515,7 +3425,7 @@ export function PosPage() {
                       saleId={saleId}
                       orgId={effectiveOrgId}
                       cardAmount={cardAmount}
-                      disabled={submitting}
+                      disabled={submitting || pending > 0 || !!review}
                       onManualCheckout={() => void handleCheckout(true)}
                     />
                   ) : null}
@@ -3611,7 +3521,8 @@ export function PosPage() {
                                 fullWidth
                                 size="xs"
                                 value={effectiveRegister?.id ?? ''}
-                                onChange={(value) => setSelectedRegisterId(value)}
+                                disabled={submitting || pending > 0 || !!review}
+                                onChange={(value) => { setKeyboardIndex(null); setSelectedRegisterId(value) }}
                                 data={selectableRegisters.map((r) => ({
                                   value: r.id,
                                   label: r.label,
@@ -3719,6 +3630,14 @@ export function PosPage() {
               </div>
 
               <div className="pos-payment-footer">
+                {(pending > 0 || review) && (
+                  <Button className="pos-review-link" variant="light" size="xs" color="orange" fullWidth onClick={() => {
+                    setMobilePanel('products')
+                    changeSearch('')
+                  }}>
+                    {review ? 'Перевірити сканування (' + reviewCount + ')' : 'Перевіряємо штрихкоди…'}
+                  </Button>
+                )}
                 <Button
                   fullWidth
                   size="md"

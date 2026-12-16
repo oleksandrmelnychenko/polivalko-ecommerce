@@ -371,3 +371,52 @@ export function uniqueScanMatch<T extends { exactMatch: boolean }>(items: T[], r
   const exact = items.filter(item => item.exactMatch)
   return exact.length === 1 ? exact[0] : undefined
 }
+
+export type ScanReview<T> = {
+  kind: 'choose' | 'missing' | 'error'
+  code: string
+  items: T[]
+  quantity: number
+  bindable: boolean
+}
+
+type ScannableItem = { exactMatch: boolean; barcode: string | null; unit: string; sku: string }
+
+// A failed request is never evidence that an identifier is free, or that PLU fallback is safe.
+export async function resolvePosScan<T extends ScannableItem>(
+  raw: string,
+  lookup: (code: string) => Promise<T[] | undefined>,
+): Promise<ScanReview<T> | { kind: 'add'; item: T; code: string; quantity: number }> {
+  const parsed = parseBarcodeScan(raw)
+  const code = parsed.rescuedFromPrefix ? raw.trim() : parsed.code
+  const error: ScanReview<T> = { kind: 'error', code, items: [], quantity: 1, bindable: false }
+  try {
+    let items = await lookup(code)
+    if (!items) return error
+    let quantity = 1
+    const scale = scaleFallback(parsed)
+    if (items.length === 0 && scale) {
+      items = await lookup(scale.code)
+      if (!items) return error
+      quantity = scale.quantity
+      // A PLU can also be the internal code of an unrelated piece product.
+      items = items.filter(item => /^(кг|kg)\.?$/i.test(item.unit.trim()))
+    }
+    if (!items.length) {
+      const bindable = !parsed.rescuedFromPrefix && parsed.format !== 'SCALE' &&
+        (parsed.format !== 'SKU' || /^\d{6,15}$/.test(code))
+      return { kind: 'missing', code, items, quantity, bindable }
+    }
+    const exact = uniqueScanMatch(items, parsed.rescuedFromPrefix)
+    if (exact) {
+      const stored = exact.barcode?.replace(/\s/g, '')
+      // A legacy SKU + truncated EAN can match several valid GTINs. Ask before selling.
+      const truncated = stored?.length === 15 && stored.startsWith(exact.sku.trim()) &&
+        !parsed.candidates.includes(stored) && !parsed.candidates.includes(stored.slice(0, 13))
+      if (!truncated) return { kind: 'add', item: exact, code, quantity }
+    }
+    return { kind: 'choose', code, items, quantity, bindable: false }
+  } catch {
+    return error
+  }
+}
