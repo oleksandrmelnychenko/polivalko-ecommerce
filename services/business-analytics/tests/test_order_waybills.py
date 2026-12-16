@@ -16,6 +16,18 @@ def page(*rows):
 
 
 class OrderWaybillTests(unittest.TestCase):
+    @patch.dict("os.environ", {"BUSINESS_ANALYTICS_AUTH_SECRET": "internal"})
+    @patch("analytics.server.order_waybills", return_value=(200, {}))
+    def test_configured_sender_requires_auth_and_never_falls_back(self, lookup_order):
+        env = {"REQUEST_METHOD": "GET", "PATH_INFO": "/configured-order-waybills/PV-11"}
+        self.assertEqual(dispatch(env)[0], 401)
+        env["HTTP_X_INTERNAL_AUTH"] = "internal"
+        self.assertEqual(dispatch(env)[0], 503)
+        lookup_order.assert_not_called()
+        env["HTTP_X_NOVA_SENDER_KEY"] = "selected"
+        self.assertEqual(dispatch(env)[0], 200)
+        self.assertEqual(lookup_order.call_args.args[3], "selected")
+
     def setUp(self):
         lookup._months.clear()
         self.addCleanup(lookup._months.clear)

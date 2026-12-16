@@ -38,7 +38,7 @@ internal static class CreateWaybill
 
     public static async Task<IResult> HandleAsync(string number, WaybillRequest request, ClaimsPrincipal user,
         PoliValkoDbContext db, ICatalogReservations reservations, IWaybillRegistry registry,
-        NovaWaybillClient carrier, CancellationToken ct)
+        NovaWaybillClient carrier, NovaSettings settings, CancellationToken ct)
     {
         if (!request.Confirmed || request.Weight is <= 0 or > 30 || request.Length is <= 0 or > 120
             || request.Width is <= 0 or > 120 || request.Height is <= 0 or > 120
@@ -47,6 +47,7 @@ internal static class CreateWaybill
             || request.FirstName.Length > 50 || request.LastName.Length > 50)
             return Error("Перевірте одержувача, вагу, габарити та опис одного місця. Підтвердьте створення ТТН.");
 
+        carrier.Configure(await settings.LoadAsync(ct));
         Order order;
         decimal cod;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))

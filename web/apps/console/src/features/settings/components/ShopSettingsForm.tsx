@@ -1,3 +1,4 @@
+import { NovaSenderPanel } from './NovaSenderPanel'
 import { Button, Switch, Textarea, TextInput } from '@mantine/core'
 import { useHotkeys } from '@mantine/hooks'
 import { IconCalendarEvent, IconDeviceFloppy, IconFileCertificate, IconMapPin, IconPhone, IconShare, IconTruckDelivery } from '@tabler/icons-react'
@@ -28,9 +29,9 @@ import { SpecialDaysEditor } from './SpecialDaysEditor'
 
 const FORM_ID = 'settings-shop-form'
 
-type ShopSectionKey = 'connection' | 'address' | 'specialDays' | 'social' | 'pixel' | 'seller' | 'supplierAvailability'
+type ShopSectionKey = 'connection' | 'address' | 'specialDays' | 'social' | 'pixel' | 'nova' | 'seller' | 'supplierAvailability'
 
-const SECTION_KEYS: readonly ShopSectionKey[] = ['connection', 'address', 'specialDays', 'social', 'pixel', 'seller', 'supplierAvailability']
+const SECTION_KEYS: readonly ShopSectionKey[] = ['connection', 'address', 'specialDays', 'social', 'pixel', 'nova', 'seller', 'supplierAvailability']
 
 type ShopSettingsFormProps = {
   contacts: Contacts
@@ -161,6 +162,13 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
       state: upcoming ? <TableChip dot tone="success" value={`Попереду: ${upcoming}`} /> : <TableChip dot tone="neutral" value="Немає" />,
     },
     { key: 'pixel', name: 'Meta Pixel', hint: 'Вставте ID джерела даних з Meta Events Manager. Після згоди покупця магазин передає перегляди, додавання в кошик, початок оформлення та створені замовлення, включно з післяплатою.', icon: IconShare, state: <TableChip dot value={values.metaPixelEnabled ? 'Увімкнено' : 'Вимкнено'} /> },
+    {
+      key: 'nova',
+      name: 'Нова пошта',
+      hint: 'Перевірка не створює ТТН. Виберіть бізнес-відправника та відділення для відправлень із магазину.',
+      icon: IconTruckDelivery,
+      state: <TableChip dot tone="document" value="ТТН" />,
+    },
     { key: 'social', name: 'Соцмережі', hint: 'Порожнє поле приховує соцмережу. Замініть посилання example.com, щоб увімкнути перехід.', icon: IconShare, state: <FillState filled={filled([c.instagram, c.facebook, c.telegram, c.viber, c.youTube])} total={5} /> },
     {
       key: 'seller',
@@ -215,14 +223,14 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
     <>
       <PageHeader
         title="Магазин"
-        actions={
+        actions={active === 'nova' ? null : (
           <>
             <SettingsDirty dirty={dirty} />
             <Button type="submit" form={FORM_ID} loading={form.busy} disabled={!dirty} leftSection={<IconDeviceFloppy size={16} stroke={1.8} />}>
               Зберегти зміни
             </Button>
           </>
-        }
+        )}
       />
       <form id={FORM_ID} ref={formRef} className="home-workspace shop-workspace settings-form" onSubmit={onSubmit} noValidate aria-label="Налаштування магазину">
         <SettingsSectionList label="Налаштування магазину" active={active} onSelect={select}
@@ -296,6 +304,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
             )}
             {active === 'seller' && textFields('seller', SELLER)}
           </fieldset>
+          {active === 'nova' && <NovaSenderPanel />}
           {active === 'supplierAvailability' && <SupplierAvailabilitySettingsPanel canSave={canSaveSupplierAvailability} />}
         </section>
       </form>

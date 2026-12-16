@@ -10,7 +10,7 @@ internal sealed partial class NovaWaybillClient(HttpClient http, IConfiguration 
 {
     private readonly IConfiguration sender = configuration.GetSection("NovaSender");
     private static readonly JsonSerializerOptions Wire = new();
-    private readonly string? apiKey = string.IsNullOrWhiteSpace(configuration["NovaSender:Key"])
+    private string? apiKey = string.IsNullOrWhiteSpace(configuration["NovaSender:Key"])
         ? configuration["NOVAPOSHTA_SENDER_API_KEY"] : configuration["NovaSender:Key"];
     public bool Ready => !string.IsNullOrWhiteSpace(apiKey);
     internal bool ExplicitSender => !string.IsNullOrWhiteSpace(sender["Phone"])

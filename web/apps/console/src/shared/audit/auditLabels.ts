@@ -22,6 +22,7 @@ export const entityTypeLabel: Record<string, string> = {
   Banner: 'Банер',
   SiteHome: 'Головна сторінка',
   SeoTemplates: 'Меташаблони',
+  NovaSender: 'Відправник Нової пошти',
   ShopSettings: 'Налаштування магазину',
   DeliverySettings: 'Налаштування доставки',
   NotificationSettings: 'Налаштування сповіщень',
@@ -265,6 +266,7 @@ export const actionLabel: Record<string, string> = {
   'content.service_direction_updated': 'Змінено напрям послуг',
   'delivery.pickup_point_updated': 'Змінено точку самовивозу',
   // Налаштування
+  'settings.nova_sender_updated': 'Змінено відправника Нової пошти',
   'settings.shop_updated': 'Змінено налаштування магазину',
   'delivery.settings_updated': 'Змінено налаштування доставки',
   'settings.notifications_updated': 'Змінено налаштування сповіщень',

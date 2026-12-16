@@ -1,3 +1,6 @@
+import { Link } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { Skeleton } from '@mantine/core'
 import type { ApiQuery } from '@/shared/api/useApiQuery'
 import type { NovaPoshtaStatus } from '../api/integrationApi'
@@ -5,6 +8,7 @@ import { countFormat, novaPoshtaModeLabel } from '../lib/labels'
 import { ListError } from '@/shared/ui/ListError'
 
 export function NovaPoshtaCard({ np }: { np: ApiQuery<NovaPoshtaStatus> }) {
+  const { can } = usePermissions()
   const data = np.data
   const failed = np.status === 'error' || np.status === 'forbidden'
 
@@ -35,6 +39,9 @@ export function NovaPoshtaCard({ np }: { np: ApiQuery<NovaPoshtaStatus> }) {
         <ListError problem={np.problem} onRetry={np.reload} />
       ) : (
         <Skeleton height={64} radius={10} />
+      )}
+      {can(PermissionKeys.Settings.ManageShop) && (
+        <Link to="/settings/shop?section=nova">Налаштувати відправника ТТН</Link>
       )}
     </section>
   )

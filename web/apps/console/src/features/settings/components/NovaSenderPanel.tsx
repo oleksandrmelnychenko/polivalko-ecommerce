@@ -1,0 +1,132 @@
+import { Alert, Button, PasswordInput, Select, Stack, Text } from '@mantine/core'
+import { useDebouncedValue } from '@mantine/hooks'
+import { useState } from 'react'
+import type { components } from '@polivalko/shared/api/schema'
+import { api } from '@/shared/api/client'
+import { withCsrf } from '@/shared/api/csrf'
+import { problemMessage } from '@/shared/api/problem'
+import { useApiQuery } from '@/shared/api/useApiQuery'
+
+const path = '/api/v1/console/settings/shop/nova'
+type Choice = components['schemas']['NovaSenderOption']
+
+export function NovaSenderPanel() {
+  const status = useApiQuery('nova-sender', signal => api.GET(path, { signal, cache: 'no-store' }))
+  const [key, setKey] = useState('')
+  const [choices, setChoices] = useState<Choice[]>([])
+  const [sender, setSender] = useState<string | null>(null)
+  const [busy, setBusy] = useState<'check' | 'save' | null>(null)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [search, setSearch] = useState('Буча')
+  const [query] = useDebouncedValue(search.trim(), 300)
+  const [city, setCity] = useState<Choice | null>(null)
+  const [branch, setBranch] = useState<Choice | null>(null)
+  const [filter, setFilter] = useState('')
+  const [q] = useDebouncedValue(filter.trim(), 300)
+  const checked = choices.length > 0
+  const cities = useApiQuery('nova-cities:' + query, signal =>
+    api.GET('/api/v1/delivery/np/settlements', { params: { query: { q: query } }, signal }),
+  { enabled: checked && !city && query.length >= 2 })
+  const branches = useApiQuery('nova-branches:' + city?.id + ':' + q, signal =>
+    api.GET('/api/v1/delivery/np/warehouses', { params: { query: { settlementRef: city?.id ?? '', type: 'branch', q, limit: 100 } }, signal }),
+  { enabled: checked && !!city && !branch })
+
+  async function run(action: 'check' | 'save') {
+    if (busy) return
+    setBusy(action)
+    setError('')
+    setSaved(false)
+    try {
+      const apiKey = key.trim() || null
+      if (action === 'check') {
+        setChoices([])
+        setSender(null)
+        const result = await withCsrf(headers => api.POST('/api/v1/console/settings/shop/nova/check', { headers, body: { apiKey } }))
+        if (!result.data?.length) return setError(problemMessage(result.error, 'Немає доступних відправників.'))
+        setChoices(result.data)
+        if (result.data.length === 1) setSender(result.data[0].id)
+      } else {
+        const result = await withCsrf(headers => api.PUT(path, { headers, body: {
+          apiKey, senderId: sender, warehouseRef: branch?.id ?? null,
+        } }))
+        if (!result.data) return setError(problemMessage(result.error, 'Зміни не збережено.'))
+        setKey('')
+        setChoices([])
+        setSaved(true)
+        status.setData(result.data)
+        setCity(null)
+        setBranch(null)
+        setFilter('')
+        setSearch('Буча')
+      }
+    } catch {
+      setError('Не вдалося отримати відповідь. Оновіть налаштування і перевірте стан підключення.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Stack gap="md" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+      {status.data?.sender ? <Alert color="blue" title="Відправник для ТТН">
+        {status.data.sender}<br />{status.data.branch}
+      </Alert> : status.problem ? <Alert color="red">Не вдалося прочитати налаштування. <Button type="button" variant="subtle" onClick={status.reload}>Повторити</Button></Alert>
+        : <Text size="sm">{status.isFetching ? 'Завантаження…' : status.data?.hasKey ? 'Використовується серверний ключ. Перевірте доступ до ФОП.' : 'Відправника ще не налаштовано.'}</Text>}
+      <PasswordInput label="API-ключ бізнес-кабінету Нової пошти" autoComplete="new-password" maxLength={256}
+        description={status.data?.hasKey ? 'Залиште порожнім для поточного ключа. Новий замінить його лише після збереження.' : 'Введіть ключ кабінету ФОП із підключеним «Контролем оплати» NovaPay.'}
+        value={key} disabled={!!busy} onChange={event => {
+          setKey(event.currentTarget.value)
+          setChoices([])
+          setSender(null)
+          setCity(null)
+          setBranch(null)
+          setFilter('')
+          setSearch('Буча')
+          setSaved(false)
+          setError('')
+        }} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} />
+      <Button type="button" variant="light" loading={busy === 'check'} disabled={!!busy || (!key.trim() && !status.data?.hasKey)}
+        onClick={() => void run('check')}>Перевірити підключення</Button>
+      {checked && <>
+        <Text size="sm" c="green">Підключено. «Контроль оплати» доступний для відправників у списку.</Text>
+        <Select label="Відправник і контактна особа" data={choices.map(c => ({ value: c.id, label: c.label }))}
+          value={sender} onChange={setSender} disabled={!!busy} allowDeselect={false} />
+        {sender && <Text size="sm">{choices.find(c => c.id === sender)?.label}</Text>}
+        {city ? <div>
+          <Text size="sm" fw={500}>Місто відправлення</Text>
+          <Text size="sm">{city.label}</Text>
+          <Button type="button" size="compact-sm" variant="subtle" disabled={!!busy} onClick={() => {
+            setCity(null)
+            setBranch(null)
+            setSearch('')
+            setFilter('')
+            setError('')
+          }}>Змінити місто</Button>
+        </div> : <Select label="Місто відправлення" placeholder="Введіть від двох літер" searchable
+          searchValue={search} onSearchChange={setSearch} value={null} disabled={!!busy}
+          filter={({ options }) => options}
+          data={search.trim() === query && query.length >= 2 ? (cities.data ?? []).map(c => ({ value: c.ref, label: c.name + ', ' + c.area })) : []}
+          onChange={(id, option) => { if (id && option) setCity({ id, label: option.label }) }}
+          nothingFoundMessage={cities.isFetching ? 'Шукаємо…' : cities.problem ? 'Довідник недоступний' : 'Введіть назву міста'} />}
+        {city && (branch ? <div>
+          <Text size="sm" fw={500}>Відділення відправлення</Text>
+          <Text size="sm">{branch.label}</Text>
+          <Button type="button" size="compact-sm" variant="subtle" disabled={!!busy} onClick={() => {
+            setBranch(null)
+            setFilter('')
+            setError('')
+          }}>Змінити відділення</Button>
+        </div> : <Select label="Відділення відправлення" placeholder="Номер або адреса" searchable
+          value={null} onChange={(id, option) => { if (id && option) setBranch({ id, label: option.label }) }} disabled={!!busy}
+          onSearchChange={setFilter} filter={({ options }) => options}
+          data={q === filter.trim() ? (branches.data ?? []).filter(w => w.type === 'branch').map(w => ({ value: w.ref, label: w.name + ' · ' + w.address })) : []}
+          nothingFoundMessage={branches.isFetching ? 'Шукаємо…' : branches.problem ? 'Довідник недоступний' : 'Відділень не знайдено'} />)}
+        <Button type="button" loading={busy === 'save'} disabled={!sender || !city || !branch || !!busy}
+          onClick={() => void run('save')}>Зберегти відправника</Button>
+      </>}
+      {error && <Alert color="red" role="alert">{error}</Alert>}
+      {saved && <Alert color="green">Відправника збережено. Нові ТТН використовуватимуть ці налаштування.</Alert>}
+    </Stack>
+  )
+}

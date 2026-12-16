@@ -18,8 +18,18 @@ namespace PoliValko.Console.Features.Analytics;
 internal sealed record OrderWaybillDto(string Number, DateOnly Date);
 internal sealed record OrderWaybillsDto(string Status, IReadOnlyList<OrderWaybillDto>? Waybills);
 
-internal sealed class BusinessAnalyticsClient(HttpClient http) : PoliValko.Ordering.Contracts.IWaybillRegistry
+internal sealed class BusinessAnalyticsClient(HttpClient http, PoliValko.Ordering.Contracts.INovaRegistryKey? nova = null) : PoliValko.Ordering.Contracts.IWaybillRegistry
 {
+    private async Task UseSenderAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (nova is null || await nova.RegistryKeyAsync(ct) is not { } key) return;
+        if (!http.DefaultRequestHeaders.Contains("X-Internal-Auth") ||
+            http.BaseAddress is not { } uri || (uri.Scheme != "https" && !uri.IsLoopback && uri.Host != "business-analytics"))
+            throw new HttpRequestException("Private registry unavailable");
+        request.RequestUri = new Uri("configured-" + request.RequestUri!.OriginalString, UriKind.Relative);
+        request.Headers.Add("X-Nova-Sender-Key", key);
+    }
+
     public async Task<string[]?> FindAsync(string number, CancellationToken ct)
     {
         if (http.BaseAddress is null) return null;
@@ -27,8 +37,12 @@ internal sealed class BusinessAnalyticsClient(HttpClient http) : PoliValko.Order
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
         try
         {
-            var result = await http.GetFromJsonAsync<OrderWaybillsDto>(
-                "order-waybills/" + Uri.EscapeDataString(number) + "?refresh=true", timeout.Token);
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                "order-waybills/" + Uri.EscapeDataString(number) + "?refresh=true");
+            await UseSenderAsync(request, timeout.Token);
+            using var response = await http.SendAsync(request, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<OrderWaybillsDto>(timeout.Token);
             return result is { Status: "complete", Waybills: { } bills } ? bills.Select(b => b.Number).ToArray() : null;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
@@ -194,6 +208,7 @@ internal sealed class BusinessAnalyticsClient(HttpClient http) : PoliValko.Order
         using var request = new HttpRequestMessage(new HttpMethod(context.Request.Method), path + effectiveQuery);
         try
         {
+            if (path.StartsWith("order-waybills/", StringComparison.Ordinal)) await UseSenderAsync(request, ct);
             if (path == "policy")
             {
                 const int limit = 16384;

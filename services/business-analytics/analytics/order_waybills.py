@@ -80,7 +80,7 @@ def find_waybills(number, placed, today, key, refresh=False):
     ]}
 
 
-def order_waybills(number, today, refresh=False):
+def order_waybills(number, today, refresh=False, key=None):
     number = (number or "").strip().upper()
     if not ORDER_NUMBER.fullmatch(number):
         return 404, {"title": "Замовлення не знайдено"}
@@ -93,4 +93,4 @@ def order_waybills(number, today, refresh=False):
         return 404, {"title": "Замовлення не знайдено"}
     if order["delivery_method"] not in ("NovaPoshta", "NovaPoshtaCourier", "nova_poshta", "nova_poshta_courier"):
         return 200, {"status": "not_applicable", "waybills": None}
-    return 200, find_waybills(number, order["placed"], today, sender_api_key(), refresh)
+    return 200, find_waybills(number, order["placed"], today, key if key is not None else sender_api_key(), refresh)

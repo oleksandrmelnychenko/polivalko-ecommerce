@@ -499,12 +499,17 @@ def dispatch(env):
         if len(body) != size:
             raise ValueError("Неповне тіло запиту")
         return 200, organic.collect(json.loads(body.decode("utf-8"), parse_constant=_reject_json_constant), now().date())
-    if route[0] == "GET" and route[1].startswith("/order-waybills/"):
+    if route[0] == "GET" and route[1].startswith(("/order-waybills/", "/configured-order-waybills/")):
         q = _parse_query(env, max_fields=3)
         if set(q) - {"refresh"}:
             raise ValueError("Некоректний запит перевірки ТТН")
         refresh = _parse_refresh(q)
         try:
+            if route[1].startswith("/configured-order-waybills/"):
+                key = env.get("HTTP_X_NOVA_SENDER_KEY")
+                if not os.environ.get("BUSINESS_ANALYTICS_AUTH_SECRET", "").strip() or not key:
+                    return 503, {"title": "Реєстр відправника недоступний"}
+                return order_waybills(route[1].removeprefix("/configured-order-waybills/"), now().date(), refresh, key)
             return order_waybills(route[1].removeprefix("/order-waybills/"), now().date(), refresh)
         except Exception as exc:
             logger.error("Order shipment lookup unavailable (%s)", type(exc).__name__)

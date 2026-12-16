@@ -41,7 +41,7 @@ public sealed class WaybillTests(ApiFactory api)
         {
             var result = await CreateWaybill.HandleAsync(order.Number, input, new ClaimsPrincipal(),
                 services.GetRequiredService<PoliValkoDbContext>(), services.GetRequiredService<ICatalogReservations>(),
-                handler, client, Ct);
+                handler, client, services.GetRequiredService<NovaSettings>(), Ct);
             return ((IStatusCodeHttpResult)result).StatusCode;
         });
 

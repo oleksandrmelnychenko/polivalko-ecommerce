@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, GridIcon } from "@polivalko/shared/ui/icons";
 import { CategoryPicture, containsCategory } from "./mega-column";
+import type { contactPhones } from "../lib/contact-phones";
 import type { MenuCategory } from "../lib/menu-category";
 
 import { GardenServicesIcon } from "@polivalko/shared/ui/service-icon";
@@ -19,7 +20,7 @@ const ServiceMenuLinks = dynamic(() => import("./service-menu-links").then((m) =
 type Panel = "catalog" | "services";
 type MenuState = { panel: Panel; pinned: boolean } | null;
 
-export function MainNav({ categories, links, mobilePages, services }: { categories: MenuCategory[]; links: NavLink[]; mobilePages: NavLink[]; services: ServiceNavLink[] }) {
+export function MainNav({ phones, categories, links, mobilePages, services }: { phones: ReturnType<typeof contactPhones>; categories: MenuCategory[]; links: NavLink[]; mobilePages: NavLink[]; services: ServiceNavLink[] }) {
   const pathname = usePathname();
   const current = categories.find(category => containsCategory(category, pathname));
   const [selected, setSelected] = useState("");
@@ -126,7 +127,7 @@ export function MainNav({ categories, links, mobilePages, services }: { categori
         ) : <NavItemLink key={link.href} {...link} />)}
       </ul>
     </nav>
-    <MobileMenu categories={categories} pages={mobilePages} services={services} />
+    <MobileMenu phones={phones} categories={categories} pages={mobilePages} services={services} />
     </>
   );
 }

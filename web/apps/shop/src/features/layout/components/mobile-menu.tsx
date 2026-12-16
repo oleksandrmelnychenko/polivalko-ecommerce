@@ -1,10 +1,12 @@
 "use client";
 
+import { PhoneLink } from "./phone-link";
 import dynamic from "next/dynamic";
 import Link from "@/shared/ui/idle-link";
 import { useRef, useState, type MouseEvent, type ReactNode, type ToggleEvent } from "react";
 import { usePathname } from "next/navigation";
 import { CategoryPicture, containsCategory } from "./mega-column";
+import type { contactPhones } from "../lib/contact-phones";
 import type { MenuCategory } from "../lib/menu-category";
 import { ArrowRightIcon, ChevronDownIcon, CloseIcon } from "@polivalko/shared/ui/icons";
 
@@ -34,7 +36,7 @@ function MenuSection({ className, current, heading, children }: {
   );
 }
 
-export function MobileMenu({ categories, pages, services }: { categories: MenuCategory[]; pages: NavLink[]; services: ServiceNavLink[] }) {
+export function MobileMenu({ phones, categories, pages, services }: { phones: ReturnType<typeof contactPhones>; categories: MenuCategory[]; pages: NavLink[]; services: ServiceNavLink[] }) {
   const menu = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState(false);
   const pathname = usePathname();
@@ -94,6 +96,7 @@ export function MobileMenu({ categories, pages, services }: { categories: MenuCa
           </ul>
         </nav>
         <div className="mega__foot">
+          {phones.map(phone => <PhoneLink key={phone.dial} phone={phone} />)}
           <nav aria-label="Покупцям" className="mega__pages">
             {pages.filter(p => !services.length || p.href !== "/services").map((p) => (
               <Link key={p.href} href={p.href}>

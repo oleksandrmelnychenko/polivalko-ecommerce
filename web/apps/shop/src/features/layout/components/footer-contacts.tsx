@@ -1,3 +1,4 @@
+import { PhoneLink } from "./phone-link";
 import { connection } from "next/server";
 import Link from "@/shared/ui/idle-link";
 import { getContacts, getSeller, activeSocialLinks, SpecialDays, SocialLinksList } from "@/features/content/server";
@@ -15,8 +16,8 @@ export async function FooterContacts() {
     <>
       <ul className="footer__contacts">
         {contacts?.email && <li className="footer__email"><a href={"mailto:" + contacts.email}>{contacts.email}</a></li>}
-        {contactPhones(contacts).map(({ label, number, dial }) => (
-          <li className="footer__phone" key={dial}><PhoneIcon /><a href={`tel:${dial}`} aria-label={`${label}: ${number}`}>{number}</a></li>
+        {contactPhones(contacts).map(phone => (
+          <li className="footer__phone" key={phone.dial}><PhoneIcon /><PhoneLink phone={phone} /></li>
         ))}
         {contacts?.schedule && (
           <li>

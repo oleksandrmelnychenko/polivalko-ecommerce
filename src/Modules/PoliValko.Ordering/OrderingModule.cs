@@ -57,6 +57,8 @@ public static class OrderingModule
         services.AddHostedService<Jobs.UnpaidOrderExpiryJob>();
 
     public static IServiceCollection AddOrderingHttp(this IServiceCollection services) => services
+        .AddScoped<NovaSettings>()
+        .AddScoped<INovaRegistryKey>(sp => sp.GetRequiredService<NovaSettings>())
         .AddHostedService<NovaSenderCheck>()
         .AddScoped<OrderWriter>()
         .AddScoped<OrderMail>()

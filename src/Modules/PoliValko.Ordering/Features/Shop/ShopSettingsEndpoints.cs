@@ -1,3 +1,4 @@
+using PoliValko.Ordering.Features.Console.Orders;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -18,6 +19,12 @@ internal static class ShopSettingsEndpoints
         shop.MapPut(string.Empty, SaveShopSettings.HandleAsync)
             .WithName("ConsoleSaveShopSettings")
             .WithSummary("Зміна реквізитів продавця (оферта, замовлення, підвал сайту) й особливих днів графіка");
+
+        shop.MapGet("/nova", NovaSettingsEndpoints.GetAsync).WithName("GetNovaSenderSettings");
+        shop.MapPost("/nova/check", NovaSettingsEndpoints.RunAsync).WithName("CheckNovaSender")
+            .Produces<NovaSenderOption[]>().ProducesProblem(422);
+        shop.MapPut("/nova", NovaSettingsEndpoints.RunAsync).WithName("SaveNovaSender")
+            .Produces<NovaSenderStatus>().ProducesProblem(422);
 
         return console;
     }

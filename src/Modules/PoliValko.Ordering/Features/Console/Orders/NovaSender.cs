@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -54,8 +55,18 @@ internal sealed partial class NovaWaybillClient
         }
     }
 
+    private static bool IsBusiness(JsonElement party)
+    {
+        var form = Letters(Field(party, "OwnershipFormDescription"));
+        var name = Letters(Field(party, "Description"));
+        return form is "ФОП" or "ФІЗИЧНАОСОБАПІДПРИЄМЕЦЬ" || name.Length > 0 && name != PersonName(party)
+            || Field(party, "CounterpartyType") == "Organization";
+    }
+
     internal async Task<NovaSender> ResolveAsync(CancellationToken ct, string fingerprint = ContactFingerprint)
     {
+        if (configured is not null)
+            return (await VerifyAsync(configured.SenderId, configured.Origin.Warehouse, ct)).Origin;
         if (ExplicitSender) return new(sender["City"]!, sender["Warehouse"]!, sender["Party"]!, sender["Contact"]!, sender["Phone"]!);
         var offices = await QueryAsync("Address", "getWarehouses", new { CityName = "Буча", WarehouseId = "1" }, ct)
             ?? throw new InvalidDataException("warehouse-request");
@@ -78,9 +89,7 @@ internal sealed partial class NovaWaybillClient
         {
             var name = PersonName(party);
             var type = Field(party, "CounterpartyType");
-            var form = Letters(Field(party, "OwnershipFormDescription"));
-            var business = form is "ФОП" or "ФІЗИЧНАОСОБАПІДПРИЄМЕЦЬ" || Letters(Field(party, "Description")) != name
-                && Field(party, "Description").Length > 0 || type == "Organization";
+            var business = IsBusiness(party);
             if (type != "PrivatePerson") privateOnly = false;
             if (name.Length == 0) continue;
             var partyRef = Reference(party);
@@ -109,15 +118,19 @@ internal sealed partial class NovaWaybillClient
 }
 
 // Read-only check on API startup. Never create a contact or a waybill here.
-internal sealed class NovaSenderCheck(NovaWaybillClient carrier, ILogger<NovaSenderCheck> logger) : BackgroundService
+internal sealed class NovaSenderCheck(IServiceScopeFactory scopes, ILogger<NovaSenderCheck> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!carrier.Ready || carrier.ExplicitSender) return;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(45));
+            await using var scope = scopes.CreateAsyncScope();
+            var carrier = scope.ServiceProvider.GetRequiredService<NovaWaybillClient>();
+            var settings = scope.ServiceProvider.GetRequiredService<NovaSettings>();
+            var saved = await settings.LoadAsync(timeout.Token);
+            if (saved != null || !carrier.Ready || carrier.ExplicitSender) return;
             await carrier.ResolveAsync(timeout.Token);
             logger.LogInformation("NovaSenderCheck verified branch, business, payment control and contact");
         }

@@ -1,3 +1,4 @@
+import { PhoneLink } from "./phone-link";
 import { connection } from "next/server";
 import Link from "@/shared/ui/idle-link";
 import { activeSocialLinks, getContacts, SocialLinksList } from "@/features/content/server";
@@ -9,7 +10,7 @@ export async function HeaderTopbar() {
   const contacts = await getContacts().catch(() => null);
   const socials = activeSocialLinks(contacts);
   const city = contacts?.address?.split(",")[0]?.trim();
-  const phones = contactPhones({ storePhone: contacts?.storePhone, schedule: contacts?.schedule });
+  const phones = contactPhones(contacts);
   if (!city && phones.length === 0 && socials.length === 0) return null;
   return (
     <div className="site-header__top" data-nosnippet="">
@@ -26,12 +27,8 @@ export async function HeaderTopbar() {
           {socials.length > 0 && (
             <SocialLinksList links={socials} iconsOnly />
           )}
-          {phones.map(({ label, number, dial, schedule }) => (
-            <span className="site-header__phone" key={dial}>
-              <a href={`tel:${dial}`} aria-label={`${label}: ${number}`}>{number}</a>
-              {schedule && <small title={schedule}>{schedule}</small>}
-            </span>
-          ))}
+          {phones.map(phone => <PhoneLink key={phone.dial} phone={phone} />)}
+          {contacts?.schedule && <small className="site-header__schedule">{contacts.schedule}</small>}
         </div>
       </div>
     </div>
