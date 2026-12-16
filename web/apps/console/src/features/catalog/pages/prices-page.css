@@ -78,10 +78,6 @@
   min-width: 0;
 }
 
-.prices-filters-popover {
-  max-width: calc(100vw - 24px);
-}
-
 .prices-formula-bar {
   display: flex;
   flex: 0 0 auto;

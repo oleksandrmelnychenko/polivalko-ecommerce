@@ -88,6 +88,7 @@ import {
   type PricesSortKey,
 } from '../lib/priceFilters'
 import { productHref, productName } from '../lib/productFilters'
+import '@/shared/ui/filter-bar.css'
 import './prices-page.css'
 
 type AdjustChange = components['schemas']['AdjustUpstreamPriceChange']
@@ -1202,6 +1203,7 @@ export function PricesPage() {
                 onChange={setFiltersOpen}
                 width={500}
                 position="bottom-start"
+                middlewares={{ shift: { crossAxis: true, padding: 8 } }}
                 shadow="md"
                 withinPortal
                 trapFocus={false}
@@ -1219,7 +1221,7 @@ export function PricesPage() {
                     Фільтри
                   </Button>
                 </Popover.Target>
-                <Popover.Dropdown className="prices-filters-popover">
+                <Popover.Dropdown className="app-filter-popover-dropdown">
                   <Group justify="space-between" mb="xs">
                     <Text size="sm" fw={600}>Фільтри та сортування</Text>
                     {hasFilters ? (
