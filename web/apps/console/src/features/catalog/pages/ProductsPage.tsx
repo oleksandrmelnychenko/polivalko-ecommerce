@@ -18,7 +18,7 @@ import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setProductsAvailabilityMode, setProductsEdited, setProductsVisibility, type BulkProductsRequest, type ProductAvailabilityMode, type ProductRow } from '../api/catalogApi'
 import { getBrands, getLabels } from '../api/dictionariesApi'
 import { listEmptyText } from '../components/ListEmpty'
-import { ProductsBulkBar, type BulkQuickAction } from '../components/ProductsBulkBar'
+import { ProductsBulkMenu, type BulkQuickAction } from '../components/ProductsBulkBar'
 import type { RemovalAction } from '../api/catalogApi'
 import type { BulkAction } from '../components/ProductsBulkDialog'
 import { mobileProductsColumns, productsColumns } from '../components/productsColumns'
@@ -106,18 +106,27 @@ export function ProductsPage() {
   const failed = products.status === 'error' || products.status === 'forbidden'
   const rows = useMemo(() => (failed ? [] : (page?.items ?? [])), [failed, page])
   const rowIds = useMemo(() => rows.map(getRowId), [rows])
-  const { selected, select, clear: clearSelection } = usePageSelection(params.toString(), rowIds)
+  const { selected, select, clear: clearSelection } = usePageSelection(params.toString(), rowIds, 'catalog-products')
   const [pending, setPending] = useState<BulkQuickAction | null>(null)
   const [bulkAction, setBulkAction] = useState<BulkAction | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [labelsOpen, setLabelsOpen] = useState(false)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
 
   const onRowClick = useCallback((row: ProductRow) => navigate({ pathname: productHref(row.id), search }, { state: { fromProductList: true } }), [navigate, search])
   const rowLabels = useMemo(() => new Map(rows.map((row) => [row.id, productName(row)])), [rows])
   const canDelete = can(PermissionKeys.Catalog.DeleteProducts)
   const canSelect = !state.archived || canDelete
+  const handleListContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!canSelect || selected.size === 0) return
+      event.preventDefault()
+      setContextMenu({ x: event.clientX, y: event.clientY })
+    },
+    [canSelect, selected.size],
+  )
   const [removal, setRemoval] = useState<{ action: RemovalAction; items: { id: string; label: string }[] } | null>(null)
   const tableSelection = useMemo(
     () =>
@@ -323,40 +332,54 @@ export function ProductsPage() {
         />
 
         <ListPageBody>
-          {view === 'tiles' ? (
-            <ProductsTiles
-              rows={rows}
-              isLoading={products.isLoading}
-              isFetching={products.isFetching}
-              skeletons={state.pageSize}
-              emptyText={emptyText}
-              selection={tableSelection}
-            />
-          ) : (
-            <DataTable
-              ariaLabel="Товари"
-              columns={compactList ? mobileProductsColumns : productsColumns}
-              data={rows}
-              density={compactList ? 'normal' : 'compact'}
-              getRowId={getRowId}
-              isLoading={products.isLoading}
-              isFetching={products.isFetching}
-              minWidth={0}
-              height="100%"
-              manualSorting
-              sorting={sorting}
-              onSortingChange={(next) => update({ sort: sortingToProductSort(next) })}
-              onRowClick={onRowClick}
-              selection={tableSelection}
-              emptyText={emptyText}
-              footer={pager}
-            />
-          )}
+          <div className="products-list-surface" onContextMenu={handleListContextMenu}>
+            {view === 'tiles' ? (
+              <ProductsTiles
+                rows={rows}
+                isLoading={products.isLoading}
+                isFetching={products.isFetching}
+                skeletons={state.pageSize}
+                emptyText={emptyText}
+                selection={tableSelection}
+              />
+            ) : (
+              <DataTable
+                ariaLabel="Товари"
+                columns={compactList ? mobileProductsColumns : productsColumns}
+                data={rows}
+                density={compactList ? 'normal' : 'compact'}
+                getRowId={getRowId}
+                isLoading={products.isLoading}
+                isFetching={products.isFetching}
+                minWidth={0}
+                height="100%"
+                manualSorting
+                sorting={sorting}
+                onSortingChange={(next) => update({ sort: sortingToProductSort(next) })}
+                onRowClick={onRowClick}
+                selection={tableSelection}
+                emptyText={emptyText}
+                footer={
+                  selected.size > 0 ? (
+                    <>
+                      <span className="catalog-bulk-hint">
+                        Вибрано: <b>{selected.size}</b> · ПКМ для дій
+                      </span>
+                      {pager}
+                    </>
+                  ) : (
+                    pager
+                  )
+                }
+              />
+            )}
+          </div>
         </ListPageBody>
       </div>
 
-      {selected.size > 0 ? (
-        <ProductsBulkBar
+      {contextMenu && selected.size > 0 ? (
+        <ProductsBulkMenu
+          position={contextMenu}
           count={selected.size}
           pending={pending}
           canEdit={canEdit}
@@ -372,6 +395,7 @@ export function ProductsPage() {
           onEdited={(edited) => void setEditedBulk(edited)}
           onAction={openBulk}
           onClear={clearSelection}
+          onClose={() => setContextMenu(null)}
         />
       ) : null}
 

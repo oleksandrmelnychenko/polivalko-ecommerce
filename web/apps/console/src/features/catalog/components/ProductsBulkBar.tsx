@@ -1,12 +1,13 @@
-import { Button } from '@mantine/core'
-import { IconArchive, IconTrash, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTruckDelivery, IconX } from '@tabler/icons-react'
-import { ListPageFooter } from '@/shared/ui/ListPage'
+import { IconArchive, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTrash, IconTruckDelivery, IconX } from '@tabler/icons-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { BulkAction } from './ProductsBulkDialog'
 import './catalog.css'
 
 export type BulkQuickAction = 'show' | 'hide' | 'markEdited' | 'clearEdited'
 
-type ProductsBulkBarProps = {
+type ProductsBulkMenuProps = {
+  position: { x: number; y: number }
   count: number
   pending: BulkQuickAction | null
   canEdit: boolean
@@ -19,9 +20,11 @@ type ProductsBulkBarProps = {
   onEdited: (edited: boolean) => void
   onAction: (action: BulkAction) => void
   onClear: () => void
+  onClose: () => void
 }
 
-export function ProductsBulkBar({
+export function ProductsBulkMenu({
+  position,
   count,
   pending,
   canEdit,
@@ -34,89 +37,131 @@ export function ProductsBulkBar({
   onEdited,
   onAction,
   onClear,
-}: ProductsBulkBarProps) {
+  onClose,
+}: ProductsBulkMenuProps) {
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const [coords, setCoords] = useState(position)
   const busy = pending !== null
-  return (
-    <ListPageFooter>
-      <div className="catalog-bulk-bar" role="region" aria-label="Дії з вибраними товарами">
-        <span className="catalog-bulk-count">
-          <b>{count}</b> вибрано
-        </span>
-        <Button size="sm" variant={canEdit ? 'default' : 'filled'} leftSection={<IconPrinter size={16} stroke={1.8} />} disabled={busy} onClick={onPrintLabels}>
-          Друк цінників
-        </Button>
-        {canEdit ? (
-          <>
-            <Button size="sm" leftSection={<IconEye size={16} stroke={1.8} />} disabled={busy && pending !== 'show'} loading={pending === 'show'} onClick={() => onVisible(true)}>
-              Показати на сайті
-            </Button>
-            <Button
-              size="sm"
-              variant="default"
-              leftSection={<IconEyeOff size={16} stroke={1.8} />}
-              disabled={busy && pending !== 'hide'}
-              loading={pending === 'hide'}
-              onClick={() => onVisible(false)}
-            >
-              Приховати
-            </Button>
-            <Button
-              size="sm"
-              variant="default"
-              leftSection={<IconCheck size={16} stroke={1.8} />}
-              disabled={busy && pending !== 'markEdited'}
-              loading={pending === 'markEdited'}
-              onClick={() => onEdited(true)}
-            >
-              Позначити відредагованими
-            </Button>
-            <Button
-              size="sm"
-              variant="default"
-              leftSection={<IconEditOff size={16} stroke={1.8} />}
-              disabled={busy && pending !== 'clearEdited'}
-              loading={pending === 'clearEdited'}
-              onClick={() => onEdited(false)}
-            >
-              Зняти позначку
-            </Button>
-            <Button size="sm" variant="default" leftSection={<IconTruckDelivery size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('availabilityMode')}>
-              Режим наявності
-            </Button>
-            <Button size="sm" variant="default" leftSection={<IconCategory size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('category')}>
-              Призначити категорію
-            </Button>
-            {canBrand ? (
-              <Button size="sm" variant="default" leftSection={<IconTrademark size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('brand')}>
-                Призначити бренд
-              </Button>
-            ) : null}
-            {canLabels ? (
-              <>
-                <Button size="sm" variant="default" leftSection={<IconTag size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('addLabel')}>
-                  Додати мітку
-                </Button>
-                <Button size="sm" variant="default" leftSection={<IconTagOff size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('removeLabel')}>
-                  Зняти мітку
-                </Button>
-              </>
-            ) : null}
-          </>
-        ) : null}
-        {canEdit ? (
-          <Button size="sm" variant="default" leftSection={<IconArchive size={16} />} disabled={busy} onClick={() => onRemove('archive')}>
-            В архів
-          </Button>
-        ) : null}
-        {canDelete ? (
-          <Button size="sm" variant="light" color="red" leftSection={<IconTrash size={16} />} disabled={busy} onClick={() => onRemove('delete')}>
-            Видалити назавжди
-          </Button>
-        ) : null}
-        <Button size="sm" variant="subtle" color="gray" leftSection={<IconX size={15} />} disabled={busy} onClick={onClear}>
-          Зняти вибір
-        </Button>
+
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const pad = 8
+    const x = Math.max(pad, Math.min(position.x, window.innerWidth - rect.width - pad))
+    const y = Math.max(pad, Math.min(position.y, window.innerHeight - rect.height - pad))
+    setCoords({ x, y })
+  }, [position])
+
+  useEffect(() => {
+    function handlePointerDown(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) onClose()
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('mousedown', handlePointerDown)
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('resize', onClose)
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown)
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('resize', onClose)
+    }
+  }, [onClose])
+
+  function run(fn: () => void) {
+    onClose()
+    fn()
+  }
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      className="catalog-context-menu"
+      role="menu"
+      aria-label="Дії з вибраними товарами"
+      style={{ left: coords.x, top: coords.y }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div className="catalog-context-header">
+        <span>Вибрано: <b>{count}</b></span>
       </div>
-    </ListPageFooter>
+
+      <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(onPrintLabels)}>
+        <IconPrinter size={15} stroke={1.8} />
+        <span>Друк цінників</span>
+      </button>
+
+      {canEdit ? (
+        <>
+          <div className="catalog-context-divider" />
+          <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onVisible(true))}>
+            <IconEye size={15} stroke={1.8} />
+            <span>Показати на сайті</span>
+          </button>
+          <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onVisible(false))}>
+            <IconEyeOff size={15} stroke={1.8} />
+            <span>Приховати</span>
+          </button>
+          <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onEdited(true))}>
+            <IconCheck size={15} stroke={1.8} />
+            <span>Позначити відредагованими</span>
+          </button>
+          <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onEdited(false))}>
+            <IconEditOff size={15} stroke={1.8} />
+            <span>Зняти позначку</span>
+          </button>
+          <div className="catalog-context-divider" />
+          <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onAction('availabilityMode'))}>
+            <IconTruckDelivery size={15} stroke={1.8} />
+            <span>Режим наявності</span>
+          </button>
+          <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onAction('category'))}>
+            <IconCategory size={15} stroke={1.8} />
+            <span>Призначити категорію</span>
+          </button>
+          {canBrand ? (
+            <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onAction('brand'))}>
+              <IconTrademark size={15} stroke={1.8} />
+              <span>Призначити бренд</span>
+            </button>
+          ) : null}
+          {canLabels ? (
+            <>
+              <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onAction('addLabel'))}>
+                <IconTag size={15} stroke={1.8} />
+                <span>Додати мітку</span>
+              </button>
+              <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onAction('removeLabel'))}>
+                <IconTagOff size={15} stroke={1.8} />
+                <span>Зняти мітку</span>
+              </button>
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {canEdit || canDelete ? <div className="catalog-context-divider" /> : null}
+      {canEdit ? (
+        <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onRemove('archive'))}>
+          <IconArchive size={15} stroke={1.8} />
+          <span>В архів</span>
+        </button>
+      ) : null}
+      {canDelete ? (
+        <button type="button" role="menuitem" className="catalog-context-item is-danger" disabled={busy} onClick={() => run(() => onRemove('delete'))}>
+          <IconTrash size={15} stroke={1.8} />
+          <span>Видалити назавжди</span>
+        </button>
+      ) : null}
+
+      <div className="catalog-context-divider" />
+      <button type="button" role="menuitem" className="catalog-context-item is-muted" disabled={busy} onClick={() => run(onClear)}>
+        <IconX size={15} stroke={1.8} />
+        <span>Зняти вибір</span>
+      </button>
+    </div>,
+    document.body,
   )
 }

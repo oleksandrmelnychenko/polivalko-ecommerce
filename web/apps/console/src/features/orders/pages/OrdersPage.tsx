@@ -21,7 +21,7 @@ import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { changeOrderStatus, exportOrders, getOrderCounts, getOrders, type OrderRow } from '../api/ordersApi'
 import { CreateOrderModal } from '../components/CreateOrderModal'
-import { OrdersBulkBar } from '../components/OrdersBulkBar'
+import { OrdersBulkMenu } from '../components/OrdersBulkBar'
 import { OpenCarts } from '../components/OpenCarts'
 import { useSalesRefresh } from '../lib/useSalesRefresh'
 import { OrdersBulkConfirm } from '../components/OrdersBulkConfirm'
@@ -55,9 +55,18 @@ export function OrdersPage() {
   const failed = orders.status === 'error' || orders.status === 'forbidden'
   const rows = useMemo(() => (failed ? [] : (page?.items ?? [])), [failed, page])
   const rowIds = useMemo(() => rows.map(getRowId), [rows])
-  const { selected, select, clear: clearSelection } = usePageSelection(params.toString(), rowIds)
+  const { selected, select, clear: clearSelection } = usePageSelection(params.toString(), rowIds, 'sales-orders')
   const [bulkStatus, setBulkStatus] = useState<OrderStatus | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
+  const handleListContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!canChangeStatus || selected.size === 0) return
+      event.preventDefault()
+      setContextMenu({ x: event.clientX, y: event.clientY })
+    },
+    [canChangeStatus, selected.size],
+  )
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [showCarts, setShowCarts] = useState(false)
@@ -256,35 +265,51 @@ export function OrdersPage() {
       />
 
       <ListPageBody>
-        <DataTable
-          ariaLabel="Замовлення"
-          columns={compactList ? mobileOrdersColumns : ordersColumns}
-          data={rows}
-          density={compactList ? 'normal' : 'compact'}
-          getRowId={getRowId}
-          isLoading={orders.isLoading}
-          isFetching={orders.isFetching}
-          minWidth={compactList ? 0 : 860}
-          intrinsicColumns={!compactList}
-          height="100%"
-          manualSorting
-          sorting={sorting}
-          onSortingChange={onSortingChange}
-          onRowClick={onRowClick}
-          selection={tableSelection}
-          emptyText={emptyText}
-          footer={pager}
-        />
+        <div className="orders-list-surface" onContextMenu={handleListContextMenu}>
+          <DataTable
+            ariaLabel="Замовлення"
+            columns={compactList ? mobileOrdersColumns : ordersColumns}
+            data={rows}
+            density={compactList ? 'normal' : 'compact'}
+            getRowId={getRowId}
+            isLoading={orders.isLoading}
+            isFetching={orders.isFetching}
+            minWidth={compactList ? 0 : 860}
+            intrinsicColumns={!compactList}
+            height="100%"
+            manualSorting
+            sorting={sorting}
+            onSortingChange={onSortingChange}
+            onRowClick={onRowClick}
+            selection={tableSelection}
+            emptyText={emptyText}
+            footer={
+              selected.size > 0 ? (
+                <>
+                  <span className="app-bulk-hint">
+                    Вибрано: <b>{selected.size}</b> · ПКМ для дій
+                  </span>
+                  {pager}
+                </>
+              ) : (
+                pager
+              )
+            }
+          />
+        </div>
       </ListPageBody>
 
-      {selected.size > 0 ? (
-        <OrdersBulkBar
+      {contextMenu && selected.size > 0 ? (
+        <OrdersBulkMenu
+          position={contextMenu}
           count={selected.size}
-          status={bulkStatus}
           busy={busy}
-          onStatus={setBulkStatus}
-          onApply={() => setConfirming(true)}
+          onSelectStatus={(nextStatus) => {
+            setBulkStatus(nextStatus)
+            setConfirming(true)
+          }}
           onClear={clearSelection}
+          onClose={() => setContextMenu(null)}
         />
       ) : null}
 
