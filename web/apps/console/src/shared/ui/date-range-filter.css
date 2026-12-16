@@ -17,13 +17,17 @@
 .app-date-range-menu {
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 10px;
-  max-width: calc(100vw - 24px);
+  border-radius: var(--app-panel-radius);
+  max-height: calc(100dvh - 16px);
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px;
 }
 
 .app-date-range-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -72,7 +76,7 @@
 }
 
 .app-date-range-calendar .mantine-DatePicker-presetButton {
-  border-radius: 6px;
+  border-radius: var(--app-compact-radius);
   color: var(--mantine-color-gray-8);
   font-size: 13px;
   font-weight: 500;
@@ -147,10 +151,25 @@
   .app-date-range-calendar .mantine-DatePicker-presetsList {
     border-bottom: 1px solid var(--mantine-color-gray-2);
     border-right: 0;
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin: 0 0 8px;
     min-width: 0;
     padding: 0 0 8px;
+  }
+
+  .app-date-range-calendar .mantine-DatePicker-presetButton {
+    background: var(--app-ground);
+    text-align: center;
+    padding-inline: 4px;
+  }
+
+  .app-date-range-calendar .mantine-DatePicker-levelsGroup {
+    justify-content: center;
+  }
+
+  .app-date-range-menu .app-date-range-actions .mantine-Button-root {
+    font-size: 12px;
+    padding-inline: 5px;
   }
 }

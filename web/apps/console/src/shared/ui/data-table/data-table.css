@@ -121,7 +121,7 @@
 }
 
 .data-table-sort-icon {
-  color: var(--brand-accent);
+  color: var(--brand-ink);
   display: inline-flex;
   flex: 0 0 auto;
 }
@@ -185,12 +185,6 @@
   }
 }
 
-.data-table .mantine-Checkbox-input:checked,
-.data-table .mantine-Checkbox-input[data-indeterminate] {
-  background-color: var(--brand-accent);
-  border-color: var(--brand-accent);
-}
-
 .data-table-numeric-cell,
 .data-table-numeric-cell :where(*) {
   font-size: 13px;
@@ -229,7 +223,7 @@
 
 .data-table-row.is-selected .data-table-cell,
 .data-table-row.is-selected.data-table-row-clickable:hover .data-table-cell {
-  --data-table-cell-bg: var(--brand-accent-soft);
+  --data-table-cell-bg: var(--mantine-color-gray-1);
 }
 
 .data-table[data-fetching='true'] .data-table-table tbody {

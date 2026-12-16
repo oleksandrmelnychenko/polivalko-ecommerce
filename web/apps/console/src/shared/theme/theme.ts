@@ -2,6 +2,7 @@ import { ActionIcon, Alert, Autocomplete, Badge, Button, Combobox, createTheme, 
 import './chip-palette.css'
 import './alerts.css'
 import './buttons.css'
+import './selection-controls.css'
 import './table-chips.css'
 import './comboboxes.css'
 import './segmented-controls.css'

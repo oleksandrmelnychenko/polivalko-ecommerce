@@ -1,0 +1,27 @@
+/* Keep disabled and validation states under Mantine's control. */
+.mantine-Checkbox-input:is(:checked, [data-indeterminate]):not(:disabled, [data-disabled], [data-error]),
+.mantine-Radio-radio:checked:not(:disabled, [data-disabled], [data-error]),
+.mantine-Switch-input:checked:not(:disabled, [data-disabled], [data-error]) + .mantine-Switch-track {
+  background: var(--brand-graphite);
+  border-color: var(--brand-ink);
+}
+
+.mantine-Switch-track {
+  --switch-color: var(--brand-ink);
+  border-radius: var(--app-compact-radius);
+}
+
+input:is([type='checkbox'], [type='radio']) {
+  accent-color: var(--brand-ink);
+}
+
+.mantine-Pagination-control {
+  border-radius: var(--app-compact-radius);
+}
+
+.mantine-Pagination-control[data-active]:not(:disabled, [data-disabled]) {
+  background: var(--brand-graphite);
+  border-color: transparent;
+  box-shadow: var(--app-graphite-shadow);
+  color: white;
+}

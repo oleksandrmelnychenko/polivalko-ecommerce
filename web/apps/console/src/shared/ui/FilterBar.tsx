@@ -51,6 +51,7 @@ export function FilterBar({ search, children, actions, activeCount = 0, label = 
                 opened={expanded}
                 onChange={setExpanded}
                 width={320}
+                middlewares={{ shift: { crossAxis: true, padding: 8 } }}
                 position="bottom-start"
                 shadow="md"
                 withinPortal
@@ -60,7 +61,7 @@ export function FilterBar({ search, children, actions, activeCount = 0, label = 
                 <Popover.Target>
                   <Button
                     className="app-filter-popover-btn"
-                    variant={activeCount > 0 ? 'light' : 'default'}
+                    variant={expanded || activeCount > 0 ? 'filled' : 'default'}
                     aria-expanded={expanded}
                     leftSection={<IconAdjustmentsHorizontal size={16} stroke={1.7} />}
                     rightSection={activeCount > 0 ? <span className="app-filter-toggle-count">{activeCount}</span> : null}

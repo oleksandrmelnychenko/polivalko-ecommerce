@@ -251,7 +251,7 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
             <Popover.Target>
               <Button
                 className="products-toolbar-more-btn"
-                variant={secondaryCount > 0 ? 'light' : 'default'}
+                variant={moreOpen || secondaryCount > 0 ? 'filled' : 'default'}
                 aria-expanded={moreOpen}
                 leftSection={<IconAdjustmentsHorizontal size={16} stroke={1.7} />}
                 rightSection={secondaryCount > 0 ? <span className="app-filter-toggle-count">{secondaryCount}</span> : null}

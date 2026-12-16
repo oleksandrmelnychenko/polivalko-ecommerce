@@ -38,8 +38,7 @@
   white-space: nowrap;
 }
 
-.app-paginator-size:hover:not(:disabled),
-.app-paginator-size[aria-expanded='true'] {
+.app-paginator-size:hover:not(:disabled, [aria-expanded='true']) {
   background: var(--mantine-color-gray-1);
   color: var(--mantine-color-gray-9);
 }
@@ -73,9 +72,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+.app-paginator-size[aria-expanded='true'],
 .app-paginator-size-option[data-active] {
-  color: var(--brand-accent-hover);
+  background: var(--brand-graphite);
+  border-radius: var(--app-compact-radius);
+  box-shadow: var(--app-graphite-shadow);
+  color: white;
   font-weight: 600;
+}
+
+.app-paginator-size[aria-expanded='true'] :is(.app-paginator-size-value, .app-paginator-size-chevron) {
+  color: inherit;
+}
+
+.app-paginator .mantine-ActionIcon-root {
+  border-radius: var(--app-compact-radius);
 }
 
 .app-paginator-divider {

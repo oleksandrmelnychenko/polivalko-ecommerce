@@ -39,7 +39,16 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', hi
   }
 
   return (
-    <Popover opened={opened} onChange={changeOpened} position="bottom-start" withinPortal returnFocus shadow="md">
+    <Popover
+      opened={opened}
+      onChange={changeOpened}
+      position="bottom-start"
+      middlewares={{ shift: { crossAxis: true, padding: 8 } }}
+      withinPortal
+      returnFocus
+      trapFocus
+      shadow="md"
+    >
       <Popover.Target>
         <InputBase
           component="button"
@@ -120,7 +129,7 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', hi
                 : 'Дата виходить за допустимі межі періоду'}
             </span>
           ) : null}
-          <Group justify="space-between" gap={8} wrap="nowrap">
+          <Group className="app-date-range-actions" justify="space-between" gap={8} wrap="nowrap">
             <Button variant="subtle" color="gray" disabled={!draft.from && !draft.to} onClick={() => setDraft(EMPTY)}>
               Очистити
             </Button>

@@ -109,10 +109,18 @@
   padding-inline: 12px;
 }
 
+.app-filter-popover-dropdown {
+  border-radius: var(--app-panel-radius);
+  max-height: calc(100dvh - 16px);
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .app-filter-toggle-count {
-  background: var(--brand-accent);
-  border-radius: 999px;
-  color: var(--mantine-color-white);
+  background: var(--mantine-color-white);
+  border-radius: 6px;
+  color: var(--brand-ink);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;

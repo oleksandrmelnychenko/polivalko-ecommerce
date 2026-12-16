@@ -686,7 +686,7 @@ export function PricesPage() {
     return <IconArrowsSort size={13} stroke={1.6} style={{ opacity: 0.45 }} aria-hidden="true" />
   }
 
-  const activeFilterCount = countActivePriceFilters(filterState)
+  const popoverFilterCount = countActivePriceFilters(filterState) - (!collapseCategory && categoryId ? 1 : 0) + (sort ? 1 : 0)
   const hasFilters = hasActivePriceFilters(filterState) || Boolean(searchInput.trim())
 
   const visibleSelectedCount = useMemo(
@@ -1210,20 +1210,10 @@ export function PricesPage() {
                 <Popover.Target>
                   <Button
                     className="prices-toolbar-pill-btn"
-                    variant={
-                      (collapseCategory ? activeFilterCount : activeFilterCount - (categoryId ? 1 : 0)) + (sort ? 1 : 0) > 0
-                        ? 'light'
-                        : 'default'
-                    }
+                    variant={filtersOpen || popoverFilterCount > 0 ? 'filled' : 'default'}
                     aria-expanded={filtersOpen}
                     leftSection={<IconAdjustmentsHorizontal size={16} stroke={1.7} />}
-                    rightSection={
-                      (collapseCategory ? activeFilterCount : activeFilterCount - (categoryId ? 1 : 0)) + (sort ? 1 : 0) > 0 ? (
-                        <span className="app-filter-toggle-count">
-                          {(collapseCategory ? activeFilterCount : activeFilterCount - (categoryId ? 1 : 0)) + (sort ? 1 : 0)}
-                        </span>
-                      ) : null
-                    }
+                    rightSection={popoverFilterCount > 0 ? <span className="app-filter-toggle-count">{popoverFilterCount}</span> : null}
                     onClick={() => setFiltersOpen((o) => !o)}
                   >
                     Фільтри
@@ -1298,7 +1288,7 @@ export function PricesPage() {
 
               <Button
                 className="prices-toolbar-pill-btn"
-                variant={formulaOpen || visibleSelectedCount > 0 ? 'light' : 'default'}
+                variant={formulaOpen || visibleSelectedCount > 0 ? 'filled' : 'default'}
                 leftSection={<IconPercentage size={15} stroke={1.8} />}
                 rightSection={visibleSelectedCount > 0 ? <span className="app-filter-toggle-count">{visibleSelectedCount}</span> : null}
                 onClick={() => setFormulaOpen((o) => !o)}
