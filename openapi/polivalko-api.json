@@ -45838,6 +45838,12 @@
               "null",
               "string"
             ]
+          },
+          "metaPixelId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -46380,6 +46386,18 @@
             "items": {
               "$ref": "#/components/schemas/ShopSpecialDayDto"
             }
+          },
+          "metaPixelId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "metaPixelEnabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

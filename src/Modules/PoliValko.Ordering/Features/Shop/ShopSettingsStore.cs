@@ -12,7 +12,8 @@ internal static class ShopSettingsStore
         var stored = await settings.GetAsync<ShopSettingsDto>(SettingsKey, ct);
         return new ShopSettingsDto(
             stored?.Seller is { Name.Length: > 0 } seller ? seller : FromOptions(fallback),
-            (stored?.SpecialDays ?? []).OrderBy(d => d.Date).ToList());
+            (stored?.SpecialDays ?? []).OrderBy(d => d.Date).ToList(),
+            stored?.MetaPixelId, stored?.MetaPixelEnabled == true);
     }
 
     public static async Task<ShopSellerDto> LoadSellerAsync(ISettingsStore settings, SellerOptions fallback, CancellationToken ct) =>

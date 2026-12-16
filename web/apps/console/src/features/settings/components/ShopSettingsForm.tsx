@@ -1,4 +1,4 @@
-import { Button, Textarea, TextInput } from '@mantine/core'
+import { Button, Switch, Textarea, TextInput } from '@mantine/core'
 import { useHotkeys } from '@mantine/hooks'
 import { IconCalendarEvent, IconDeviceFloppy, IconFileCertificate, IconMapPin, IconPhone, IconShare, IconTruckDelivery } from '@tabler/icons-react'
 import { useRef, useState, type FormEvent } from 'react'
@@ -28,9 +28,9 @@ import { SpecialDaysEditor } from './SpecialDaysEditor'
 
 const FORM_ID = 'settings-shop-form'
 
-type ShopSectionKey = 'connection' | 'address' | 'specialDays' | 'social' | 'seller' | 'supplierAvailability'
+type ShopSectionKey = 'connection' | 'address' | 'specialDays' | 'social' | 'pixel' | 'seller' | 'supplierAvailability'
 
-const SECTION_KEYS: readonly ShopSectionKey[] = ['connection', 'address', 'specialDays', 'social', 'seller', 'supplierAvailability']
+const SECTION_KEYS: readonly ShopSectionKey[] = ['connection', 'address', 'specialDays', 'social', 'pixel', 'seller', 'supplierAvailability']
 
 type ShopSettingsFormProps = {
   contacts: Contacts
@@ -72,6 +72,7 @@ const SELLER: TextField<keyof SellerValues>[] = [
 ]
 
 const CONTACT_SECTION: Record<string, ShopSectionKey> = {
+  metapixelid: 'pixel',
   storephone: 'connection',
   servicesphone: 'connection',
   email: 'connection',
@@ -131,7 +132,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
     const shopBody = toShopBody(values)
     const steps: SaveStep[] = []
     if (contactsDirty) steps.push({ send: (headers) => saveContacts(headers, contactsBody), failed: 'Контакти не збережено.' })
-    if (shopDirty) steps.push({ send: (headers) => saveShopSettings(headers, shopBody), failed: 'Особливі дні чи реквізити не збережено.' })
+    if (shopDirty) steps.push({ send: (headers) => saveShopSettings(headers, shopBody), failed: 'Налаштування магазину не збережено.' })
     const results = await form.submitAll(steps, 'Налаштування магазину збережено.')
     const contactsResult = contactsDirty ? results.shift() : undefined
     const shopResult = shopDirty ? results.shift() : undefined
@@ -159,6 +160,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
       icon: IconCalendarEvent,
       state: upcoming ? <TableChip dot tone="success" value={`Попереду: ${upcoming}`} /> : <TableChip dot tone="neutral" value="Немає" />,
     },
+    { key: 'pixel', name: 'Meta Pixel', hint: 'Вставте ID джерела даних з Meta Events Manager. Після згоди покупця магазин передає перегляди, додавання в кошик, початок оформлення та створені замовлення, включно з післяплатою.', icon: IconShare, state: <TableChip dot value={values.metaPixelEnabled ? 'Увімкнено' : 'Вимкнено'} /> },
     { key: 'social', name: 'Соцмережі', hint: 'Порожнє поле приховує соцмережу. Замініть посилання example.com, щоб увімкнути перехід.', icon: IconShare, state: <FillState filled={filled([c.instagram, c.facebook, c.telegram, c.viber, c.youTube])} total={5} /> },
     {
       key: 'seller',
@@ -274,6 +276,24 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
               />
             )}
             {active === 'social' && textFields('contacts', SOCIAL.map(field => ({ ...field, type: 'url' as const })))}
+            {active === 'pixel' && (
+              <>
+                <TextInput label="ID Meta Pixel" name="metaPixelId" inputMode="numeric" maxLength={20}
+                  description="Тільки цифри. Токен і код скрипта не потрібні."
+                  value={values.metaPixelId} error={fieldError(form.errors, 'metaPixelId')}
+                  onChange={(event) => {
+                    const metaPixelId = event.currentTarget.value
+                    setValues(state => ({ ...state, metaPixelId }))
+                    form.clearField('metaPixelId')
+                  }} />
+                <Switch label="Увімкнути Meta Pixel" checked={values.metaPixelEnabled}
+                  onChange={(event) => {
+                    const metaPixelEnabled = event.currentTarget.checked
+                    setValues(state => ({ ...state, metaPixelEnabled }))
+                    form.clearField('metaPixelId')
+                  }} />
+              </>
+            )}
             {active === 'seller' && textFields('seller', SELLER)}
           </fieldset>
           {active === 'supplierAvailability' && <SupplierAvailabilitySettingsPanel canSave={canSaveSupplierAvailability} />}

@@ -124,6 +124,6 @@ public sealed record CancelGuestOrderRequest(string? Token, string? Reason = nul
 
 public sealed record CancelAccountOrderRequest(string? Reason = null);
 
-public sealed record SellerDto(string Name, string? TaxId, string? Address, string? Iban = null, string? Email = null, string? Phone = null);
+public sealed record SellerDto(string Name, string? TaxId, string? Address, string? Iban = null, string? Email = null, string? Phone = null, string? MetaPixelId = null);
 
 public sealed record StockIssueDto(Guid ProductId, int RequestedQuantity, string Issue);

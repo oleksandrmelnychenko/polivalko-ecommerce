@@ -1,0 +1,22 @@
+.meta-choice {
+  position: fixed;
+  z-index: 100;
+  inset: auto 12px max(12px, env(safe-area-inset-bottom));
+  max-width: 460px;
+  margin-inline: auto;
+  padding: 16px;
+  background: white;
+  color: #21251f;
+  border: 1px solid #d8ded7;
+  border-radius: 16px;
+  box-shadow: 0 4px 24px #0002;
+  font-size: 14px;
+  max-height: 65dvh;
+  overflow: auto;
+}
+.meta-choice p { margin: 0 0 12px; }
+.meta-choice a { text-decoration: underline; }
+.meta-choice div { display: flex; flex-wrap: wrap; gap: 8px; }
+.meta-choice button { flex: 1; }
+.meta-choice button[aria-pressed="true"] { outline: 2px solid currentColor; }
+.meta-choice--settings { position: static; margin-block: 1rem; }

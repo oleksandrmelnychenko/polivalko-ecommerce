@@ -4,4 +4,5 @@ public sealed record ShopSellerDto(string Name, string? TaxId, string? Address, 
 
 public sealed record ShopSpecialDayDto(DateOnly Date, string Label, bool Closed, string? Hours);
 
-public sealed record ShopSettingsDto(ShopSellerDto Seller, IReadOnlyList<ShopSpecialDayDto> SpecialDays);
+public sealed record ShopSettingsDto(ShopSellerDto Seller, IReadOnlyList<ShopSpecialDayDto> SpecialDays,
+    string? MetaPixelId = null, bool? MetaPixelEnabled = null);

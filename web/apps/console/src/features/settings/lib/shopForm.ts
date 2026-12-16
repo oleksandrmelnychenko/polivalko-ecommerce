@@ -19,6 +19,8 @@ export type ContactValues = {
 export type SellerValues = { name: string; taxId: string; address: string; iban: string; email: string; phone: string }
 
 export type ShopForm = {
+  metaPixelId: string
+  metaPixelEnabled: boolean
   contacts: ContactValues
   specialDays: SpecialDayRow[]
   seller: SellerValues
@@ -55,6 +57,8 @@ export function toShopForm(contacts: Contacts, shop: ShopSettings): ShopForm {
       viber: contacts.viber ?? '',
       youTube: contacts.youTube ?? '',
     },
+    metaPixelId: shop.metaPixelId ?? '',
+    metaPixelEnabled: shop.metaPixelEnabled === true,
     specialDays: (shop.specialDays ?? []).map((day) => newSpecialDay(day)),
     seller: {
       name: seller?.name ?? '',
@@ -88,6 +92,8 @@ export function toContactsBody(form: ShopForm): Contacts {
 
 export function toShopBody(form: ShopForm): ShopSettings {
   return {
+    metaPixelId: orNull(form.metaPixelId),
+    metaPixelEnabled: form.metaPixelEnabled,
     seller: {
       name: form.seller.name.trim(),
       taxId: orNull(form.seller.taxId.replace(/\s+/g, '')),
@@ -127,6 +133,9 @@ export function validateShop(form: ShopForm): Record<string, string> {
     if (!day.closed && !day.hours.trim()) errors[`specialDays.${index}.hours`] = 'Вкажіть години або позначте «Зачинено».'
   })
 
+  if ((form.metaPixelEnabled || form.metaPixelId.trim()) && !/^[0-9]{10,20}$/.test(form.metaPixelId.trim())) {
+    errors.metaPixelId = 'Вкажіть числовий ID Meta Pixel (10–20 цифр).'
+  }
   const seller = form.seller
   if (!seller.name.trim()) errors['seller.name'] = 'Вкажіть назву продавця.'
   const taxId = seller.taxId.replace(/\s+/g, '')

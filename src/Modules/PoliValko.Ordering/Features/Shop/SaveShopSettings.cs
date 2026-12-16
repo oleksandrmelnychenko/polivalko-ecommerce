@@ -33,12 +33,18 @@ internal static partial class SaveShopSettings
         var errors = new Dictionary<string, string[]>();
         var seller = Seller(errors, request.Seller);
         var days = SpecialDays(errors, request.SpecialDays);
+        var pixel = Clean(request.MetaPixelId);
+        if (pixel is null ? request.MetaPixelEnabled == true : pixel.Length is < 10 or > 20 || !pixel.All(char.IsAsciiDigit))
+        {
+            errors["metaPixelId"] = ["Вкажіть числовий ID Meta Pixel (10–20 цифр)."];
+        }
+
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var value = new ShopSettingsDto(seller, days);
+        var value = new ShopSettingsDto(seller, days, pixel, request.MetaPixelEnabled == true);
         var before = await ShopSettingsStore.LoadAsync(settings, sellerOptions.Value, ct);
         audit.Record("settings.shop_updated", "ShopSettings", null, new { before, after = value });
         await settings.SaveAsync(ShopSettingsStore.SettingsKey, value, http.User.StaffName(), ct);

@@ -1,0 +1,49 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useSyncExternalStore } from "react";
+import { pixelAllowed, setPixel } from "../lib/meta-pixel";
+import "./meta-pixel.css";
+
+const KEY = "pv-meta-consent-v1";
+function subscribe(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(KEY, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(KEY, update);
+  };
+}
+
+export function MetaPixel({ id }: { id: string }) {
+  const path = usePathname();
+  const query = useSearchParams().toString();
+  const key = KEY + "-" + id;
+  const choice = useSyncExternalStore(subscribe, () => {
+    if (!pixelAllowed(id)) return null;
+    try { return window.localStorage.getItem(key) ?? "ask"; } catch { return null; }
+  }, () => null);
+
+  useEffect(() => {
+    setPixel(choice === "yes" ? id : "");
+  }, [choice, id, path, query]);
+
+  function choose(value: string) {
+    try {
+      window.localStorage.setItem(key, value);
+      window.dispatchEvent(new Event(KEY));
+    } catch { setPixel(""); }
+  }
+
+  if (!choice || (choice !== "ask" && path !== "/privacy")) return null;
+  return (
+    <aside className={choice === "ask" ? "meta-choice" : "meta-choice meta-choice--settings"} aria-label="Рекламні cookies">
+      <p>Дозволити Meta Pixel використовувати cookies та передавати Meta дані про перегляди, кошик і покупки для оцінки реклами у Facebook та Instagram? Вибір можна змінити в <Link href="/privacy">політиці конфіденційності</Link>.</p>
+      <div>
+        <button className="btn btn--quiet" type="button" aria-pressed={choice === "no"} onClick={() => choose("no")}>Відхилити</button>
+        <button className="btn btn--quiet" type="button" aria-pressed={choice === "yes"} onClick={() => choose("yes")}>Дозволити</button>
+      </div>
+    </aside>
+  );
+}

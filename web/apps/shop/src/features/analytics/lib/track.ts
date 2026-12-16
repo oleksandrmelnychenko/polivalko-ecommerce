@@ -1,3 +1,4 @@
+import { trackPixel } from "./meta-pixel";
 import { ensureGtag } from "./gtag";
 import { cleanPageLocation, isAnalyticsAllowedLocation } from "./privacy";
 
@@ -15,6 +16,7 @@ declare global {
 export function track(event: AnalyticsEvent, params: Record<string, unknown>) {
   if (typeof window === "undefined") return;
   if (!isAnalyticsAllowedLocation(window.location)) return;
+  trackPixel(event, params);
   // Child effects (e.g. TrackViewItem on direct product visits) run before RootLayout's GoogleAnalytics effect.
   if (typeof window.gtag !== "function" && !ensureGtag()) return;
   window.gtag?.("event", event, {

@@ -1,8 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { GoogleAnalytics, MicrosoftClarity } from "@/features/analytics";
+import { GoogleAnalytics, MicrosoftClarity, MetaPixel } from "@/features/analytics";
 import { defaultOpenGraph, SITE_NAME, siteUrl } from "@/features/seo";
+import { getSeller } from "@/features/content/server";
 import "./globals.css";
+
+async function Marketing() {
+  const seller = await getSeller().catch(() => null);
+  return seller?.metaPixelId ? <MetaPixel id={seller.metaPixelId} /> : null;
+}
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
@@ -33,6 +39,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Перейти до вмісту
         </a>
         {children}
+        <Suspense fallback={null}><Marketing /></Suspense>
         <Suspense fallback={null}>
           <GoogleAnalytics />
           <MicrosoftClarity />

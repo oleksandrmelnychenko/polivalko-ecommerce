@@ -11133,6 +11133,7 @@ export interface components {
             iban?: null | string;
             email?: null | string;
             phone?: null | string;
+            metaPixelId?: null | string;
         };
         SeoTemplateDto: {
             title: string;
@@ -11259,6 +11260,8 @@ export interface components {
         ShopSettingsDto: {
             seller: components["schemas"]["ShopSellerDto"];
             specialDays: components["schemas"]["ShopSpecialDayDto"][];
+            metaPixelId?: null | string;
+            metaPixelEnabled?: null | boolean;
         };
         ShopSpecialDayDto: {
             /** Format: date */

@@ -174,3 +174,48 @@ test("shared safe-url helpers reject javascript:, credentialed URLs, and protoco
   assert.equal(safeSiteOrHttpUrl("/catalog"), "/catalog");
   assert.equal(safeSiteOrHttpUrl("https://poli-valko.com/x"), "https://poli-valko.com/x");
 });
+
+test("Meta Pixel only sends consented storefront events with SKU and amount", (t) => {
+  const { setPixel, trackPixel } = load("../src/features/analytics/lib/meta-pixel.ts");
+  const id = "123456789012345";
+  const scripts = [];
+  const location = { hostname: "poli-valko.com", pathname: "/checkout", search: "" };
+  const previous = { window: globalThis.window, document: globalThis.document };
+  t.after(() => Object.assign(globalThis, previous));
+  globalThis.window = { location };
+  globalThis.document = { createElement: () => ({}), head: { appendChild: node => scripts.push(node) } };
+  const params = { transaction_id: "123", value: 510, email: "private", items: [
+    { item_id: "T-123", item_name: "private", price: 255, quantity: 2 },
+  ] };
+  trackPixel("purchase", params);
+  setPixel("bad");
+  for (const pathname of ["/order/1", "/account", "/pay"]) {
+    location.pathname = pathname;
+    setPixel(id);
+  }
+  location.pathname = "/checkout";
+  location.search = "?token=private";
+  setPixel(id);
+  location.search = "";
+  location.hostname = "preview.vercel.app";
+  setPixel(id);
+  assert.equal(scripts.length, 0);
+  location.hostname = "poli-valko.com";
+  setPixel(id);
+  setPixel(id);
+  assert.equal(scripts.length, 1);
+  assert.equal(scripts[0].src, "https://connect.facebook.net/en_US/fbevents.js");
+  for (const name of ["view_item", "add_to_cart", "begin_checkout", "purchase"]) trackPixel(name, params);
+  location.pathname = "/order/1";
+  trackPixel("purchase", params);
+  setPixel("");
+  location.pathname = "/checkout";
+  trackPixel("purchase", params);
+  const events = window.fbq.queue.filter(args => args[0] === "trackSingle");
+  assert.deepEqual(events.map(args => args[2]), ["PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"]);
+  assert.deepEqual(events.at(-1).slice(3), [{
+    content_type: "product", content_ids: ["T-123"], contents: [{ id: "T-123", quantity: 2, item_price: 255 }],
+    currency: "UAH", value: 510,
+  }, { eventID: "order-123" }]);
+  assert.equal(JSON.stringify(events).includes("private"), false);
+});
