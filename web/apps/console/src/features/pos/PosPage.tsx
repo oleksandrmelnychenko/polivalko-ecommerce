@@ -2314,9 +2314,8 @@ export function PosPage() {
                 >
                   <ActionIcon
                     size={compact ? 40 : 'md'}
-                    variant="subtle"
-                    color={soundEnabled ? 'teal' : 'gray'}
-                    style={soundEnabled ? { color: 'var(--pos-sage-dark)' } : undefined}
+                    variant={soundEnabled ? 'filled' : 'default'}
+                    color={soundEnabled ? 'dark' : 'gray'}
                     aria-label={soundEnabled ? 'Вимкнути звук сканера' : 'Увімкнути звук сканера'}
                     onClick={toggleSound}
                   >
