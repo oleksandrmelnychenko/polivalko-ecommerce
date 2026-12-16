@@ -11,6 +11,13 @@ namespace PoliValko.Console.Features.Pos;
 
 public static partial class PosEndpoints
 {
+    // A size in a named product query must not match a digit inside a longer code.
+    // Leave standalone code searches and partial SKU matching to the scanner rules.
+    private static string[] WholeNumberTerms(string query, string[] tokens) =>
+        query.Contains(' ') && tokens.Any(t => t.Any(char.IsLetter))
+            ? tokens.Where(t => t.Length > 0 && t.All(char.IsAsciiDigit)).ToArray()
+            : [];
+
     private static async Task<IResult> LookupAsync(
         PoliValkoDbContext db,
         ICatalogWarehouseSource warehouseSource,
@@ -40,6 +47,7 @@ public static partial class PosEndpoints
         var normTo = PosSearchParser.NormalizeTo;
         var barcodeCandidates = parsed.BarcodeCandidates;
         var tokens = parsed.Tokens;
+        var wholeNumbers = WholeNumberTerms(lower, tokens);
         var numericTokens = tokens.Where(static t => t.Any(char.IsAsciiDigit)).ToArray();
         var altTokens = parsed.AltTokens;
         var translitTokens = parsed.TranslitTokens ?? [];
@@ -333,7 +341,7 @@ public static partial class PosEndpoints
                     JOIN cat_paths cp ON c.parent_id = cp.id
                     WHERE NOT (c.id = ANY(cp.visited))
                 ),
-                prepared AS (
+                prepared AS MATERIALIZED (
                     SELECT
                         p.id,
                         coalesce(nullif(btrim(p.display_name), ''), p.name) AS name,
@@ -399,10 +407,10 @@ public static partial class PosEndpoints
                             coalesce(p.variant_group, ''),
                             coalesce(p.variant_label, ''),
                             coalesce(cp.full_path, cat.name, ''),
-                            CASE WHEN p.description_html IS NOT NULL AND p.description_html <> ''
-                                 THEN regexp_replace(p.description_html, '<[^>]+>', ' ', 'g')
-                                 ELSE '' END,
-                            coalesce((SELECT string_agg(a.name || ' ' || a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), ''),
+                            coalesce((SELECT string_agg(a.value, ' ') FROM catalog.product_attributes a
+                                      WHERE a.product_id = p.id
+                                        AND (lower(btrim(a.name)) = ANY({SearchBarcodeParser.BarcodeAttributeNames})
+                                          OR lower(btrim(a.name)) = ANY({SearchBarcodeParser.CodeAttributeNames}))), ''),
                             coalesce((SELECT string_agg(coalesce(so.supplier_sku, '') || ' ' || coalesce(so.supplier_name, ''), ' ') FROM accounting.supplier_offers so WHERE so.product_id = p.id), '')
                         )), {normFrom}, {normTo}) ELSE '' END AS search_text,
                         CASE WHEN {needsTitleText} THEN translate(lower(concat_ws(' ',
@@ -416,7 +424,7 @@ public static partial class PosEndpoints
                     LEFT JOIN cat_paths cp ON cp.id = p.category_id
                     WHERE NOT p.is_archived
                 ),
-                scored AS (
+                scored AS MATERIALIZED (
                     SELECT
                         pr.id,
                         pr.name,
@@ -475,6 +483,11 @@ public static partial class PosEndpoints
                             CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.title_text) ELSE 0::real END
                         ) END AS fuzzy_score
                     FROM prepared pr
+                    WHERE (pr.exact_barcode OR pr.exact_sku OR NOT EXISTS (
+                        SELECT 1 FROM unnest({wholeNumbers}) AS num
+                        WHERE pr.title_text !~ ('(^|[^0-9])' || num || '([^0-9]|$)')
+                          AND pr.search_text !~ ('(^|[^[:alnum:]])' || num || '([^[:alnum:]]|$)')
+                    ))
                 ),
                 top15 AS MATERIALIZED (
                     SELECT s.id, s.name, s.sku, s.exact_barcode, s.exact_sku
@@ -486,7 +499,9 @@ public static partial class PosEndpoints
                        OR s.translit_tokens_match
                        OR s.homoglyph_tokens_match
                        OR s.code_partial_match
-                       OR s.fuzzy_score >= {fuzzyThreshold}
+                       OR (s.fuzzy_score >= {fuzzyThreshold} AND NOT EXISTS (
+                           SELECT 1 FROM scored direct WHERE direct.all_tokens_match OR direct.exact_barcode OR direct.exact_sku
+                       ))
                     ORDER BY
                         s.exact_barcode DESC,
                         s.exact_sku DESC,
@@ -731,6 +746,7 @@ public static partial class PosEndpoints
         var normTo = PosSearchParser.NormalizeTo;
         var barcodeCandidates = parsed.BarcodeCandidates;
         var tokens = parsed.Tokens;
+        var wholeNumbers = WholeNumberTerms(lower, tokens);
         var numericTokens = tokens.Where(static t => t.Any(char.IsAsciiDigit)).ToArray();
         var altTokens = parsed.AltTokens;
         var translitTokens = parsed.TranslitTokens ?? [];
@@ -947,10 +963,10 @@ public static partial class PosEndpoints
                                 coalesce(p.variant_group, ''),
                                 coalesce(p.variant_label, ''),
                                 coalesce(cp.full_path, cat.name, ''),
-                                CASE WHEN p.description_html IS NOT NULL AND p.description_html <> ''
-                                     THEN regexp_replace(p.description_html, '<[^>]+>', ' ', 'g')
-                                     ELSE '' END,
-                                coalesce((SELECT string_agg(a.name || ' ' || a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), ''),
+                                coalesce((SELECT string_agg(a.value, ' ') FROM catalog.product_attributes a
+                                          WHERE a.product_id = p.id
+                                            AND (lower(btrim(a.name)) = ANY({SearchBarcodeParser.BarcodeAttributeNames})
+                                              OR lower(btrim(a.name)) = ANY({SearchBarcodeParser.CodeAttributeNames}))), ''),
                                 coalesce((SELECT string_agg(coalesce(so.supplier_sku, '') || ' ' || coalesce(so.supplier_name, ''), ' ') FROM accounting.supplier_offers so WHERE so.product_id = p.id), '')
                             )), {normFrom}, {normTo}) ELSE '' END AS search_text,
                             CASE WHEN {needsTitleText} THEN translate(lower(concat_ws(' ',
@@ -1043,7 +1059,12 @@ public static partial class PosEndpoints
                                 CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.title_text) ELSE 0::real END
                             ) END AS fuzzy_score
                         FROM prepared pr
-                        WHERE NOT {inStockOnly} OR pr.stock > 0
+                        WHERE (NOT {inStockOnly} OR pr.stock > 0)
+                            AND (pr.exact_barcode OR pr.exact_sku OR NOT EXISTS (
+                                SELECT 1 FROM unnest({wholeNumbers}) AS num
+                                WHERE pr.title_text !~ ('(^|[^0-9])' || num || '([^0-9]|$)')
+                                  AND pr.search_text !~ ('(^|[^[:alnum:]])' || num || '([^[:alnum:]]|$)')
+                            ))
                     ),
                     filtered AS (
                         SELECT * FROM scored s

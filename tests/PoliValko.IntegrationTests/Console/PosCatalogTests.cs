@@ -14,21 +14,41 @@ public sealed class PosCatalogTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Pos_catalog_ranks_volume_in_the_title_above_digits_in_codes_and_description_hits()
+    public async Task Pos_search_ignores_descriptions_and_does_not_match_volume_inside_codes()
     {
         using var admin = await Staff.AdminAsync(api);
-        var marker = "Tara" + Guid.NewGuid().ToString("N")[..6];
-        var first = await api.AddProductAsync("hospodarchi-tovary", $"Ізотермічний контейнер {marker}, 10 л", 949m);
+        const string marker = "Adriatest";
+        var first = await api.AddProductAsync("hospodarchi-tovary", $"Ізотермічний контейнер {marker}, 10 л", 949m, slug: $"adriatic-{marker}-10");
         var target = await api.AddProductAsync("hospodarchi-tovary", $"Ізотермічний контейнер {marker}, 6 л", 789m);
+        await api.AddProductAsync("hospodarchi-tovary", "Ізотермічний контейнер іншої марки, 6 л", 399m);
         var extra = await api.AddProductAsync("hospodarchi-tovary", "Засіб для компосту", 65m);
+        var attributeOnly = await api.AddProductAsync("hospodarchi-tovary", "Добриво", 89m);
+        const string descriptionOnly = "Vermicomposting";
         await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
-            UPDATE catalog.products SET source_code = '61642' WHERE id = {first.Id};
-            UPDATE catalog.products SET description_html = 'Використовуйте контейнер 6 л ' || {marker} WHERE id = {extra.Id}
+            UPDATE catalog.products SET source_code = '61642', sku = 'AB-6615', navkolo_id = 'dntrade-code:61642' WHERE id = {first.Id};
+            UPDATE catalog.products SET description_html = '<p>Контейнер 6 л ' || {marker} || ' ' || {descriptionOnly} || '</p>' WHERE id = {extra.Id};
+            INSERT INTO catalog.product_attributes(id, product_id, name, value, sort_order)
+            VALUES ({Guid.NewGuid()}, {attributeOnly.Id}, 'Опис', 'Контейнер 6 л ' || {marker} || ' ' || {descriptionOnly}, 0)
             """, Ct));
 
-        var result = await admin.ReadAsync<PosCatalogPageDto>($"{PosRoot}/catalog?q={Uri.EscapeDataString($"контейнер 6 {marker}")}");
-        result.Items[0].Id.ShouldBe(target.Id);
-        result.Items[0].ExactMatch.ShouldBeFalse();
+        foreach (var (query, expected) in new[]
+        {
+            ($"контейнер {marker}", new[] { first.Id, target.Id }),
+            ($"контейнер 6 {marker}", new[] { target.Id }),
+            (descriptionOnly, Array.Empty<Guid>()),
+        })
+        {
+            var q = Uri.EscapeDataString(query);
+            var page = await admin.ReadAsync<PosCatalogPageDto>($"{PosRoot}/catalog?q={q}");
+            page.Total.ShouldBe(expected.Length, query);
+            page.Items.Select(x => x.Id).Order().ShouldBe(expected.Order(), query);
+            var lookup = await admin.ReadAsync<List<PosLookupItemDto>>($"{PosRoot}/lookup?q={q}");
+            lookup.Select(x => x.Id).Order().ShouldBe(expected.Order(), query);
+            lookup.ShouldNotContain(x => x.ExactMatch);
+        }
+
+        var partial = await admin.ReadAsync<PosCatalogPageDto>($"{PosRoot}/catalog?q=6164");
+        partial.Items.ShouldContain(x => x.Id == first.Id && !x.ExactMatch);
     }
 
     [Fact]
