@@ -1,4 +1,4 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductCodeValue } from '@/shared/ui/ProductCode'
 import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -441,16 +441,19 @@ export function WarehouseBalances() {
     const shopAvailable = r.shopQuantity == null || r.reserved == null ? null : r.shopQuantity - r.reserved
     return (
       <Table.Tr key={[r.orgId, r.storeId, r.productId].join(':')}>
-        <Table.Td className="wh-code ledger-number" data-label="Артикул">
+        <Table.Td className="wh-code ledger-number" data-label="Код">
           {r.imageUrl ? (
             <img className="wh-thumb" src={r.imageUrl} alt="" loading="lazy" />
           ) : (
             <IconPackage className="doc-row-icon" size={32} aria-hidden="true" />
           )}
+          <ProductCodeValue id={r.productId} />
+        </Table.Td>
+        <Table.Td className="ledger-number" data-label="Артикул">
           {r.sku || '—'}
         </Table.Td>
         <Table.Td className="wh-name">
-          <ProductCode id={r.productId} />{canViewCatalog ? (
+          {canViewCatalog ? (
             <Link to={'/catalog/products/' + r.productId}>{r.product}</Link>
           ) : (
             <span>{r.product}</span>
@@ -694,6 +697,7 @@ export function WarehouseBalances() {
         {result.data ? result.data.total ? (
           <>
           <Grid columns={[
+            'Код',
             'Артикул',
             'Товар',
             ...(groupedItems ? [] : ['Постачальник']),
@@ -710,7 +714,7 @@ export function WarehouseBalances() {
               ? groupedItems.map((group) => (
                   <Fragment key={group.key}>
                     <Table.Tr className="wh-supplier-group-row">
-                      <Table.Td colSpan={10}>
+                      <Table.Td colSpan={11}>
                         <Group justify="space-between" align="center" gap="xs" wrap="wrap">
                           <Group gap={8} align="center">
                             <IconTruckDelivery size={15} aria-hidden="true" />

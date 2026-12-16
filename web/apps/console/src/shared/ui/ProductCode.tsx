@@ -54,6 +54,11 @@ export function ProductMeta({ id, code, sku }: CodeProps & { sku?: string | null
   )
 }
 
+export function ProductCodeValue({ id, code }: CodeProps) {
+  const value = useProductCode(id, code)
+  return <span translate="no">{value || '—'}</span>
+}
+
 export function ProductCode({ id, code }: CodeProps) {
   const value = useProductCode(id, code)
   return value ? <small translate="no" className="staff-product-code">Код {value}</small> : null

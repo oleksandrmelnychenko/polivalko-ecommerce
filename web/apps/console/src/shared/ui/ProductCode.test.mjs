@@ -28,3 +28,9 @@ test('do not present an unresolved catalog UUID as a code', () => {
   assert.doesNotMatch(html, /Код|109acffd/)
   assert.match(html, /Арт. Н6293/)
 })
+
+test('a separate code column preserves leading zeroes without repeating its heading', () => {
+  const cell = props => renderToStaticMarkup(createElement(components.ProductCodeValue, props))
+  assert.equal(cell({ code: '001234' }), '<span translate="no">001234</span>')
+  assert.equal(cell({ id: '109acffd-7aaa-4678-bee9-ead832404010' }), '<span translate="no">—</span>')
+})
