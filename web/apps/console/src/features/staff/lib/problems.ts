@@ -5,7 +5,12 @@ export type Failure = { title: string; detail?: string; code?: string; fields: R
 
 export function toFailure(error: unknown, fallback: string): Failure {
   const problem = error as Problem | undefined
-  const fields = fieldErrors(error)
+  const rawFields = fieldErrors(error)
+  const fields: Record<string, string> = {}
+  for (const [key, message] of Object.entries(rawFields)) {
+    const normalized = key ? key.charAt(0).toLowerCase() + key.slice(1) : ''
+    if (message) fields[normalized] = message
+  }
   if (!problem?.title) return { title: fallback, fields }
   if (problem.code === 'auth.forbidden') return { title: 'Недостатньо прав', detail: problem.detail ?? FORBIDDEN_ERROR, code: problem.code, fields, problem }
   return { title: problem.title, detail: problem.detail, code: problem.code, fields, problem }

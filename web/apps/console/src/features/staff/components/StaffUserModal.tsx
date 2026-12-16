@@ -80,7 +80,14 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
   const requiresTwoFactorCode = grantsSuperuser && twoFactor.data?.enabled === true
 
   function clearField(field: string) {
-    setFailure((current) => (current && current.fields[field] ? { ...current, fields: { ...current.fields, [field]: '' } } : current))
+    setFailure((current) => {
+      if (!current || !current.fields[field]) return current
+      const nextFields = { ...current.fields }
+      delete nextFields[field]
+      const hasAnyField = Object.values(nextFields).some(Boolean)
+      if (!hasAnyField && !current.detail && current.code === 'validation.failed') return null
+      return { ...current, fields: nextFields }
+    })
   }
 
   function close() {
