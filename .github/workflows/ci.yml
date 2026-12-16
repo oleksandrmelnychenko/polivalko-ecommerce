@@ -34,6 +34,20 @@ jobs:
       - name: Контракт OpenAPI закомічено
         run: git diff --exit-code -- openapi/
 
+      # Both jobs build with the public docker/dockerfile:1 frontend.
+      - &public-docker-hub
+        name: Доступ до публічних образів Docker Hub
+        shell: bash
+        run: |
+          if ! result=$(docker pull --quiet docker/dockerfile:1 2>&1); then
+            echo "$result" >&2
+            [[ "$result" == *"incorrect username or password"* ]] || exit 1
+            # Ignore stale runner credentials for this job only.
+            config=$(mktemp -d "$RUNNER_TEMP/docker-public.XXXXXXXX")
+            DOCKER_CONFIG="$config" docker pull --quiet docker/dockerfile:1
+            echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
+          fi
+
       - name: Тести та запуск сервісу товарної аналітики
         run: |
           docker build -t polivalko-product-analytics:ci services/product-analytics
@@ -142,6 +156,8 @@ jobs:
           docker compose -f compose.yaml -f deploy/compose.production.yaml --profile app --profile offsite config -q
           docker compose -f compose.yaml -f deploy/compose.production.yaml -f deploy/compose.business-analytics.yaml --profile app --profile offsite config -q
           docker compose -f compose.yaml -f deploy/compose.production.yaml -f deploy/compose.business-analytics.yaml -f deploy/compose.organic.yaml --profile app --profile offsite config -q
+
+      - *public-docker-hub
 
       - name: Caddyfile
         run: |
