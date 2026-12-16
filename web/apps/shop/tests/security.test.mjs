@@ -188,6 +188,7 @@ test("Meta Pixel only sends consented storefront events with SKU and amount", (t
     { item_id: "T-123", item_name: "private", price: 255, quantity: 2 },
   ] };
   trackPixel("purchase", params);
+  trackPixel("generate_lead", params);
   setPixel("bad");
   for (const pathname of ["/order/1", "/account", "/pay"]) {
     location.pathname = pathname;
@@ -205,14 +206,28 @@ test("Meta Pixel only sends consented storefront events with SKU and amount", (t
   setPixel(id);
   assert.equal(scripts.length, 1);
   assert.equal(scripts[0].src, "https://connect.facebook.net/en_US/fbevents.js");
+  location.pathname = "/contacts";
+  location.hash = "#request";
+  location.search = "?direction=irrigation";
+  trackPixel("generate_lead", { phone: "private", service_direction: "irrigation" });
+  location.hash = "#private";
+  trackPixel("generate_lead", params);
+  location.hash = "#request";
+  location.search = "?token=private";
+  trackPixel("generate_lead", params);
+  location.hash = "";
+  location.search = "";
+  location.pathname = "/checkout";
   for (const name of ["view_item", "add_to_cart", "begin_checkout", "purchase"]) trackPixel(name, params);
   location.pathname = "/order/1";
   trackPixel("purchase", params);
   setPixel("");
   location.pathname = "/checkout";
   trackPixel("purchase", params);
+  trackPixel("generate_lead", params);
   const events = window.fbq.queue.filter(args => args[0] === "trackSingle");
-  assert.deepEqual(events.map(args => args[2]), ["PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"]);
+  assert.deepEqual(events.map(args => args[2]), ["PageView", "Lead", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"]);
+  assert.deepEqual(events[1], ["trackSingle", id, "Lead"]);
   assert.deepEqual(events.at(-1).slice(3), [{
     content_type: "product", content_ids: ["T-123"], contents: [{ id: "T-123", quantity: 2, item_price: 255 }],
     currency: "UAH", value: 510,

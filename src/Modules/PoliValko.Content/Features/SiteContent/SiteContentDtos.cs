@@ -26,7 +26,8 @@ public sealed record ContactsDto(
     string? Telegram,
     string? YouTube,
     string? Viber = null,
-    IReadOnlyList<SpecialDayDto>? SpecialDays = null);
+    IReadOnlyList<SpecialDayDto>? SpecialDays = null,
+    string? BuchaPhone = null);
 
 public sealed record SpecialDayDto(DateOnly Date, string Label, bool Closed, string? Hours);
 

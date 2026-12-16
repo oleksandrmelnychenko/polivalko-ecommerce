@@ -479,11 +479,14 @@ internal sealed class CatalogSearchIndex : IDisposable
 
         var productIds = products.Select(p => p.Id).ToArray();
         var shared = await LoadProductEnrichmentsAsync(db, productIds, includeInternal: true, ct);
+        var aliases = (await db.Database.SqlQuery<MergeAlias>($"""
+            SELECT primary_id, old_code, old_sku FROM catalog.product_merges WHERE primary_id = ANY({productIds})
+            """).ToListAsync(ct)).ToLookup(a => a.PrimaryId);
 
         var productDocs = new List<SearchDocumentInput<Guid>>(products.Count);
         foreach (var p in products)
         {
-            productDocs.Add(BuildProductDocument(p, categoryPaths, shared, includeInternal: true));
+            productDocs.Add(BuildProductDocument(p, categoryPaths, shared, includeInternal: true, aliases[p.Id]));
         }
 
         // Category search corpus for Console (all categories, counting non-archived products including descendants)
@@ -548,11 +551,13 @@ internal sealed class CatalogSearchIndex : IDisposable
             categoryMeta);
     }
 
+    private sealed record MergeAlias(Guid PrimaryId, string? OldCode, string OldSku);
+
     private static SearchDocumentInput<Guid> BuildProductDocument(
         ProductRow p,
         IReadOnlyDictionary<Guid, CategoryPath> categoryPaths,
         ProductEnrichments enrich,
-        bool includeInternal)
+        bool includeInternal, IEnumerable<MergeAlias>? aliases = null)
     {
         var effectiveTitle = UkrainianSort.EffectiveTitle(p.DisplayName, p.Name);
         var fields = new List<SearchFieldInput>(16);
@@ -606,6 +611,14 @@ internal sealed class CatalogSearchIndex : IDisposable
 
         var barcodes = new List<string>();
         var secondaryCodes = new List<string>();
+        if (includeInternal && aliases != null)
+        {
+            foreach (var alias in aliases)
+            {
+                secondaryCodes.Add(alias.OldSku);
+                if (!string.IsNullOrWhiteSpace(alias.OldCode)) secondaryCodes.Add(alias.OldCode);
+            }
+        }
         if (!string.IsNullOrWhiteSpace(p.SourceCode))
         {
             secondaryCodes.Add(p.SourceCode);

@@ -20,3 +20,19 @@
 .meta-choice button { flex: 1; }
 .meta-choice button[aria-pressed="true"] { outline: 2px solid currentColor; }
 .meta-choice--settings { position: static; margin-block: 1rem; }
+
+.meta-choice__short { display: none; }
+@media (max-width: 40rem) {
+  .meta-choice:not(.meta-choice--settings) {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 10px);
+    max-height: calc(100dvh - 92px - env(safe-area-inset-bottom, 0px));
+    padding: 12px;
+    z-index: 311;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .meta-choice:not(.meta-choice--settings) .meta-choice__short { display: inline; }
+  .meta-choice:not(.meta-choice--settings) .meta-choice__full { display: none; }
+  .meta-choice p { margin-bottom: 8px; }
+  .meta-choice .btn { min-width: 0; min-height: 44px; padding: 6px; font-size: 14px; }
+}

@@ -43,6 +43,7 @@ internal sealed class ContentModelConfigurator : IModelConfigurator
             builder.ToTable("contacts", Schemas.Content);
             builder.HasKey(c => c.Id);
             builder.Property(c => c.Id).ValueGeneratedNever();
+            builder.Property(c => c.BuchaPhone).HasMaxLength(30);
             builder.Property(c => c.StorePhone).HasMaxLength(30);
             builder.Property(c => c.ServicesPhone).HasMaxLength(30);
             builder.Property(c => c.Email).HasMaxLength(200);

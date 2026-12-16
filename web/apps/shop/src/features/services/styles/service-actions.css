@@ -1,0 +1,11 @@
+.service-actions { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.service-actions .btn { min-height: 52px; max-width: 100%; padding: 8px 16px; }
+.service-actions .service-actions__call { color: #22392a; background: #fff; border: 1px solid #ced7cf; }
+.service-actions .service-actions__call:hover { background: #edf4e9; }
+.service-actions__call span { display: grid; gap: 2px; line-height: 1.15; text-align: left; }
+.service-actions__call strong { font-size: 13px; font-weight: 500; white-space: nowrap; }
+.garden-cover__copy .service-actions { margin-top: 24px; }
+@media (max-width: 30rem) {
+  .service-actions { width: 100%; }
+  .service-actions .btn { width: 100%; }
+}

@@ -3,6 +3,7 @@ import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { cacheLife, cacheTag } from "next/cache";
 import { api } from "@polivalko/shared/api/server";
 import { loaded } from "@/shared/lib/api-result";
+import { getContacts } from "@/shared/lib/site-contacts";
 import type { Announcement, SiteHome } from "../lib/site-types";
 
 const PENDING = /уточнюється/i;
@@ -38,12 +39,7 @@ export async function getPage(slug: string) {
   return loaded(await api.GET("/api/v1/pages/{slug}", { params: { path: { slug } } }), `сторінку ${slug}`);
 }
 
-export async function getContacts() {
-  "use cache";
-  cacheLife("hours");
-  cacheTag("content");
-  return loaded(await api.GET("/api/v1/contacts"), "контакти");
-}
+export { getContacts };
 
 export async function getSeller() {
   "use cache";

@@ -1,3 +1,4 @@
+using PoliValko.Console.Features.Accounting;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +73,63 @@ public sealed class BulkProductRemovalTests(ApiFactory api)
         result.Updated.ShouldBe(0);
         result.Skipped.Single().Id.ShouldBe(sold.Id);
         (await (await admin.PostAsJsonAsync(Path + "/archive", input, Ct)).ReadAsync<RemoveProductsResult>()).Updated.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Merge_keeps_receipts_indexes_old_identifiers_and_blocks_restoring_or_reimporting_duplicate()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var editor = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductsView, PermissionKeys.ProductsEdit);
+        var shelf = await api.AddCategoryAsync();
+        var old = await api.AddSoldProductAsync(shelf, "Стара картка", stock: 0);
+        await api.AddReceiptsAsync(old, new DateOnly(2024, 3, 1), 1);
+        var main = await api.AddProductAsync("vse-dlia-roslyn", "Основна картка", 150, 2);
+        var before = await (await admin.PostAsJsonAsync(Path + "/delete", new RemoveProductsRequest([old.Id]), Ct)).ReadAsync<RemoveProductsResult>();
+        before.Skipped.Single().Reason.ShouldContain("Документ");
+        var merge = new MergeProductsRequest(main.Id, old.Id, true);
+        (await editor.PostAsJsonAsync(Path + "/merge", merge, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await admin.PostAsJsonAsync(Path + "/merge", merge with { Confirmed = false }, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PostAsJsonAsync(Path + "/merge", merge with { DuplicateId = main.Id }, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PostAsJsonAsync(Path + "/merge", new MergeProductsRequest(old.Id, main.Id, true), Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PostAsJsonAsync(Path + "/merge", merge, Ct)).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync(Path + "/merge", merge, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PutAsJsonAsync($"{Path}/{old.Id}/archive", new { archived = false }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var archived = await api.WithDbAsync(db => db.Set<Product>().SingleAsync(p => p.Id == old.Id, Ct));
+        archived.IsArchived.ShouldBeTrue();
+        archived.IsVisible.ShouldBeFalse();
+        await SyncAgain(archived);
+        var movements = await admin.ReadAsync<RegisterPage<ProductMovement>>(
+            $"/api/v1/console/accounting/product-history?account=polivalko-native&productRef={main.Id}");
+        movements.Items.ShouldHaveSingleItem();
+        var page = await admin.ReadAsync<PoliValko.SharedKernel.PagedResponse<ConsoleProductListItemDto>>(
+            $"{Path}?q={Uri.EscapeDataString(archived.Sku)}&pageSize=100");
+        page.Items.ShouldContain(p => p.Id == main.Id && p.Stock == 2);
+        page.Items.ShouldNotContain(p => p.Id == old.Id);
+        var result = await (await admin.PostAsJsonAsync(Path + "/delete", new RemoveProductsRequest([old.Id]), Ct)).ReadAsync<RemoveProductsResult>();
+        result.Skipped.Single().Reason.ShouldContain("Документ");
+        result.Skipped.Single().Reason.ShouldContain("Об’єднано");
+    }
+
+    [Fact]
+    public async Task Merge_excludes_a_source_code_even_if_nightly_feed_has_no_original_uuid()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var main = await api.AddProductAsync("vse-dlia-roslyn", "Основний", 150, 1);
+        var old = await api.AddProductAsync("vse-dlia-roslyn", "Дубль", 150, 0);
+        var code = "8910" + Random.Shared.Next(10000, 99999);
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == old.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.SourceCode, code), Ct));
+        (await admin.PostAsJsonAsync(Path + "/merge", new MergeProductsRequest(main.Id, old.Id, true), Ct)).EnsureSuccessStatusCode();
+        await api.WithDbAsync(async db =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            var exclusions = await ProductImportExclusions.LoadAsync(db, Ct);
+            exclusions.Contains(null, code, "changed", nightly: true).ShouldBeTrue();
+            exclusions.Contains(main.NavkoloId, null, main.Sku).ShouldBeFalse();
+            return true;
+        });
+        var matches = await admin.ReadAsync<PoliValko.SharedKernel.PagedResponse<ConsoleProductListItemDto>>($"{Path}?q={code}");
+        matches.Items.ShouldContain(p => p.Id == main.Id);
     }
 
     private async Task SyncAgain(Product product)

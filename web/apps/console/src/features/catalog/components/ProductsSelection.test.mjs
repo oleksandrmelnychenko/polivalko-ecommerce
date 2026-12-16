@@ -43,7 +43,8 @@ test('archive and permanent deletion have independent permissions', () => {
   const { ProductsBulkMenu } = load(new URL('./ProductsBulkBar.tsx', import.meta.url))
   for (const canEdit of [false, true]) {
     for (const canDelete of [false, true]) {
-      const html = renderToStaticMarkup(h(MantineProvider, null, h(ProductsBulkMenu, { position: { x: 0, y: 0 }, count: 2, pending: null, canEdit, canDelete })))
+      const html = renderToStaticMarkup(h(MantineProvider, null, h(ProductsBulkMenu, { position: { x: 0, y: 0 }, count: 2, pending: null, canEdit, canDelete, onMerge: () => {} })))
+      assert.equal(html.includes('Об’єднати дублікати'), canEdit && canDelete)
       assert.equal(html.includes('В архів'), canEdit)
       assert.equal(html.includes('Видалити назавжди'), canDelete)
     }

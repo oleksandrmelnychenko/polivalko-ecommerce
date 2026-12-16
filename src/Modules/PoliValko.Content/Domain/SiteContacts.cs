@@ -8,6 +8,8 @@ public sealed class SiteContacts
 
     public string? StorePhone { get; set; }
 
+    public string? BuchaPhone { get; set; }
+
     public string? ServicesPhone { get; set; }
 
     public string? Email { get; set; }

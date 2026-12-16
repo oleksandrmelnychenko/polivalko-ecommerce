@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { notifySuccess } from '@/shared/ui/notify'
 import { removeProducts, type RemovalAction, type RemovalResult } from '../api/catalogApi'
 
@@ -53,7 +54,12 @@ export default function ProductRemovalDialog({ action, items, onClose, onDone }:
         <>
           <Text mb="sm">{done}: {summary.updated}. Пропущено: {summary.skipped.length}.</Text>
           <Stack gap="xs" mah="40vh" style={{ overflowY: 'auto' }}>
-            {summary.skipped.map(item => <Text key={item.id} size="sm"><b>{item.sku}</b> · {item.reason}</Text>)}
+            {summary.skipped.map(item => (
+              <div key={item.id} style={{ overflowWrap: 'anywhere' }}>
+                <ProductMeta id={item.id} sku={item.sku} />
+                <Text size="sm" style={{ whiteSpace: 'pre-line' }}>{item.reason}</Text>
+              </div>
+            ))}
           </Stack>
           <AppModalFooter><Button onClick={onClose}>Закрити</Button></AppModalFooter>
         </>
@@ -66,7 +72,7 @@ export default function ProductRemovalDialog({ action, items, onClose, onDone }:
             </Stack>
             <Alert color={permanent ? 'red' : 'blue'}>
               {permanent
-                ? 'Відновити товари буде неможливо. Повторний імпорт із Навколо буде заблоковано. Товари із залишками, резервами або обліковими зв’язками пропустимо.'
+                ? 'Відновити товари буде неможливо. Повторний імпорт із Навколо та DNTrade буде заблоковано. Товари із залишками, резервами або обліковими зв’язками пропустимо.'
                 : 'Товари зникнуть із робочого каталогу та вітрини. Синхронізація з Навколо призупиниться до відновлення з архіву. Позиції зі складськими залишками або активними резервами пропустимо.'}
             </Alert>
             {permanent ? (

@@ -250,6 +250,11 @@ internal static class ProductLifecycle
 
         var product = await db.Set<Product>().FromSql($"SELECT * FROM catalog.products WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (product is null) return ConsoleProductQueries.ProductNotFound();
+        if (!input.Archived && await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM catalog.product_merges WHERE duplicate_id = {id}
+            """).AnyAsync(ct))
+            return Problems.Create(409, "catalog.product_merged", "Товар об’єднано",
+                "Дублікат пов’язаний з основною карткою. Знайдіть її за старим кодом у каталозі.");
         if (product.IsArchived != input.Archived)
         {
             if (input.Archived)

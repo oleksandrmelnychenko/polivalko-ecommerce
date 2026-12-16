@@ -1,4 +1,4 @@
-import { IconArchive, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTrash, IconTruckDelivery, IconX } from '@tabler/icons-react'
+import { IconGitMerge, IconArchive, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTrash, IconTruckDelivery, IconX } from '@tabler/icons-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { BulkAction } from './ProductsBulkDialog'
@@ -12,6 +12,7 @@ type ProductsBulkMenuProps = {
   pending: BulkQuickAction | null
   canEdit: boolean
   canDelete: boolean
+  onMerge?: () => void
   onRemove: (action: 'archive' | 'delete') => void
   canBrand: boolean
   canLabels: boolean
@@ -29,6 +30,7 @@ export function ProductsBulkMenu({
   pending,
   canEdit,
   canDelete,
+  onMerge,
   onRemove,
   canBrand,
   canLabels,
@@ -142,6 +144,12 @@ export function ProductsBulkMenu({
         </>
       ) : null}
 
+      {count === 2 && canEdit && canDelete && onMerge && (
+        <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(onMerge)}>
+          <IconGitMerge size={15} stroke={1.8} />
+          <span>Об’єднати дублікати</span>
+        </button>
+      )}
       {canEdit || canDelete ? <div className="catalog-context-divider" /> : null}
       {canEdit ? (
         <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(() => onRemove('archive'))}>

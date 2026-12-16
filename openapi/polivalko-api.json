@@ -18008,6 +18008,59 @@
         }
       }
     },
+    "/api/v1/console/catalog/products/merge": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "operationId": "ConsoleMergeProducts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeProductsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/catalog/products/delete": {
       "post": {
         "tags": [
@@ -31058,6 +31111,12 @@
             "items": {
               "$ref": "#/components/schemas/SpecialDayDto"
             }
+          },
+          "buchaPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -35304,6 +35363,27 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "MergeProductsRequest": {
+        "required": [
+          "primaryId",
+          "duplicateId",
+          "confirmed"
+        ],
+        "type": "object",
+        "properties": {
+          "primaryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "duplicateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirmed": {
+            "type": "boolean"
           }
         }
       },

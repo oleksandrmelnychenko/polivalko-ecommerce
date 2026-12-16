@@ -39,7 +39,10 @@ export function MetaPixel({ id }: { id: string }) {
   if (!choice || (choice !== "ask" && path !== "/privacy")) return null;
   return (
     <aside className={choice === "ask" ? "meta-choice" : "meta-choice meta-choice--settings"} aria-label="Рекламні cookies">
-      <p>Дозволити Meta Pixel використовувати cookies та передавати Meta дані про перегляди, кошик і покупки для оцінки реклами у Facebook та Instagram? Вибір можна змінити в <Link href="/privacy">політиці конфіденційності</Link>.</p>
+      <p>
+        <span className="meta-choice__short">Дозволити Meta Pixel для реклами? <Link href="/privacy">Деталі</Link></span>
+        <span className="meta-choice__full">Дозволити Meta Pixel використовувати cookies та передавати Meta дані про перегляди, кошик, покупки й заявки на послуги для оцінки реклами у Facebook та Instagram? Вибір можна змінити в <Link href="/privacy">політиці конфіденційності</Link>.</span>
+      </p>
       <div>
         <button className="btn btn--quiet" type="button" aria-pressed={choice === "no"} onClick={() => choose("no")}>Відхилити</button>
         <button className="btn btn--quiet" type="button" aria-pressed={choice === "yes"} onClick={() => choose("yes")}>Дозволити</button>

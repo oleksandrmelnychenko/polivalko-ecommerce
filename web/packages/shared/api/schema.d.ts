@@ -4292,6 +4292,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog/products/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleMergeProducts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/catalog/products/delete": {
         parameters: {
             query?: never;
@@ -7277,6 +7293,7 @@ export interface components {
             youTube: null | string;
             viber?: null | string;
             specialDays?: null | components["schemas"]["SpecialDayDto"][];
+            buchaPhone?: null | string;
         };
         ConvertPaymentBillRequest: {
             /** Format: uuid */
@@ -8357,6 +8374,13 @@ export interface components {
         MergeBrandRequest: {
             /** Format: uuid */
             intoId: null | string;
+        };
+        MergeProductsRequest: {
+            /** Format: uuid */
+            primaryId: string;
+            /** Format: uuid */
+            duplicateId: string;
+            confirmed: boolean;
         };
         MoneyAccountOptionRow: {
             /** Format: uuid */
@@ -25172,6 +25196,55 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RemoveProductsResult"];
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleMergeProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeProductsRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {

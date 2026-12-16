@@ -25,6 +25,14 @@ public sealed class ProductImportExclusions
             else if (!row.NavkoloId.StartsWith("local:", StringComparison.Ordinal))
                 result.liveSkus.Add(row.Sku);
         }
+        // A nightly DNTrade row can carry only the former local code, without a Navkolo UUID.
+        var retiredCodes = await db.Database.SqlQuery<string>($"""
+            SELECT m.old_code AS "Value" FROM catalog.product_merges m
+            WHERE m.old_code IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM catalog.products p WHERE NOT p.is_archived
+                AND (lower(p.source_code) = lower(m.old_code) OR lower(p.navkolo_id) = 'dntrade-code:' || lower(m.old_code)))
+            """).ToListAsync(ct);
+        foreach (var code in retiredCodes) result.ids.Add("dntrade-code:" + code);
         return result;
     }
 

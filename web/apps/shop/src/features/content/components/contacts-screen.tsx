@@ -44,8 +44,15 @@ async function ContactsContent() {
         <div className="contact-lines">
           {contacts?.storePhone && (
             <a href={tel(contacts.storePhone)}>
-              <span>Магазин і замовлення</span>
+              <span>Оформлення продажів</span>
               <strong>{contacts.storePhone}</strong>
+              <IconPhone aria-hidden="true" />
+            </a>
+          )}
+          {contacts?.buchaPhone && (
+            <a href={tel(contacts.buchaPhone)}>
+              <span>Магазин у Бучі</span>
+              <strong>{contacts.buchaPhone}</strong>
               <IconPhone aria-hidden="true" />
             </a>
           )}

@@ -32,20 +32,6 @@
   letter-spacing: -.06em;
 }
 .garden-cover__copy p { margin: 24px 0 0; max-width: 30ch; color: #d7e0d2; line-height: 1.55; }
-.garden-cover__cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 22px;
-  margin-top: 28px;
-  padding: 13px 19px;
-  border-radius: 100px;
-  background: #f2f3de;
-  color: var(--garden-ink);
-  text-decoration: none;
-  font-weight: 550;
-}
-.garden-cover__cta:hover { background: #d9e8a9; }
-.garden-cover__cta svg { width: 16px; height: 16px; }
 .garden-plan { position: relative; aspect-ratio: 3/2; }
 .garden-plan__image {
   width: 100%;
@@ -176,7 +162,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .garden-zone__area { transition: fill-opacity .18s ease-out; }
   .garden-zone__accent { transition: opacity .15s, stroke-dashoffset .42s ease-out; }
-  .garden-pin, .garden-work__action, .garden-cover__cta { transition: color .2s, background-color .2s; }
+  .garden-pin, .garden-work__action { transition: color .2s, background-color .2s; }
   .garden-work__action svg { transition: transform .2s ease; }
   .garden-work:hover .garden-work__action svg { transform: rotate(-35deg) translateX(2px); }
 }

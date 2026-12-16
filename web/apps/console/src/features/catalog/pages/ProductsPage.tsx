@@ -38,6 +38,7 @@ const CreateProductModal = lazy(() =>
 const LabelPrintModal = lazy(() =>
   import('@/shared/ui/LabelPrintModal').then((m) => ({ default: m.LabelPrintModal })),
 )
+const ProductMergeDialog = lazy(() => import('../components/ProductMergeDialog'))
 const ProductRemovalDialog = lazy(() => import('../components/ProductRemovalDialog'))
 
 const ProductsBulkDialog = lazy(() =>
@@ -118,6 +119,13 @@ export function ProductsPage() {
   const onRowClick = useCallback((row: ProductRow) => navigate({ pathname: productHref(row.id), search }, { state: { fromProductList: true } }), [navigate, search])
   const rowLabels = useMemo(() => new Map(rows.map((row) => [row.id, productName(row)])), [rows])
   const canDelete = can(PermissionKeys.Catalog.DeleteProducts)
+  const [mergeIds, setMergeIds] = useState<[string, string] | null>(null)
+  const openMerge = canDelete && canEdit && selected.size === 2 && !pending
+    ? () => {
+        const [first, second] = [...selected]
+        setMergeIds([first, second])
+      }
+    : undefined
   const canSelect = !state.archived || canDelete
   const handleListContextMenu = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
@@ -259,6 +267,7 @@ export function ProductsPage() {
         title="Товари"
         actions={
           <>
+          {openMerge && <Button variant="light" onClick={openMerge}>Об’єднати</Button>}
           <Button
             variant={state.archived ? 'filled' : 'default'}
             aria-pressed={Boolean(state.archived)}
@@ -384,6 +393,7 @@ export function ProductsPage() {
           pending={pending}
           canEdit={canEdit}
           canDelete={canDelete}
+          onMerge={openMerge}
           onRemove={(action) => setRemoval({
             action,
             items: rows.filter(row => selected.has(row.id)).map(row => ({ id: row.id, label: `${row.sku} · ${productName(row)}` })),
@@ -398,6 +408,13 @@ export function ProductsPage() {
           onClose={() => setContextMenu(null)}
         />
       ) : null}
+
+      {mergeIds && (
+        <Suspense fallback={null}>
+          <ProductMergeDialog ids={mergeIds} onClose={() => setMergeIds(null)}
+            onDone={() => { setMergeIds(null); clearSelection(); reloadAll() }} />
+        </Suspense>
+      )}
 
       {removal ? (
         <Suspense fallback={null}>

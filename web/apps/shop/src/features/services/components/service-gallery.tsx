@@ -1,6 +1,5 @@
-import Link from "next/link";
+import { ServiceActions } from "./service-actions";
 import type { ServiceDirection } from "@polivalko/shared/api/types";
-import { ArrowRightIcon } from "@polivalko/shared/ui/icons";
 import { sized } from "@/shared/lib/images";
 import { DirectionRequestLink } from "./direction-request-link";
 
@@ -34,9 +33,7 @@ export function ServiceGallery({ groups }: { groups: ServiceGroup[] }) {
       <div className="garden-cover__copy">
         <h1>Послуги<br /><em>для саду</em></h1>
         {groups.length > 0 && <p>Оберіть напрям на плані ділянки, щоб переглянути послуги.</p>}
-        <Link className="garden-cover__cta" href={groups.length ? "/contacts#request" : "/contacts"}>
-          Обговорити роботи <ArrowRightIcon />
-        </Link>
+        <ServiceActions href={groups.length ? "/contacts#request" : "/contacts"} />
       </div>
       <div className="garden-plan">
         <img className="garden-plan__image" {...sized("/brand/garden-plan.webp", "(max-width: 48rem) 100vw, 64vw", 960)} alt="План саду з газоном, квітниками й плодовими деревами" fetchPriority="high" width={1536} height={1024} />

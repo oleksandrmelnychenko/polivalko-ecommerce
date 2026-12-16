@@ -457,6 +457,13 @@ public static partial class AccountingRegisters
                 """).FirstOrDefaultAsync(ct);
         }
 
+        // The original postings keep their product IDs. Only the primary card combines both histories.
+        var historyIds = catalogProductId is { } primaryId
+            ? await db.Database.SqlQuery<Guid>($"""
+                SELECT {primaryId} AS "Value" UNION ALL SELECT duplicate_id FROM catalog.product_merges WHERE primary_id={primaryId}
+                """).ToArrayAsync(ct)
+            : Array.Empty<Guid>();
+
         // Fast single-query path when no text search or numeric line-value sorting is requested:
         // filters and paginates using document header columns first, then extracts details->'products' JSONB
         // ONLY for the <= pageSize paged rows instead of decompressing TOASTed details blobs twice across all rows.
@@ -464,14 +471,14 @@ public static partial class AccountingRegisters
         {
             var offset = (page - 1) * size;
             Task<List<ProductMovementFastPagedRow>> QueryFastHistoryPageAsync(int take, int skip) =>
-                catalogProductId is { } resolvedProdId
+                catalogProductId is not null
                     ? db.Database.SqlQuery<ProductMovementFastPagedRow>($"""
                         WITH paged AS MATERIALIZED (
                             SELECT d.id AS document_id, l.position, d.day, d.number, d.entity_type, d.kind, d.status, d.currency,
                                    count(*) OVER()::int AS total_count
                             FROM accounting.product_document_lines l
                             JOIN accounting.documents d ON d.id = l.document_id
-                            WHERE l.catalog_product_id = {resolvedProdId}
+                            WHERE l.catalog_product_id = ANY({historyIds})
                               AND ({from}::date IS NULL OR d.day >= {from}::date)
                               AND ({to}::date IS NULL OR d.day <= {to}::date)
                               AND ({status}::text IS NULL OR d.status = {status}::text)
@@ -578,7 +585,7 @@ public static partial class AccountingRegisters
                 FROM accounting.product_document_lines l
                 JOIN accounting.documents d ON d.id = l.document_id
                 CROSS JOIN LATERAL (SELECT d.details->'products'->(l.position - 1) AS item) v
-                WHERE (({catalogProductId}::uuid IS NOT NULL AND l.catalog_product_id = {catalogProductId}::uuid)
+                WHERE (({catalogProductId}::uuid IS NOT NULL AND l.catalog_product_id = ANY({historyIds}))
                        OR ({catalogProductId}::uuid IS NULL AND l.source_account = {account} AND l.product_ref = lower({productRef})))
                   AND ({from}::date IS NULL OR d.day >= {from}::date)
                   AND ({to}::date IS NULL OR d.day <= {to}::date)
@@ -662,7 +669,7 @@ public static partial class AccountingRegisters
                     FROM accounting.product_document_lines l
                     JOIN accounting.documents d ON d.id = l.document_id
                     CROSS JOIN LATERAL (SELECT d.details->'products'->(l.position - 1) AS item) v
-                    WHERE (({catalogProductId}::uuid IS NOT NULL AND l.catalog_product_id = {catalogProductId}::uuid)
+                    WHERE (({catalogProductId}::uuid IS NOT NULL AND l.catalog_product_id = ANY({historyIds}))
                            OR ({catalogProductId}::uuid IS NULL AND l.source_account = {account} AND l.product_ref = lower({productRef})))
                       AND ({from}::date IS NULL OR d.day >= {from}::date)
                       AND ({to}::date IS NULL OR d.day <= {to}::date)

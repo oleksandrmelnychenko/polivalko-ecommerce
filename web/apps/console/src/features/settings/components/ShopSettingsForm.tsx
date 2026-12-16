@@ -50,7 +50,8 @@ type TextField<K extends string> = {
 }
 
 const CONNECTION: TextField<keyof ContactValues>[] = [
-  { name: 'storePhone', label: 'Телефон магазину', type: 'tel', placeholder: '+380 67 123 45 67', maxLength: SHOP_LIMITS.phone },
+  { name: 'storePhone', label: 'Оформлення продажів', type: 'tel', placeholder: '+380 67 123 45 67', maxLength: SHOP_LIMITS.phone },
+  { name: 'buchaPhone', label: 'Магазин у Бучі', type: 'tel', placeholder: '+38 (063) 818-52-22', maxLength: SHOP_LIMITS.phone },
   { name: 'servicesPhone', label: 'Телефон послуг', type: 'tel', placeholder: '+380 67 123 45 67', maxLength: SHOP_LIMITS.phone },
   { name: 'email', label: 'Ел. пошта', type: 'email', placeholder: 'shop@example.com', maxLength: SHOP_LIMITS.email },
 ]
@@ -74,6 +75,7 @@ const SELLER: TextField<keyof SellerValues>[] = [
 
 const CONTACT_SECTION: Record<string, ShopSectionKey> = {
   metapixelid: 'pixel',
+  buchaphone: 'connection',
   storephone: 'connection',
   servicesphone: 'connection',
   email: 'connection',
@@ -152,7 +154,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
   const sellerReady = filled([values.seller.name, values.seller.taxId, values.seller.address, values.seller.iban]) === 4
 
   const sections: SettingsSection<ShopSectionKey>[] = [
-    { key: 'connection', name: "Зв'язок", hint: 'Телефони й ел. пошта на сторінці контактів, головній і внизу сайту.', icon: IconPhone, state: <FillState filled={filled([c.storePhone, c.servicesPhone, c.email])} total={3} /> },
+    { key: 'connection', name: "Зв'язок", hint: 'Телефони й ел. пошта на сторінці контактів, головній і внизу сайту.', icon: IconPhone, state: <FillState filled={filled([c.storePhone, c.buchaPhone, c.servicesPhone, c.email])} total={4} /> },
     { key: 'address', name: 'Адреса й графік', hint: 'Адреса магазину, посилання на карту та звичайні години роботи.', icon: IconMapPin, state: <FillState filled={filled([c.address, c.mapUrl, c.schedule])} total={3} /> },
     {
       key: 'specialDays',
@@ -161,7 +163,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
       icon: IconCalendarEvent,
       state: upcoming ? <TableChip dot tone="success" value={`Попереду: ${upcoming}`} /> : <TableChip dot tone="neutral" value="Немає" />,
     },
-    { key: 'pixel', name: 'Meta Pixel', hint: 'Вставте ID джерела даних з Meta Events Manager. Після згоди покупця магазин передає перегляди, додавання в кошик, початок оформлення та створені замовлення, включно з післяплатою.', icon: IconShare, state: <TableChip dot value={values.metaPixelEnabled ? 'Увімкнено' : 'Вимкнено'} /> },
+    { key: 'pixel', name: 'Meta Pixel', hint: 'Вставте ID джерела даних з Meta Events Manager. Після згоди покупця магазин передає перегляди, додавання в кошик, заявки на послуги, початок оформлення та створені замовлення, включно з післяплатою.', icon: IconShare, state: <TableChip dot value={values.metaPixelEnabled ? 'Увімкнено' : 'Вимкнено'} /> },
     {
       key: 'nova',
       name: 'Нова пошта',

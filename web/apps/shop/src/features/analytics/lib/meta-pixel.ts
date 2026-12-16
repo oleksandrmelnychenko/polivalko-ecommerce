@@ -23,7 +23,8 @@ declare global {
 export function pixelAllowed(id: string) {
   return /^[0-9]{10,20}$/.test(id) && typeof window !== "undefined" &&
     ["www.poli-valko.com", "poli-valko.com"].includes(window.location.hostname) &&
-    isAnalyticsAllowedLocation(window.location) && !window.location.hash;
+    isAnalyticsAllowedLocation(window.location) &&
+    (!window.location.hash || (window.location.pathname === "/contacts" && window.location.hash === "#request"));
 }
 
 let initialized = "";
@@ -69,7 +70,14 @@ export function setPixel(id: string) {
 }
 
 export function trackPixel(event: AnalyticsEvent, params: Record<string, unknown>) {
-  if (event === "generate_lead" || !pixelAllowed(active)) return;
+  if (!pixelAllowed(active)) return;
+  if (event === "generate_lead") {
+    // Do not send contact details or the contents of the request.
+    try {
+      window.fbq?.("trackSingle", active, "Lead");
+    } catch { /* A blocked pixel must not change a successful submission. */ }
+    return;
+  }
   const items = params.items as AnalyticsItem[];
   if (!Array.isArray(items) || !items.length || !Number.isFinite(params.value)) return;
   const payload = {

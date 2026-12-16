@@ -20,6 +20,7 @@ export async function StoreVisit({ visit }: { visit?: TextItem | null }) {
         <div className="store-visit__pickup">
           <div className="store-visit__place">
             {contacts?.address && <div><h3>Адреса</h3><p>{contacts.address}</p></div>}
+            {contacts?.buchaPhone && <div><h3>Магазин у Бучі</h3><a href={"tel:" + contacts.buchaPhone.replace(/[^\d+]/g, "")}>{contacts.buchaPhone}</a></div>}
             {route && <a className="btn" href={route} target="_blank" rel="noopener noreferrer">Прокласти маршрут <ArrowRightIcon /></a>}
           </div>
           <div className="store-visit__hours">

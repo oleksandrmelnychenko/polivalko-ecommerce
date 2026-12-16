@@ -9,7 +9,7 @@ internal static class SiteContentMapping
     public static PageDto ToDto(ContentPage p) => new(p.Slug, p.Title, p.Lead, p.BodyHtml, p.UpdatedAt, p.UpdatedBy, p.SeoTitle, p.SeoDescription);
 
     public static ContactsDto ToDto(SiteContacts c) =>
-        new(c.StorePhone, c.ServicesPhone, c.Email, c.Address, c.Schedule, c.MapUrl, c.Instagram, c.Facebook, c.Telegram, c.YouTube, c.Viber);
+        new(c.StorePhone, c.ServicesPhone, c.Email, c.Address, c.Schedule, c.MapUrl, c.Instagram, c.Facebook, c.Telegram, c.YouTube, c.Viber, BuchaPhone: c.BuchaPhone);
 
     public static ContactsDto ToDto(SiteContacts c, IReadOnlyList<SpecialDayDto> specialDays) => ToDto(c) with { SpecialDays = specialDays };
 

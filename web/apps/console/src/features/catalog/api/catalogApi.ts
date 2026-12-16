@@ -100,6 +100,10 @@ export function setProductArchive(headers: CsrfHeaders, id: string, archived: bo
 export type RemovalAction = 'archive' | 'delete'
 export type RemovalResult = S['RemoveProductsResult']
 
+export function mergeProducts(headers: CsrfHeaders, primaryId: string, duplicateId: string) {
+  return api.POST('/api/v1/console/catalog/products/merge', { headers, body: { primaryId, duplicateId, confirmed: true } })
+}
+
 export function removeProducts(headers: CsrfHeaders, action: RemovalAction, productIds: string[]) {
   const options = { headers, body: { productIds } }
   return action === 'archive'

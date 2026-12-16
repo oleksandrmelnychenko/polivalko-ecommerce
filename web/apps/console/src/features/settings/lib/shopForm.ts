@@ -3,6 +3,7 @@ import type { Contacts, ShopSettings, SpecialDay } from '../api/settingsApi'
 export type SpecialDayRow = { id: string; date: string; label: string; closed: boolean; hours: string }
 
 export type ContactValues = {
+  buchaPhone: string
   storePhone: string
   servicesPhone: string
   email: string
@@ -45,6 +46,7 @@ export function toShopForm(contacts: Contacts, shop: ShopSettings): ShopForm {
   const seller = shop.seller
   return {
     contacts: {
+      buchaPhone: contacts.buchaPhone ?? '',
       storePhone: contacts.storePhone ?? '',
       servicesPhone: contacts.servicesPhone ?? '',
       email: contacts.email ?? '',
@@ -76,6 +78,7 @@ const orNull = (value: string) => value.trim() || null
 export function toContactsBody(form: ShopForm): Contacts {
   const values = form.contacts
   return {
+    buchaPhone: values.buchaPhone.trim(),
     storePhone: orNull(values.storePhone),
     servicesPhone: orNull(values.servicesPhone),
     email: orNull(values.email),

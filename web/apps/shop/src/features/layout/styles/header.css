@@ -3,7 +3,7 @@
 .site-header__top-inner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: 40px; }
 .site-header__city { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink); font-weight: 500; }
 .site-header__city svg { width: 14px; height: 14px; flex: none; }
-.site-header__reach { min-width: 0; display: flex; align-items: center; gap: var(--space-lg); }
+.site-header__reach { min-width: 0; flex-wrap: wrap; justify-content: flex-end; display: flex; align-items: center; gap: 4px clamp(12px, 1.6vw, 24px); }
 .site-header__socials { display: flex; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
 .site-header__socials a { color: var(--color-ink-2); font-size: 0.75rem; text-decoration: none; }
 .site-header__socials a:hover { color: var(--color-ink); text-decoration: underline; text-underline-offset: 3px; }

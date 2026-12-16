@@ -1,3 +1,4 @@
+import { ServiceActions } from "./service-actions";
 import "../styles/service-page.css";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -46,7 +47,7 @@ async function ServicePageContent({ page }: { page: ServiceDirectionPage }) {
           <p className="service-page__group">{icon}{group.title}</p>
           <h1>{page.name}</h1>
           {page.description && <p className="lead">{page.description}</p>}
-          <Link href={serviceRequestHref(page.code)} className="btn btn--graphite">Залишити заявку <ArrowRightIcon /></Link>
+          <ServiceActions href={serviceRequestHref(page.code)} />
         </div>
         <div className="service-page__photo">
           <img {...photo} alt={page.name} width={960} height={640} fetchPriority="high" decoding="async" />
@@ -65,9 +66,7 @@ async function ServicePageContent({ page }: { page: ServiceDirectionPage }) {
               <h2>Замовити послугу або консультацію</h2>
               <p>Залиште заявку — передзвонимо, підкажемо рішення й узгодимо деталі щодо вашої ділянки.</p>
             </div>
-            <Link href={serviceRequestHref(page.code)} className="btn btn--graphite">
-              Залишити заявку <ArrowRightIcon />
-            </Link>
+            <ServiceActions href={serviceRequestHref(page.code)} />
           </div>
         </div>
         <nav className="service-page__related" aria-labelledby="service-related-title">

@@ -29,6 +29,10 @@ internal static class ProductEndpoints
         products.MapPost("/archive", BulkProductRemoval.ArchiveAsync)
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleArchiveProducts");
+        products.MapPost("/merge", MergeProducts.HandleAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .RequirePermission(PermissionKeys.ProductsDelete)
+            .WithName("ConsoleMergeProducts");
         products.MapPost("/delete", BulkProductRemoval.DeleteAsync)
             .RequirePermission(PermissionKeys.ProductsDelete)
             .WithName("ConsoleDeleteProducts");

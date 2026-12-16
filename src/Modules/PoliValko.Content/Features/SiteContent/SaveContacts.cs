@@ -22,6 +22,7 @@ internal static partial class SaveContacts
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
+        Check(errors, "buchaPhone", request.BuchaPhone, 30);
         Check(errors, "storePhone", request.StorePhone, 30);
         Check(errors, "servicesPhone", request.ServicesPhone, 30);
         Check(errors, "email", request.Email, 200);
@@ -51,6 +52,7 @@ internal static partial class SaveContacts
         }
 
         var before = SiteContentMapping.ToDto(contacts);
+        if (request.BuchaPhone is not null) contacts.BuchaPhone = SiteContentMapping.Clean(request.BuchaPhone);
         contacts.StorePhone = SiteContentMapping.Clean(request.StorePhone);
         contacts.ServicesPhone = SiteContentMapping.Clean(request.ServicesPhone);
         contacts.Email = SiteContentMapping.Clean(request.Email);
