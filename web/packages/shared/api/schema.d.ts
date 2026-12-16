@@ -8195,7 +8195,7 @@ export interface components {
             amount: number | string;
             method: string;
             accountTitle: string;
-            reference: string;
+            reference?: null | string;
             /** Format: uuid */
             accountId?: null | string;
         };

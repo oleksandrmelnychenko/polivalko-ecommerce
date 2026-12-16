@@ -14,22 +14,19 @@ type FilterBarProps = {
 
 export function FilterBar({ search, children, actions, activeCount = 0, label = 'Фільтри', inlineMinWidth = 680 }: FilterBarProps) {
   const [expanded, setExpanded] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const [narrow, setCollapsed] = useState(false)
+  const collapsed = Boolean(children) && narrow
   const barRef = useRef<HTMLDivElement | null>(null)
   const actionsRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    if (!children) {
-      setCollapsed(false)
-      return
-    }
+    if (!children) return
     const node = barRef.current
     if (!node || typeof ResizeObserver === 'undefined') return
     const updateFit = () => {
       const actionsWidth = actionsRef.current?.offsetWidth ?? 360
       setCollapsed(node.clientWidth > 0 && node.clientWidth < actionsWidth + inlineMinWidth)
     }
-    updateFit()
     const observer = new ResizeObserver(updateFit)
     observer.observe(node)
     if (actionsRef.current) observer.observe(actionsRef.current)

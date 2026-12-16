@@ -21,16 +21,14 @@ export function usePageSelection(scope: string, _pageIds: readonly string[], nam
     return saved && saved.scope === normalizedScope ? saved : { scope: normalizedScope, ids: EMPTY }
   })
 
+  if (stored.scope !== normalizedScope) {
+    setStored({ scope: normalizedScope, ids: EMPTY })
+  }
   const selected = stored.scope === normalizedScope ? stored.ids : EMPTY
 
   useEffect(() => {
-    if (stored.scope !== normalizedScope) {
-      const saved = persistedByNamespace.get(namespace)
-      const next = saved && saved.scope === normalizedScope ? saved : { scope: normalizedScope, ids: EMPTY }
-      setStored(next)
-      persistedByNamespace.set(namespace, next)
-    }
-  }, [namespace, normalizedScope, stored.scope])
+    persistedByNamespace.set(namespace, stored)
+  }, [namespace, stored])
 
   const select = useCallback(
     (ids: ReadonlySet<string>) => {

@@ -34588,8 +34588,7 @@
           "day",
           "amount",
           "method",
-          "accountTitle",
-          "reference"
+          "accountTitle"
         ],
         "type": "object",
         "properties": {
@@ -34616,7 +34615,10 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "accountId": {
             "type": [
