@@ -20,6 +20,8 @@
   --brand-graphite-hover: linear-gradient(145deg, #444449 0%, #303035 52%, #222227 100%);
   --app-line: #e4e4e7;
   --app-panel-radius: 16px;
+  --app-inset-radius: 14px;
+  --app-chip-radius: 999px;
   --app-control-radius: 10px;
   --app-compact-radius: 8px;
   --segmented-radius: 11px;
@@ -42,12 +44,37 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+@media (max-width: 820px) {
+  :root {
+    --app-panel-radius: 12px;
+    --app-inset-radius: 10px;
+    --app-control-radius: 8px;
+    --app-compact-radius: 6px;
+    --app-chip-radius: var(--app-compact-radius);
+    --segmented-radius: 9px;
+  }
+
+  .mantine-Modal-content:not([data-full-screen]),
+  .mantine-Popover-dropdown,
+  .mantine-Menu-dropdown,
+  .mantine-Combobox-dropdown {
+    border-radius: var(--app-panel-radius);
+  }
+
+  .mantine-Modal-header {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+
+  .mantine-Badge-root {
+    border-radius: var(--app-chip-radius);
+  }
+}
+
 @media (max-width: 700px) {
   :root {
     --app-card-heading-top: 18px;
     --app-card-inset-inline: 12px;
-    --app-focus-border: #52525b;
-    --app-focus-ring: 0 0 0 2px rgb(39 39 42 / 14%);
   }
 }
 

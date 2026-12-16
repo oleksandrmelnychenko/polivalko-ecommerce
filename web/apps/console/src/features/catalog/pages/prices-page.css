@@ -365,6 +365,12 @@
   margin-bottom: 4px;
 }
 .prices-mobile-meta { display: none; }
+@media (max-width: 30em) {
+  .prices-toolbar-fields { flex-wrap: wrap; }
+  .prices-toolbar-search { flex: 1 1 100%; max-width: none; }
+  .prices-toolbar-pill-btn { flex: 1 1 auto; }
+}
+
 @media (max-width: 48em) {
   .prices-register { overflow-y: auto; }
   .prices-register .app-filter-fields > .prices-filter-select { flex: 1 1 172px; }

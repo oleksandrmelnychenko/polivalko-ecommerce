@@ -39,8 +39,8 @@
 .assortment-products th:first-child { width: 34%; min-width: 185px; max-width: 420px; white-space: normal; font-size: 13px; font-weight: 550; }
 .assortment-products .assortment-sku { font-size: 11px; color: var(--mantine-color-gray-6); }
 .assortment-products button { padding: 2px 0; border: 0; background: transparent; color: var(--brand-ink); cursor: pointer; text-align: start; font: inherit; overflow-wrap: anywhere; }
-.assortment-products button:is(:hover,:focus-visible) { text-decoration: underline; color: var(--pa-green); }
-.assortment-products tr:is(:hover,[data-selected]) > :is(th,td) { background: #f0f6f3; }
+.assortment-products button:is(:hover,:focus-visible) { text-decoration: underline; color: var(--brand-ink); }
+.assortment-products tr:is(:hover,[data-selected]) > :is(th,td) { background: var(--app-ground); }
 .assortment-net { font-weight: 600; font-size: 13px; }
 .ba-page[data-assortment] .pa-card-header { flex-wrap: wrap; }
 @media (max-width: 44em) {

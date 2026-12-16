@@ -578,7 +578,7 @@
 .pa-product-workspace .pa-insights li:not([data-kind='replenish']):not([data-kind='anomaly']) { background: var(--app-ground); }
 .pa-product-workspace .pa-product-link { color: var(--brand-ink); }
 .pa-product-workspace .pa-product-link svg { color: var(--pa-muted); border-radius: 50%; background: var(--app-ground); padding: 6px; box-sizing: content-box; }
-.pa-product-workspace .pa-insights li { border-radius: 14px; }
+.pa-product-workspace .pa-insights li { border-radius: var(--app-inset-radius); }
 .pa-product-workspace .pa-chart-grid { stroke: var(--app-line); stroke-dasharray: 2 6; }
 .pa-product-workspace .pa-chart-bar { fill: color-mix(in srgb, var(--brand-accent) 65%, white); }
 .pa-product-workspace .pa-chart-bar[data-active] { fill: var(--pa-green); }

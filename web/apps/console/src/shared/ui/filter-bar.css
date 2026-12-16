@@ -74,7 +74,7 @@
 
 .app-status-option-count {
   background: var(--app-ground);
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   color: var(--mantine-color-gray-7);
   font-family: var(--font-mono);
   font-size: 11.5px;

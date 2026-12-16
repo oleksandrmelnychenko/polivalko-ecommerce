@@ -105,7 +105,7 @@
 @media (max-width: 700px) {
   .partner-table td:first-child > .app-table-chip { margin-inline-start: 0; }
 }
-.partner-merged { border-radius: 14px; }
+.partner-merged { border-radius: var(--app-inset-radius); }
 .partner-merged-list { gap: 8px; }
 .partner-merge-row .partner-merge-count { margin-inline-start: auto; white-space: nowrap; font-family: var(--font-mono); }
 

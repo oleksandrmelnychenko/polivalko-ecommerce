@@ -57,3 +57,17 @@ test('mobile header reserves space for switches and order actions, including the
   assert.match(analytics, /@media \(max-width: 600px\)[\s\S]*\.pa-product-workspace \.pa-filters \{ display: grid/)
   assert.match(analytics, /\.pa-period-options \.mantine-SegmentedControl-label\s*\{\s*padding-inline: 3px/)
 })
+
+test('mobile register actions keep the shift background and label together, including during a tap', () => {
+  assert.match(css, /\.pos-toolbar-pill\.is-shift-open\s*\{[^}]*background: var\(--brand-graphite\);[^}]*color: white;/)
+  const actions = [...css.matchAll(/\.pos-sheet-body \.pos-toolbar-pill(?::active)?\s*\{([^}]*)\}/g)]
+  assert.ok(actions.some(([, rule]) => rule.includes('min-height: 48px')))
+  for (const [, rule] of actions) assert.doesNotMatch(rule, /(?:^|;)\s*(?:background(?:-color)?|color):/)
+})
+
+test('mobile price search can occupy its own row without clipping the filter and formula actions', () => {
+  const prices = source('./features/catalog/pages/prices-page.css')
+  const narrow = prices.slice(prices.indexOf('@media (max-width: 30em)'), prices.indexOf('@media (max-width: 48em)'))
+  assert.match(narrow, /\.prices-toolbar-fields\s*\{[^}]*flex-wrap: wrap/)
+  assert.match(narrow, /\.prices-toolbar-search\s*\{[^}]*100%[^}]*max-width: none/)
+})

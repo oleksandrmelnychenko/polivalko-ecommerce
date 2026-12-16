@@ -1,7 +1,7 @@
 .metric-tile {
   background: white;
   border: 1px solid var(--dash-line, #e9e9ed);
-  border-radius: 14px;
+  border-radius: var(--app-inset-radius);
   box-shadow: var(--app-card-shadow);
   container-type: inline-size;
   display: flex;

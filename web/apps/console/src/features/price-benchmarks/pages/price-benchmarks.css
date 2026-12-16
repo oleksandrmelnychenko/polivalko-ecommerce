@@ -208,7 +208,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
@@ -694,7 +694,7 @@
 
 .pb-stock-pill {
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
@@ -943,7 +943,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
@@ -1269,7 +1269,7 @@
   padding: 12px;
   background: var(--app-ground);
   border: 1px solid var(--app-line);
-  border-radius: 14px;
+  border-radius: var(--app-inset-radius);
 }
 
 .pb-col-constructor-list {
@@ -1367,7 +1367,7 @@
   justify-content: center;
   width: 54px;
   height: 54px;
-  border-radius: 16px;
+  border-radius: var(--app-panel-radius);
   background: var(--brand-accent-soft);
   color: var(--brand-accent);
 }
@@ -1415,7 +1415,7 @@
   padding: 12px 14px;
   background: var(--app-ground);
   border: 1px solid var(--app-line);
-  border-radius: 14px;
+  border-radius: var(--app-inset-radius);
 }
 
 .pb-modal-two-col {
@@ -1481,7 +1481,7 @@
   padding: 10px;
   background: var(--app-ground);
   border: 1px solid var(--app-line);
-  border-radius: 14px;
+  border-radius: var(--app-inset-radius);
 }
 
 .pb-sites-nav-list {

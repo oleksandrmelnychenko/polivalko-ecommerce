@@ -73,7 +73,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   font: 600 11px/1.35 var(--font-mono);
   font-variant-numeric: tabular-nums;
   cursor: help;

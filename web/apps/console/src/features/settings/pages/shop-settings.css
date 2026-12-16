@@ -23,7 +23,7 @@
 .shop-section .settings-day {
   align-items: end;
   background: var(--app-ground);
-  border-radius: 14px;
+  border-radius: var(--app-inset-radius);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 12px;
 }

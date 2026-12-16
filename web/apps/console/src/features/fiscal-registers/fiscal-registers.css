@@ -19,6 +19,12 @@
   background: var(--mantine-color-gray-0);
 }
 
+.fiscal-header-trigger[aria-expanded="true"] {
+  background: var(--brand-graphite);
+  border-color: var(--brand-ink);
+  color: white;
+}
+
 .fiscal-header-trigger:focus-visible {
   outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
@@ -47,9 +53,9 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
-  background: var(--mantine-color-teal-0);
-  color: var(--mantine-color-teal-8);
+  border-radius: var(--app-chip-radius);
+  background: var(--mantine-color-gray-1);
+  color: var(--brand-ink);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -128,8 +134,8 @@
 }
 
 .fiscal-pos-row[data-active="true"] {
-  border-color: var(--mantine-color-teal-4);
-  background: #f8fdfb;
+  border-color: var(--app-focus-border);
+  background: var(--app-ground);
 }
 
 .fiscal-pos-info {

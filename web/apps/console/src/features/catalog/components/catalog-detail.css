@@ -145,7 +145,7 @@
   align-items: center;
   background: var(--mantine-color-gray-0);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 14px;
+  border-radius: var(--app-inset-radius);
   display: inline-flex;
   flex: 0 0 auto;
   height: 64px;

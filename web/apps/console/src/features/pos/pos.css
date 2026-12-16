@@ -1,4 +1,5 @@
-.pos-workspace {
+.pos-workspace,
+.pos-mobile-sheet {
   --pos-sage: #56b881;
   --pos-sage-dark: #2f7250;
   --pos-sage-bg: #eef7f2;
@@ -19,7 +20,9 @@
   --app-chip-success-bg: var(--pos-sage-bg);
   --app-chip-success-border: var(--pos-sage-border);
   --app-chip-success-text: var(--pos-sage-dark);
+}
 
+.pos-workspace {
   display: grid;
   grid-template-columns: 304px minmax(0, 1fr) 400px;
   gap: 12px;
@@ -642,7 +645,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid rgba(15, 23, 42, 0.08);
   font-size: 10.5px;
@@ -970,7 +973,7 @@
   align-items: center;
   padding: 0 5px;
   height: 16px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   background: var(--app-chip-success-bg);
   border: 1px solid var(--app-chip-success-border);
   color: var(--app-chip-success-text);
@@ -1347,7 +1350,7 @@
   color: var(--mantine-color-gray-7);
 }
 
-.pos-fiscal-mode-box[data-fiscal='true'] .pos-fiscal-mode-head {
+.pos-fiscal-mode-box[data-fiscal='true'] .pos-fiscal-mode-head > :last-child {
   color: var(--app-chip-success-text);
 }
 
@@ -1440,7 +1443,7 @@
   font-weight: 600;
   line-height: 1.2;
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   background: white;
   border: 1px solid var(--app-line);
   color: var(--mantine-color-gray-7);
@@ -1719,7 +1722,7 @@
   color: var(--app-chip-success-text);
   background: var(--app-chip-success-bg);
   border: 1px solid var(--app-chip-success-border);
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   padding: 0 6px;
   line-height: 17px;
 }
@@ -2017,7 +2020,11 @@
   .pos-product-barcode { font-size: 10px; }
   .pos-product-name { overflow-wrap: anywhere; }
 
-  .pos-mobile-sheet { height: auto; max-height: 85dvh; }
+  .pos-mobile-sheet {
+    height: auto;
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--app-panel-radius) var(--app-panel-radius) 0 0;
+  }
   .pos-mobile-sheet .mantine-Drawer-title { font-weight: 600; }
   .pos-sheet-body { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .pos-sheet-body .pos-cat-sidebar { padding: 0; height: auto; max-height: 65dvh; border: 0; border-radius: 0; }
@@ -2163,7 +2170,7 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   background: var(--pos-amber);
   color: white;
   font-size: 10.5px;
@@ -2174,18 +2181,14 @@
 .pos-sheet-body .pos-ops-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0;
+  gap: 6px;
 }
 
 .pos-sheet-body .pos-toolbar-pill {
   height: auto;
   min-height: 48px;
   gap: 12px;
-  padding: 10px 6px;
-  border: 0;
-  border-bottom: 1px solid var(--app-line);
-  border-radius: 0;
-  background: white;
+  padding: 10px 12px;
   font-size: 14px;
   font-weight: 500;
   white-space: normal;
@@ -2193,7 +2196,7 @@
 }
 
 .pos-sheet-body .pos-toolbar-pill svg { width: 19px; height: 19px; flex: none; }
-.pos-sheet-body .pos-toolbar-pill:active { background: var(--app-ground); }
+.pos-sheet-body .pos-toolbar-pill:active { border-color: var(--app-focus-border); }
 .pos-sheet-body .pos-toolbar-fiscal { height: auto; margin-top: 14px; }
 .pos-sheet-body .pos-toolbar-fiscal-tip { flex: 1; }
 .pos-sheet-body .pos-toolbar-fiscal-opt { flex: 1; justify-content: center; min-height: 38px; padding-inline: 4px; }
@@ -2205,7 +2208,7 @@
   min-width: 17px;
   height: 17px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   background: var(--pos-rose);
   color: white;
   font-size: 10px;
@@ -2411,7 +2414,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   border: 1px solid transparent;
   font-family: inherit;
   font-size: 11px;
@@ -2969,7 +2972,7 @@
     display: flex;
     flex: none;
     background: white;
-    border-radius: 14px;
+    border-radius: var(--app-panel-radius);
     padding: 4px;
     margin-bottom: 10px;
     box-shadow: var(--app-card-shadow);

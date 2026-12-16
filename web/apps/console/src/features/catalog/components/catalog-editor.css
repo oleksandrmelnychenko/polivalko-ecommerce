@@ -27,7 +27,7 @@
 .catalog-editor-modal .app-sheet-footer { padding: 12px var(--editor-inset); }
 .catalog-editor-modal .mantine-NumberInput-input { font-family: var(--font-mono); }
 .catalog-editor-modal .mantine-InputWrapper-description { margin-top: 5px; }
-.catalog-editor-modal .mantine-Alert-root { border-radius: 14px; }
+.catalog-editor-modal .mantine-Alert-root { border-radius: var(--app-inset-radius); }
 .catalog-editor-modal .mantine-InputWrapper-root:has(input[required]):not(:has(.mantine-InputWrapper-error))::after {
   content: '';
   display: block;

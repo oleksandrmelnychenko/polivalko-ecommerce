@@ -1,7 +1,7 @@
 .client-rec-modal .app-sheet-scroll { background: white; padding: 14px; overscroll-behavior: contain; }
 .client-rec-panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; color: var(--brand-ink); }
 .client-rec-toolbar, .client-rec-summary, .client-rec-card, .client-rec-stock, .client-rec-journal {
-  background: white; border: 1px solid var(--app-line); border-radius: 16px;
+  background: white; border: 1px solid var(--app-line); border-radius: var(--app-panel-radius);
 }
 .client-rec-toolbar, .client-rec-item-title {
   display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap;
@@ -83,7 +83,7 @@
 .client-rec-journal > .client-rec-actions { border-top: 1px solid var(--app-line); padding-top: 8px; margin-bottom: 0; }
 .client-rec-notice { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--app-ground); }
 .rec-results { display: grid; gap: 10px; margin-bottom: 12px; }
-.rec-results section { min-width: 0; padding: 12px 14px; background: white; border: 1px solid var(--app-line); border-radius: 16px; }
+.rec-results section { min-width: 0; padding: 12px 14px; background: white; border: 1px solid var(--app-line); border-radius: var(--app-panel-radius); }
 .rec-results h3 { margin: 0; font-size: 1rem; }
 .rec-results p, .rec-results small { color: var(--mantine-color-dimmed); font-size: .8rem; }
 .rec-results small { display: block; font-weight: 400; }

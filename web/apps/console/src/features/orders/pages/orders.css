@@ -4,7 +4,7 @@
 .orders-number a:hover svg { background: var(--app-line); }
 .orders-carts.app-editor-modal .mantine-Modal-body { padding: 0; }
 .orders-carts .app-sheet-scroll { background: var(--app-ground); padding: 12px; }
-.orders-carts-toolbar, .orders-carts-empty, .orders-carts .mantine-Accordion-item { background: white; border: 1px solid var(--app-line); border-radius: 16px; }
+.orders-carts-toolbar, .orders-carts-empty, .orders-carts .mantine-Accordion-item { background: white; border: 1px solid var(--app-line); border-radius: var(--app-panel-radius); }
 .orders-carts-toolbar, .orders-carts-empty { padding: 12px; }
 .orders-carts .mantine-Accordion-item { overflow: hidden; }
 .orders-carts .mantine-Accordion-chevron { padding: 5px; box-sizing: content-box; border-radius: var(--app-compact-radius); background: var(--app-ground); }
@@ -81,7 +81,7 @@
 
 .orders-status-option-count {
   background: var(--app-ground);
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   color: var(--mantine-color-gray-7);
   font-family: var(--font-mono);
   font-size: 11.5px;

@@ -135,7 +135,7 @@
 .site-item-index {
   align-items: center;
   background: var(--brand-accent-soft);
-  border-radius: 999px;
+  border-radius: var(--app-chip-radius);
   color: var(--brand-accent-hover);
   display: inline-flex;
   font-size: 12px;

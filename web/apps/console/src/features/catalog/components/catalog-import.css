@@ -39,7 +39,7 @@
 .import-picker {
   position: relative;
   border: 1px dashed var(--mantine-color-gray-4);
-  border-radius: 16px;
+  border-radius: var(--app-panel-radius);
   background: var(--app-ground);
 }
 .import-picker:focus-within, .import-picker[data-dragging] { border-color: var(--app-focus-border); }
