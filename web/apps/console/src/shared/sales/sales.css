@@ -21,8 +21,8 @@
 }
 
 .app-sales-list li.is-active {
-  background: var(--brand-accent-soft);
-  box-shadow: inset 3px 0 0 var(--brand-accent);
+  background: var(--mantine-color-gray-1);
+  box-shadow: inset 3px 0 var(--brand-ink);
   margin: 0 -20px;
   padding: 6px 20px;
 }
@@ -37,7 +37,7 @@
 }
 
 a.app-sales-number:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 

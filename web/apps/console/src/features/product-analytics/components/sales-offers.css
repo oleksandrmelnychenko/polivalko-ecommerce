@@ -27,7 +27,7 @@
 }
 .offer-row:last-child { border-bottom: 0; }
 .offer-row:hover, .offer-row:focus-visible { background: var(--app-ground); }
-.offer-row:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
+.offer-row:focus-visible { outline: 2px solid var(--app-focus-border); outline-offset: -2px; }
 .offer-partner { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .offer-partner > svg { flex: none; padding: 8px; box-sizing: content-box; border-radius: 50%; background: var(--app-ground); }
 .offer-partner time { display: block; margin-top: 2px; font: 400 12px/1.4 var(--font-mono); color: var(--pa-muted); }

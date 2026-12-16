@@ -13,7 +13,7 @@
 .catalog-editor-title svg,
 .catalog-editor-modal .mantine-Modal-close {
   background: var(--app-ground);
-  border-radius: 50%;
+  border-radius: var(--app-compact-radius);
   color: var(--brand-ink);
   flex: none;
 }

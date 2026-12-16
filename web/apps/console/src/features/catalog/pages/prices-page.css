@@ -106,7 +106,7 @@
   align-items: center;
   padding: 0 10px;
   height: 30px;
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   background: white;
   border: 1px solid var(--app-line);
   font-size: 12px;
@@ -235,7 +235,7 @@
 }
 
 .prices-product-link:hover {
-  color: var(--brand-accent);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 

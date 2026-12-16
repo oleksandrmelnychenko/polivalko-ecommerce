@@ -18,7 +18,7 @@
 .request-client b, .request-client small { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .request-client small, .request-row-status small { color: var(--mantine-color-gray-7); }
 .request-client:hover b { text-decoration: underline; }
-.request-client:focus-visible { border-radius: 6px; outline: 2px solid var(--brand-accent); }
+.request-client:focus-visible { border-radius: 6px; outline: 2px solid var(--app-focus-border); }
 .request-modal .mantine-Modal-content { max-width: 680px; }
 .request-modal .app-sheet-scroll { background: var(--app-ground); padding: 12px; }
 .request-details { display: grid; gap: 10px; }

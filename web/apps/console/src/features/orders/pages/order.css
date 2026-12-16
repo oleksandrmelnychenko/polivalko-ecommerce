@@ -279,7 +279,7 @@
 }
 
 .order-product-name:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 
@@ -383,12 +383,12 @@
 .order-facts a {
   color: inherit;
   text-decoration: underline;
-  text-decoration-color: rgba(var(--brand-accent-rgb), 0.5);
+  text-decoration-color: currentColor;
   text-underline-offset: 2px;
 }
 
 .order-facts a:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .order-buyer {
@@ -442,7 +442,7 @@
 }
 
 .order-buyer-contacts a:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 
@@ -530,12 +530,12 @@
 }
 
 .order-buyer-account:hover {
-  border-color: var(--brand-accent);
+  border-color: var(--app-focus-border);
   color: var(--brand-ink);
 }
 
 .order-buyer-account:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
 }
 
@@ -600,7 +600,7 @@
 
 .order-others-number:hover {
   text-decoration: underline;
-  text-decoration-color: var(--brand-accent);
+  text-decoration-color: currentColor;
 }
 
 .order-others-side {
@@ -884,7 +884,7 @@
 }
 
 .order-refund-pick li[data-picked] {
-  background: var(--brand-accent-soft);
+  background: var(--mantine-color-gray-1);
 }
 
 .order-refund-pick-text {
@@ -915,6 +915,7 @@
 
 .order-refund-pick li[data-picked] .order-refund-pick-sum {
   color: var(--brand-ink);
+  background: var(--mantine-color-gray-1);
 }
 
 .order-qty {
@@ -951,7 +952,7 @@
 
 .order-qty button:focus-visible,
 .order-qty input:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: -2px;
 }
 
@@ -1001,7 +1002,7 @@
 .order-link {
   color: var(--mantine-color-gray-9);
   text-decoration: underline;
-  text-decoration-color: rgba(var(--brand-accent-rgb), 0.5);
+  text-decoration-color: currentColor;
 }
 
 .order-wrap-stack {

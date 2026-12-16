@@ -9,7 +9,7 @@
 .inventory-toolbar { justify-content: space-between; }
 .inventory-bulk { border-top: 1px dashed var(--app-line); }
 .inventory-product { font-weight: 600; }
-.inventory-list tr[data-selected] { background: #edf8f0; }
+.inventory-list tr[data-selected] { background: var(--mantine-color-gray-1); }
 .inventory-status { display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: 12px; background: #fbf2de; color: #765019; }
 .inventory-status:is([data-status=ready], [data-status=confirmed]) { background: #e7f5ed; color: #22643c; }
 .inventory-status[data-status=reference] { background: var(--app-ground); color: var(--brand-ink); }

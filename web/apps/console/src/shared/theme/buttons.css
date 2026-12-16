@@ -1,13 +1,29 @@
-/* Keep legacy xl controls aligned with the register without changing badges, switches or avatars. */
+/* Keep compact controls aligned with the register without changing badges or avatars. */
 .mantine-Button-root,
 .mantine-ActionIcon-root,
 .mantine-Input-wrapper {
   --mantine-radius-default: var(--app-control-radius);
+  --mantine-radius-lg: var(--app-control-radius);
   --mantine-radius-xl: var(--app-control-radius);
 }
 
+.mantine-ActionIcon-root:is([data-size='xs'], [data-size='sm']),
 .mantine-Button-root[data-size^='compact'] {
   --app-control-radius: var(--app-compact-radius);
+}
+
+.mantine-CloseButton-root,
+.mantine-Modal-close,
+.mantine-Drawer-close {
+  border-radius: var(--app-compact-radius);
+}
+
+:is(.mantine-Button-root, .mantine-ActionIcon-root).app-action-ink:not(:disabled, [data-disabled]) {
+  color: var(--brand-ink);
+}
+
+:is(.mantine-Button-root, .mantine-ActionIcon-root).app-action-ink:hover:not(:disabled, [data-disabled]) {
+  background: var(--mantine-color-gray-1);
 }
 
 /* Primary dark buttons styled after the storefront graphite add-to-cart button. */

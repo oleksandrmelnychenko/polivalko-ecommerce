@@ -15,7 +15,7 @@
   cursor: pointer;
 }
 .storefront-mode-trigger:hover { background: var(--mantine-color-gray-0); }
-.storefront-mode-trigger:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.storefront-mode-trigger:focus-visible { outline: 2px solid var(--app-focus-border); outline-offset: 2px; }
 .storefront-mode-trigger[data-error] { border-color: var(--mantine-color-yellow-5); color: var(--mantine-color-yellow-9); }
 .storefront-mode-modal.app-editor-modal .mantine-Modal-body { padding: 0; }
 .storefront-mode-modal .app-sheet-scroll { padding: 12px; background: var(--app-ground); }

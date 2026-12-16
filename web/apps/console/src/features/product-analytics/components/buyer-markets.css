@@ -11,7 +11,7 @@
 .market-year select, .market-pages span, .market-stats strong, .buyer-markets td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .market-search { display: flex; align-items: center; gap: 8px; color: var(--pa-muted); font-size: 13px; }
 .market-search input { min-width: 0; width: 100%; border: 0; background: transparent; color: var(--brand-ink); font: inherit; }
-.market-search:focus-within { outline: 2px solid var(--brand-accent); }
+.market-search:focus-within { outline: 2px solid var(--app-focus-border); }
 .market-search input:focus { outline: 0; }
 .market-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 1.4vw, 20px); margin: 0; padding: 0; list-style: none; }
 .market-stats strong { color: var(--brand-ink); font-size: clamp(22px, 10cqi, 38px); font-weight: 500; letter-spacing: -.045em; line-height: 1.15; overflow-wrap: anywhere; }
@@ -38,7 +38,7 @@
 .buyer-markets tbody :is(td,th) { border-bottom-style: solid; }
 .buyer-markets .ba-table :is(th,td):not(:first-child) { text-align: end; white-space: nowrap; }
 .buyer-markets tbody :is(a,button) { font: inherit; color: var(--brand-ink); background: transparent; border: 0; padding: 0; cursor: pointer; text-align: start; text-decoration: none; }
-.buyer-markets tbody :is(a,button):is(:hover,:focus-visible,[aria-pressed='true']) { text-decoration: underline; color: var(--pa-green); }
+.buyer-markets tbody :is(a,button):is(:hover,:focus-visible,[aria-pressed='true']) { text-decoration: underline; color: var(--brand-ink); }
 .market-method { border-top: 1px dashed var(--app-line); padding-top: 10px; }
 .market-method p { margin-top: 6px; }
 .market-body > small { font-size: 11px; }

@@ -21,13 +21,13 @@
 }
 
 .catalog-link {
-  color: var(--brand-accent);
+  color: var(--brand-ink);
   font-weight: 600;
   text-decoration: none;
 }
 
 .catalog-link:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 
@@ -49,14 +49,14 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  color: var(--brand-accent);
+  color: var(--brand-ink);
   font-size: 12.5px;
   font-weight: 500;
   text-decoration: none;
 }
 
 .catalog-warehouse-link:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 
@@ -88,7 +88,7 @@
 }
 
 .data-table-cell a.catalog-product-name:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 
@@ -161,7 +161,7 @@
   align-self: flex-start;
   background: var(--app-ground);
   border: 1px solid var(--app-line);
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   color: var(--mantine-color-gray-7);
   display: inline-flex;
   flex-wrap: wrap;
@@ -310,10 +310,10 @@
 
 .catalog-bulk-hint {
   align-items: center;
-  background: var(--brand-accent-soft);
-  border: 1px solid rgba(var(--brand-accent-rgb), 0.28);
-  border-radius: 999px;
-  color: #006f30;
+  background: var(--mantine-color-gray-1);
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-compact-radius);
+  color: var(--brand-ink);
   display: inline-flex;
   font-size: 12px;
   gap: 4px;
@@ -435,7 +435,7 @@
 }
 
 .catalog-crumbs a:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .catalog-crumbs > span[aria-hidden] {
@@ -648,8 +648,8 @@
   background: var(--app-ground);
 }
 .product-gallery[data-dragging] {
-  border-color: var(--brand-accent);
-  background: var(--brand-accent-soft);
+  border-color: var(--app-focus-border);
+  background: var(--mantine-color-gray-1);
 }
 .catalog-images {
   display: flex;
@@ -690,7 +690,7 @@
 }
 .product-photo-navigation { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; }
 .product-photo-navigation span { font: 13px var(--font-mono); }
-.catalog-image-frame:focus-visible { outline: 2px solid var(--brand-accent); }
+.catalog-image-frame:focus-visible { outline: 2px solid var(--app-focus-border); }
 .catalog-image-frame img { display: block; height: 100%; width: 100%; object-fit: contain; }
 .catalog-image-main {
   position: absolute;
@@ -814,7 +814,7 @@
 
 .catalog-site-link {
   align-items: center;
-  color: var(--brand-accent);
+  color: var(--brand-ink);
   display: inline-flex;
   font-weight: 600;
   gap: 6px;
@@ -1099,7 +1099,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 .catalog-view-toggle-button:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 1px;
 }
 
@@ -1173,17 +1173,17 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 .catalog-tile[data-selected] {
-  border-color: var(--brand-accent);
-  box-shadow: 0 0 0 1px var(--brand-accent);
+  border-color: var(--brand-ink);
+  box-shadow: 0 0 0 1px var(--brand-ink);
 }
 
 .catalog-tile[data-selected]:hover {
-  border-color: var(--brand-accent);
-  box-shadow: 0 0 0 1px var(--brand-accent), 0 12px 28px rgb(20 28 38 / 9%);
+  border-color: var(--brand-ink);
+  box-shadow: 0 0 0 1px var(--brand-ink), 0 12px 28px rgb(20 28 38 / 9%);
 }
 
 .catalog-tile:has(.catalog-tile-name:focus-visible) {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
 }
 
@@ -1312,7 +1312,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 .catalog-tile:hover .catalog-tile-name {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .catalog-tile-price {
@@ -1738,8 +1738,8 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 .create-photo-card[data-dragging] {
-  background: var(--brand-accent-soft);
-  border-color: var(--brand-accent);
+  background: var(--mantine-color-gray-1);
+  border-color: var(--app-focus-border);
 }
 
 .create-photo-dropzone {

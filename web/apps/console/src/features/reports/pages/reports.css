@@ -192,7 +192,7 @@
 }
 
 .rep-zero-link {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
@@ -627,7 +627,7 @@
 
 .rep-clickable-row:hover .rep-day-link,
 .rep-day-link:focus-visible {
-  color: var(--brand-accent-hover);
+  color: var(--app-focus-border);
 }
 
 .rep-clickable-row:hover .rep-day-link svg {
@@ -722,7 +722,7 @@
 .rep-inline-action {
   background: transparent;
   border: 0;
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   cursor: pointer;
   font: inherit;
   font-size: 13px;
@@ -805,7 +805,7 @@
 }
 
 .rep-product-link:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 

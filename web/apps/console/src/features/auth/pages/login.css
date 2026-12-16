@@ -235,7 +235,7 @@
 .login-submit .mantine-Button-section {
   background: #373739;
   border-radius: 50%;
-  color: color-mix(in srgb, var(--brand-accent), white 38%);
+  color: inherit;
   height: 32px;
   justify-content: center;
   width: 32px;

@@ -968,7 +968,6 @@ function PartnerLoyaltyEditor({ partner, close, saved }: { partner: Partner; clo
                 type="button"
                 size="compact-xs"
                 variant={numericDiscount === pct ? 'filled' : 'default'}
-                color={pct === 0 ? 'gray' : 'teal'}
                 onClick={() => setDiscount(pct)}
               >
                 {pct}%

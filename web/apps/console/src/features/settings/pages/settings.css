@@ -13,7 +13,7 @@
 .settings-note a,
 .settings-card-description a,
 .settings-muted a {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .settings-code {
@@ -170,7 +170,7 @@
 .settings-day {
   align-items: flex-start;
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 10px;
+  border-radius: var(--app-control-radius);
   display: grid;
   gap: 8px 12px;
   grid-template-columns: 150px minmax(0, 1.3fr) minmax(0, 1fr) 96px 84px;

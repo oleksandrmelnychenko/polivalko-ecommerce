@@ -56,7 +56,7 @@
 }
 
 .integration-tile.is-link:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
 }
 
@@ -195,7 +195,7 @@
   align-items: center;
   background: none;
   border: 0;
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -211,7 +211,7 @@
 
 .integration-card-link:focus-visible {
   border-radius: 4px;
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
 }
 
@@ -402,7 +402,7 @@
 }
 
 .integration-error-more:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
 }
 

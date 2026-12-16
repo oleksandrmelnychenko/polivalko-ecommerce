@@ -47,7 +47,7 @@
   font-weight: 600;
   font-size: 12px;
 }
-.organic-import:focus-within { outline: 2px solid var(--brand-accent-hover); }
+.organic-import:focus-within { outline: 2px solid var(--app-focus-border); }
 .organic-import input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .organic-stats {
   display: grid;

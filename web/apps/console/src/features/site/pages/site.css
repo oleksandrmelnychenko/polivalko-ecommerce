@@ -81,7 +81,7 @@
 .site-card-description a,
 .site-home-note a,
 .site-lead a {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .site-card-actions {
@@ -262,7 +262,7 @@
   align-items: center;
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   color: var(--mantine-color-gray-7);
   display: inline-flex;
   font-size: 12px;
@@ -386,8 +386,8 @@
 }
 
 .site-token:hover {
-  background: var(--brand-accent-soft);
-  border-color: rgba(var(--brand-accent-rgb), 0.45);
+  background: var(--mantine-color-gray-1);
+  border-color: var(--app-focus-border);
 }
 
 .site-token:focus-visible {
@@ -397,7 +397,7 @@
 }
 
 .site-token-code {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   font-weight: 600;
 }
 

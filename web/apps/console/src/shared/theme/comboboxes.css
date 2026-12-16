@@ -1,16 +1,20 @@
 :is(.mantine-Combobox-option, .mantine-Select-option, .mantine-MultiSelect-option, .mantine-Autocomplete-option) {
-  border-radius: 10px;
+  border-radius: var(--app-compact-radius);
   font-size: 13px;
   line-height: 16px;
   min-height: 30px;
   padding: 7px 8px;
 }
 
-:is(.mantine-Combobox-option, .mantine-Select-option, .mantine-MultiSelect-option):is(
+:is(.mantine-Combobox-option, .mantine-Select-option, .mantine-MultiSelect-option, .mantine-Autocomplete-option):is(
   :hover, [data-combobox-selected], [data-combobox-active], [aria-selected='true']
 ):not([data-combobox-disabled]) {
-  background: var(--brand-accent-soft);
-  color: var(--mantine-color-gray-9);
+  background: var(--mantine-color-gray-1);
+  color: var(--brand-ink);
+}
+
+:is(.mantine-Combobox-option, .mantine-Select-option, .mantine-MultiSelect-option, .mantine-Autocomplete-option):is([data-combobox-active], [aria-selected='true']):not([data-combobox-disabled]) {
+  box-shadow: inset 3px 0 var(--brand-ink);
 }
 
 :is(.mantine-Combobox-empty, .mantine-Select-empty, .mantine-MultiSelect-empty, .mantine-Autocomplete-empty) {

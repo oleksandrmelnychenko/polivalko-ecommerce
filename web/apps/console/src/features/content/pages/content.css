@@ -40,7 +40,7 @@
   align-items: center;
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   color: var(--mantine-color-gray-7);
   display: inline-flex;
   font-size: 12px;

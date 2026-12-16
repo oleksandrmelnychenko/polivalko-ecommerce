@@ -41,7 +41,7 @@
 }
 .partner-sections a { padding: 7px clamp(8px, 1.3vw, 16px); border-radius: var(--app-compact-radius); color: var(--brand-ink); font-size: 13px; text-decoration: none; }
 .partner-sections a[aria-current] { background: var(--brand-graphite); box-shadow: var(--app-graphite-shadow); color: white; }
-.partner-sections a:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
+.partner-sections a:focus-visible { outline: 2px solid var(--app-focus-border); outline-offset: -2px; }
 .partner-block, .partner-documents { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-content: start; gap: 12px; }
 .partner-block { padding: 14px 16px; }
 .partner-block h2, .partner-block p { margin: 0; }

@@ -1,6 +1,6 @@
 .catalog-preview-all {
   align-items: center;
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   display: inline-flex;
   font-size: 12.5px;
   font-weight: 600;
@@ -41,7 +41,7 @@
 }
 
 .catalog-preview-product:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
 }
 
@@ -83,7 +83,7 @@
 }
 
 .catalog-preview-product:hover .catalog-preview-name {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .catalog-category-photo {
@@ -118,7 +118,7 @@
 
 .catalog-category-path button:hover,
 .catalog-category-inline:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 
@@ -215,7 +215,7 @@
 .category-row-text .app-split-item-name { overflow-wrap: anywhere; white-space: normal; }
 .category-row-text small { color: var(--mantine-color-gray-7); font-size: 12px; }
 .category-pick:focus-visible, .category-back:focus-visible, .category-children button:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: -2px;
   border-radius: 8px;
 }
@@ -239,7 +239,7 @@
 .catalog-categories-page .catalog-category-path { margin-bottom: 4px; }
 .catalog-categories-page .app-split-actions .mantine-ActionIcon-root {
   background: var(--app-ground);
-  border-radius: 50%;
+  border-radius: var(--app-compact-radius);
   color: var(--brand-ink);
 }
 @container (max-width: 26rem) {
@@ -295,7 +295,7 @@
   width: 100%;
 }
 .category-children .is-muted button { color: var(--mantine-color-gray-7); }
-.category-children button:hover { color: var(--brand-accent-hover); }
+.category-children button:hover { color: var(--brand-ink); }
 .category-back { display: none; }
 
 @media (max-width: 50em) {
@@ -353,7 +353,7 @@
   min-height: 36px;
   text-decoration: none;
 }
-.dictionary-link:hover .app-split-item-name { color: var(--brand-accent-hover); }
+.dictionary-link:hover .app-split-item-name { color: var(--brand-ink); }
 .catalog-selection-mark {
   align-items: center;
   color: var(--mantine-color-gray-7);
@@ -371,7 +371,7 @@
 }
 .dictionary-link:focus-visible {
   border-radius: 8px;
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: -2px;
 }
 @media (max-width: 50em) {

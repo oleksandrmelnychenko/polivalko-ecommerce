@@ -53,7 +53,7 @@
   .sales-list-page .app-paginator-size span:not(.app-paginator-size-value) { display: none; }
 }
 
-.sales-status-card:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
+.sales-status-card:focus-visible { outline: 2px solid var(--app-focus-border); outline-offset: -2px; }
 .sales-list-page .console-list-body { min-height: 200px; overflow: hidden; }
 
 .sales-register {

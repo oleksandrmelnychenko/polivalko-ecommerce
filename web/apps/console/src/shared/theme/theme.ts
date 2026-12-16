@@ -132,9 +132,14 @@ const chipTones: Record<string, string> = {
 }
 
 function graphiteControl({ variant, color }: { variant?: string; color?: string }) {
-  const filled = !variant || variant === 'filled'
+  const accent = color === 'brand' || color === 'teal' || color === 'green'
   const dark = color === 'dark' || color === 'black' || color === 'var(--brand-ink)'
-  return filled && dark ? { root: 'app-btn-graphite' } : {}
+  if (accent && variant === 'subtle') return { root: 'app-action-ink' }
+  const filled = !variant || variant === 'filled'
+  if ((filled && (dark || accent)) || (accent && variant === 'light')) {
+    return { root: 'app-btn-graphite' }
+  }
+  return {}
 }
 
 export const theme = createTheme({
@@ -153,6 +158,7 @@ export const theme = createTheme({
       classNames: (_theme, props) => graphiteControl({ variant: props.variant, color: props.color ?? 'dark' }),
     }),
     ActionIcon: ActionIcon.extend({
+      defaultProps: { color: 'dark' },
       classNames: (_theme, props) => graphiteControl(props),
     }),
     Combobox: Combobox.extend({

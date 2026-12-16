@@ -27,7 +27,7 @@
   width: 12px;
 }
 .label-editor-form .catalog-tone-option:has(input:checked) { border-color: var(--brand-ink); box-shadow: inset 0 0 0 1px var(--brand-ink); }
-.label-editor-form .catalog-tone-option:has(input:focus-visible) { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.label-editor-form .catalog-tone-option:has(input:focus-visible) { outline: 2px solid var(--app-focus-border); outline-offset: 2px; }
 @media (max-width: 50em) {
   .catalog-labels-page:has(.app-split-layout[data-picked]) .app-screen-tabs { display: none; }
 }

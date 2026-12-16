@@ -79,7 +79,7 @@
   text-align: start;
 }
 .customer-trigger:hover .app-split-item-name { text-decoration: underline; }
-.customer-trigger:focus-visible { outline: 2px solid var(--brand-accent); border-radius: 6px; }
+.customer-trigger:focus-visible { outline: 2px solid var(--app-focus-border); border-radius: 6px; }
 .customer-trigger .app-split-avatar, .customer-modal .app-split-avatar {
   background: var(--app-ground);
   color: var(--brand-ink);

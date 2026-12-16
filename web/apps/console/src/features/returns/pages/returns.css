@@ -21,9 +21,9 @@
 }
 .return-statuses button:hover { background: var(--app-ground); }
 .return-statuses button[aria-pressed='true'] { background: var(--brand-graphite); box-shadow: var(--app-graphite-shadow); color: white; }
-.return-statuses button:focus-visible, .return-trigger:focus-visible { outline: 2px solid var(--brand-accent); }
+.return-statuses button:focus-visible, .return-trigger:focus-visible { outline: 2px solid var(--app-focus-border); }
 .return-trigger { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 0; border: 0; background: transparent; text-align: start; color: inherit; font: inherit; max-width: 100%; }
-.return-trigger svg { box-sizing: content-box; background: var(--app-ground); border-radius: 50%; padding: 4px; flex: none; }
+.return-trigger svg { box-sizing: content-box; background: var(--app-ground); border-radius: var(--app-compact-radius); padding: 4px; flex: none; }
 .return-trigger span, .return-amount { display: grid; gap: 3px; }
 .return-trigger span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .return-trigger:hover b { text-decoration: underline; }

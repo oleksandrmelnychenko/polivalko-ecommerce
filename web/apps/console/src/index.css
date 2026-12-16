@@ -30,8 +30,8 @@
   --app-metric-inset: var(--app-card-heading-top) var(--app-card-inset-inline);
   --app-ground: #f6f6f7;
   --app-card-shadow: 0 4px 16px -10px rgb(25 25 32 / 15%);
-  --app-focus-border: rgba(var(--brand-accent-rgb), 0.6);
-  --app-focus-ring: 0 0 0 2px rgba(var(--brand-accent-rgb), 0.12);
+  --app-focus-border: #52525b;
+  --app-focus-ring: 0 0 0 2px rgb(39 39 42 / 14%);
   --app-hot: #526075;
   --app-hot-bg: #f2f4f8;
   color: var(--brand-ink);
@@ -46,6 +46,8 @@
   :root {
     --app-card-heading-top: 18px;
     --app-card-inset-inline: 12px;
+    --app-focus-border: #52525b;
+    --app-focus-ring: 0 0 0 2px rgb(39 39 42 / 14%);
   }
 }
 
@@ -88,12 +90,17 @@ select {
   border-color: var(--app-focus-border);
 }
 
-.mantine-Modal-close:focus,
-.mantine-Modal-close:focus-visible,
-.mantine-Drawer-close:focus,
-.mantine-Drawer-close:focus-visible {
+.mantine-Modal-close:focus:not(:focus-visible),
+.mantine-Drawer-close:focus:not(:focus-visible) {
   box-shadow: none;
   outline: none;
+}
+
+.mantine-focus-auto:focus-visible,
+.mantine-Modal-close:focus-visible,
+.mantine-Drawer-close:focus-visible,
+.mantine-Switch-input:focus-visible + .mantine-Switch-track {
+  outline-color: var(--app-focus-border);
 }
 
 .app-money,
@@ -123,10 +130,10 @@ select {
 
 .app-bulk-hint {
   align-items: center;
-  background: var(--brand-accent-soft);
-  border: 1px solid rgba(var(--brand-accent-rgb), 0.28);
-  border-radius: 999px;
-  color: #006f30;
+  background: var(--mantine-color-gray-1);
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-compact-radius);
+  color: var(--brand-ink);
   display: inline-flex;
   font-size: 12px;
   gap: 4px;
@@ -143,7 +150,7 @@ select {
 .app-context-menu {
   background: white;
   border: 1px solid var(--app-line);
-  border-radius: 12px;
+  border-radius: var(--app-control-radius);
   box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.08);
   display: flex;
   flex-direction: column;

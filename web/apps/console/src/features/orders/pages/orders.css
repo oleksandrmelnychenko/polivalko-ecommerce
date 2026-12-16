@@ -1,13 +1,13 @@
 .orders-number { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.orders-number svg { box-sizing: content-box; flex: none; padding: 5px; background: var(--app-ground); border-radius: 50%; }
-.orders-number a { display: inline-flex; color: inherit; border-radius: 50%; }
+.orders-number svg { box-sizing: content-box; flex: none; padding: 5px; background: var(--app-ground); border-radius: var(--app-compact-radius); }
+.orders-number a { display: inline-flex; color: inherit; border-radius: var(--app-compact-radius); }
 .orders-number a:hover svg { background: var(--app-line); }
 .orders-carts.app-editor-modal .mantine-Modal-body { padding: 0; }
 .orders-carts .app-sheet-scroll { background: var(--app-ground); padding: 12px; }
 .orders-carts-toolbar, .orders-carts-empty, .orders-carts .mantine-Accordion-item { background: white; border: 1px solid var(--app-line); border-radius: 16px; }
 .orders-carts-toolbar, .orders-carts-empty { padding: 12px; }
 .orders-carts .mantine-Accordion-item { overflow: hidden; }
-.orders-carts .mantine-Accordion-chevron { padding: 5px; box-sizing: content-box; border-radius: 50%; background: var(--app-ground); }
+.orders-carts .mantine-Accordion-chevron { padding: 5px; box-sizing: content-box; border-radius: var(--app-compact-radius); background: var(--app-ground); }
 .orders-cart-product { padding: 10px 12px; border-radius: 10px; background: var(--app-ground); overflow-wrap: anywhere; }
 .orders-status-options {
   display: flex;
@@ -37,7 +37,7 @@
 .orders-status-options button:hover { background: white; }
 .orders-status-options button[aria-pressed='true'] { background: var(--brand-graphite); box-shadow: var(--app-graphite-shadow); color: white; }
 .orders-status-options span { font: 500 12px var(--font-mono); }
-.orders-status-picker button:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
+.orders-status-picker button:focus-visible { outline: 2px solid var(--app-focus-border); outline-offset: -2px; }
 
 .orders-list-page :is(.app-filter-fields, .app-filter-more) > .orders-status-select {
   flex: 0 1 170px;
@@ -185,7 +185,7 @@
   align-items: center;
   background: var(--app-ground);
   border: 1px solid var(--app-line);
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   color: var(--brand-ink);
   display: inline-flex;
   font-size: 13px;

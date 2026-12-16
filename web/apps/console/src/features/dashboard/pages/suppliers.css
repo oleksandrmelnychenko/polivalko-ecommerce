@@ -132,7 +132,7 @@
 .sup-item {
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: var(--app-control-radius);
   color: var(--brand-ink);
   cursor: pointer;
   display: grid;
@@ -148,8 +148,8 @@
 }
 
 .sup-item.is-active {
-  background: color-mix(in srgb, var(--brand-accent) 7%, white);
-  border-color: color-mix(in srgb, var(--brand-accent) 40%, var(--app-line));
+  background: var(--mantine-color-gray-1);
+  border-color: var(--app-focus-border);
 }
 
 .sup-item-head {
@@ -235,7 +235,7 @@
 
 .sup-products-table .sup-product-name:hover {
   text-decoration: underline;
-  text-decoration-color: var(--brand-accent);
+  text-decoration-color: currentColor;
 }
 
 .sup-products-table .sup-product-meta {

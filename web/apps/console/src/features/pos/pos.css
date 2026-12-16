@@ -245,7 +245,7 @@
 .pos-cat-mark {
   align-items: center;
   background: var(--app-ground);
-  border-radius: 50%;
+  border-radius: var(--app-compact-radius);
   color: var(--brand-ink);
   display: inline-flex;
   flex: none;
@@ -437,7 +437,7 @@
 }
 
 .pos-crumb-btn:hover {
-  background: #f1f5ef;
+  background: var(--mantine-color-gray-1);
   color: var(--brand-ink);
 }
 
@@ -450,9 +450,9 @@
   width: 20px;
   height: 20px;
   border: 0;
-  border-radius: 999px;
-  background: #eef2ec;
-  color: #4b5d47;
+  border-radius: var(--app-compact-radius);
+  background: var(--mantine-color-gray-1);
+  color: var(--brand-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -461,7 +461,7 @@
 }
 
 .pos-crumb-clear:hover {
-  background: #dfe7dc;
+  background: var(--mantine-color-gray-2);
 }
 
 .pos-catalog-count {
@@ -469,9 +469,9 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   padding: 2px 7px;
-  border-radius: 999px;
-  background: #edf2eb;
-  color: #3a5134;
+  border-radius: var(--app-compact-radius);
+  background: var(--mantine-color-gray-1);
+  color: var(--brand-ink);
   margin-left: 2px;
 }
 
@@ -524,7 +524,7 @@
   flex-direction: column;
   text-align: left;
   padding: 0;
-  border: 1px solid #e3e8e2;
+  border: 1px solid var(--app-line);
   border-radius: 10px;
   background: white;
   overflow: hidden;
@@ -536,7 +536,7 @@
 
 .pos-product-tile[aria-current='true'],
 .pos-product-tile:focus-visible {
-  outline: 2px solid var(--pos-sage-dark);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
   scroll-margin: 6px;
 }
@@ -549,8 +549,8 @@
 }
 
 .pos-product-tile:hover {
-  border-color: var(--pos-sage);
-  box-shadow: 0 6px 18px rgb(78 168 123 / 11%);
+  border-color: var(--app-focus-border);
+  box-shadow: 0 6px 18px rgb(25 25 27 / 11%);
   transform: translateY(-1px);
 }
 
@@ -559,8 +559,8 @@
 }
 
 .pos-product-tile[data-in-cart='true'] {
-  border-color: var(--pos-sage);
-  box-shadow: inset 0 0 0 1px var(--pos-sage), 0 4px 12px rgb(78 168 123 / 12%);
+  border-color: var(--brand-ink);
+  box-shadow: inset 0 0 0 1px var(--brand-ink), 0 4px 12px rgb(25 25 27 / 12%);
 }
 
 .pos-product-tile[data-empty='true'] {
@@ -575,12 +575,12 @@
   position: relative;
   height: 108px;
   flex-shrink: 0;
-  background: #f6f8f5;
+  background: var(--mantine-color-gray-0);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-bottom: 1px solid #edf1ec;
+  border-bottom: 1px solid var(--app-line);
 }
 
 .pos-product-img {
@@ -622,8 +622,8 @@
   min-width: 26px;
   height: 22px;
   padding: 0 7px;
-  border-radius: 999px;
-  background: var(--pos-sage);
+  border-radius: var(--app-compact-radius);
+  background: var(--brand-graphite);
   color: white;
   font-size: 11.5px;
   font-weight: 800;
@@ -631,7 +631,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgb(78 168 123 / 32%);
+  box-shadow: var(--app-graphite-shadow);
 }
 
 .pos-product-stock-pill {
@@ -884,7 +884,7 @@
   min-width: 20px;
   height: 19px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--app-compact-radius);
   background: var(--app-ground);
   border: 1px solid var(--app-line);
   font-size: 11px;
@@ -1335,11 +1335,6 @@
   border: 1px solid var(--app-line);
   background: var(--app-ground);
   transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.pos-fiscal-mode-box[data-fiscal='true'] {
-  border-color: var(--app-chip-success-border);
-  background: color-mix(in srgb, var(--app-chip-success-bg) 45%, white);
 }
 
 .pos-fiscal-mode-head {
@@ -2078,20 +2073,21 @@
 }
 
 .pos-toolbar-pill:hover {
-  border-color: var(--pos-sage);
-  background: var(--pos-sage-bg);
-  color: var(--pos-sage-dark);
+  border-color: var(--app-focus-border);
+  background: var(--mantine-color-gray-1);
+  color: var(--brand-ink);
 }
 
 .pos-toolbar-pill.is-shift-open {
-  border-color: var(--pos-sage-border);
-  background: var(--pos-sage-bg);
-  color: var(--pos-sage-dark);
+  border-color: var(--brand-ink);
+  background: var(--brand-graphite);
+  color: white;
+  box-shadow: var(--app-graphite-shadow);
 }
 
 .pos-toolbar-pill.is-shift-open:hover {
-  border-color: var(--pos-sage);
-  background: var(--pos-sage-bg-hover);
+  border-color: var(--brand-ink);
+  background: var(--brand-graphite-hover);
 }
 
 .pos-toolbar-pill.is-shift-closed {
@@ -2127,11 +2123,6 @@
   display: inline-flex;
 }
 
-.pos-toolbar-fiscal[data-fiscal='true'] {
-  border-color: var(--pos-sage-border);
-  background: var(--pos-sage-bg);
-}
-
 .pos-toolbar-fiscal-opt {
   display: inline-flex;
   align-items: center;
@@ -2152,7 +2143,7 @@
 }
 
 .pos-toolbar-fiscal-opt:focus-visible {
-  outline: 2px solid var(--pos-sage);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 1px;
 }
 
@@ -2357,7 +2348,7 @@
 }
 
 .pos-client-option:hover {
-  background: #f1f6f0;
+  background: var(--mantine-color-gray-1);
 }
 
 .pos-client-option-main {
@@ -2598,14 +2589,14 @@
 }
 
 .pos-debt-row:hover {
-  border-color: var(--pos-sage);
-  background: var(--pos-sage-bg);
+  border-color: var(--app-focus-border);
+  background: var(--mantine-color-gray-1);
 }
 
 .pos-debt-row[data-active='true'] {
-  border-color: var(--pos-sage);
-  background: var(--pos-sage-bg);
-  box-shadow: inset 0 0 0 1px var(--pos-sage);
+  border-color: var(--brand-ink);
+  background: var(--mantine-color-gray-1);
+  box-shadow: inset 0 0 0 1px var(--brand-ink);
 }
 
 .pos-debt-name {
@@ -2763,7 +2754,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  color: var(--pos-sage-dark);
+  color: var(--brand-ink);
   text-decoration: none;
 }
 
@@ -2800,7 +2791,7 @@
 }
 
 .pos-reminder-suggestion-btn:hover {
-  background: var(--pos-sage-bg);
+  background: var(--mantine-color-gray-1);
 }
 
 /* ============================================================================

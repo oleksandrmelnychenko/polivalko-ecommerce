@@ -86,7 +86,7 @@
 }
 
 .app-date-range-calendar .mantine-DatePicker-presetButton:hover {
-  background: var(--brand-accent-soft);
+  background: var(--mantine-color-gray-1);
   color: var(--brand-ink);
 }
 
@@ -115,7 +115,7 @@
 }
 
 .app-date-range-calendar .mantine-DatePicker-day[data-in-range] {
-  background: rgba(var(--brand-accent-rgb), 0.1);
+  background: var(--mantine-color-gray-1);
   border-radius: 0;
 }
 
@@ -138,7 +138,7 @@
 }
 
 .app-date-range-calendar .mantine-DatePicker-day[data-today]:not([data-selected], [data-in-range]) {
-  outline: 1px solid rgba(var(--brand-accent-rgb), 0.5);
+  outline: 1px solid var(--mantine-color-gray-5);
   outline-offset: -1px;
 }
 

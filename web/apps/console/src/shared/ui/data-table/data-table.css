@@ -100,7 +100,7 @@
 }
 
 .data-table-header-button:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 1px;
 }
 
@@ -197,13 +197,13 @@
 }
 
 .data-table-cell a:hover {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   text-decoration: underline;
 }
 
 .data-table-cell a:focus-visible {
   border-radius: 4px;
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 1px;
 }
 

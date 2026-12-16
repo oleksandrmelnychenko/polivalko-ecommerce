@@ -60,7 +60,7 @@
   align-items: flex-start;
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-2);
-  border-radius: 15px;
+  border-radius: var(--app-control-radius);
   color: var(--mantine-color-gray-9);
   cursor: pointer;
   display: flex;
@@ -83,13 +83,13 @@
 
 .roles-item.is-selected {
   background: var(--app-ground);
-  border-color: var(--mantine-color-gray-4);
+  border-color: var(--app-focus-border);
 }
 
 .roles-item-icon {
   align-items: center;
   background: var(--mantine-color-gray-1);
-  border-radius: 50%;
+  border-radius: var(--app-compact-radius);
   color: var(--brand-ink);
   display: inline-flex;
   flex: 0 0 30px;
@@ -98,8 +98,8 @@
 }
 
 .roles-item.is-selected .roles-item-icon {
-  background: var(--mantine-color-white);
-  color: var(--brand-ink);
+  background: var(--brand-graphite);
+  color: white;
 }
 
 .roles-item-main {
@@ -302,7 +302,7 @@
   gap: 8px;
   grid-template-columns: 26px 22px 30px minmax(0, 1fr) auto;
   background: var(--app-ground);
-  border-radius: 13px;
+  border-radius: var(--app-control-radius);
   min-height: 46px;
   padding: 6px 10px;
 }
@@ -321,7 +321,7 @@
   background: white;
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--app-compact-radius);
   display: inline-flex;
   justify-content: center;
 }
@@ -466,7 +466,7 @@
 }
 
 .roles-check:not(:disabled):hover {
-  border-color: var(--brand-accent);
+  border-color: var(--brand-ink);
 }
 
 .roles-check:focus-visible {
@@ -476,8 +476,8 @@
 
 .roles-check.is-checked,
 .roles-check.is-mixed {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
+  background: var(--brand-graphite);
+  border-color: var(--brand-ink);
 }
 
 .roles-check:disabled {

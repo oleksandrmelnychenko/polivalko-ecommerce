@@ -94,8 +94,8 @@
 }
 
 .catalog-tone-option:has(input:checked) {
-  border-color: var(--brand-accent);
-  box-shadow: 0 0 0 1px var(--brand-accent);
+  border-color: var(--brand-ink);
+  box-shadow: 0 0 0 1px var(--brand-ink);
 }
 
 .catalog-tone-option:has(input:focus-visible) {

@@ -98,7 +98,7 @@
 }
 
 .audit-stats dd a {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
   font-family: var(--font-money);
   font-size: 15px;
   font-weight: 500;
@@ -299,7 +299,7 @@
 
 .audit-card-link:focus-visible {
   border-radius: 4px;
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
 }
 

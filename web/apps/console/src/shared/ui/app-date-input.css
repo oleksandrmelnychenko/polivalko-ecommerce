@@ -30,6 +30,6 @@
 }
 
 .mantine-DateInput-day[data-today]:not([data-selected]) {
-  outline: 1px solid rgba(var(--brand-accent-rgb), 0.5);
+  outline: 1px solid var(--mantine-color-gray-5);
   outline-offset: -1px;
 }

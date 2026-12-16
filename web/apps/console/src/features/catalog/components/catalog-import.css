@@ -42,8 +42,8 @@
   border-radius: 16px;
   background: var(--app-ground);
 }
-.import-picker:focus-within, .import-picker[data-dragging] { border-color: var(--brand-accent); }
-.import-picker[data-dragging] { background: var(--brand-accent-soft); }
+.import-picker:focus-within, .import-picker[data-dragging] { border-color: var(--app-focus-border); }
+.import-picker[data-dragging] { background: var(--mantine-color-gray-1); }
 .import-picker-button {
   display: grid;
   place-content: center;
@@ -61,7 +61,7 @@
   font-size: 14px;
 }
 .import-picker-button:disabled { cursor: default; }
-.import-picker-button:focus-visible { outline: 2px solid var(--brand-accent); }
+.import-picker-button:focus-visible { outline: 2px solid var(--app-focus-border); }
 .import-picker-button strong { font-weight: 550; overflow-wrap: anywhere; }
 .import-picker-button span, .import-picker small { color: var(--mantine-color-gray-7); font-size: 12px; }
 .import-picker small { display: block; padding: 0 12px 8px; text-align: center; }

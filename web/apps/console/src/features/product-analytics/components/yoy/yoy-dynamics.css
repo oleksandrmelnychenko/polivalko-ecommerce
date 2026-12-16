@@ -94,14 +94,14 @@
 }
 
 .yoy-month-pill[data-in-window='true'] {
-  background: #f2faf5;
-  border-color: #cdecd9;
-  color: #166534;
+  background: var(--mantine-color-gray-1);
+  border-color: var(--mantine-color-gray-3);
+  color: var(--brand-ink);
 }
 
-.yoy-month-pill[data-in-window='true']:hover {
-  background: #e5f6ec;
-  border-color: #9ddbb6;
+.yoy-month-pill[data-in-window='true']:hover:not([data-active='true'], [data-preview='true']) {
+  background: var(--mantine-color-gray-2);
+  border-color: var(--app-focus-border);
 }
 
 .yoy-month-pill[data-active='true'] {
@@ -113,8 +113,8 @@
 }
 
 .yoy-month-pill[data-preview='true'] {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
+  background: var(--brand-graphite-hover);
+  border-color: var(--brand-ink);
   color: white;
   opacity: 1;
 }
@@ -134,7 +134,7 @@
 }
 
 .yoy-month-pill:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 1px;
 }
 
@@ -276,13 +276,6 @@
   background: var(--brand-graphite);
   box-shadow: var(--app-graphite-shadow);
   border-color: var(--brand-ink);
-  color: white;
-}
-
-.yoy-trend-pill[data-active='true'][data-tone='growing'],
-.yoy-trend-pill[data-active='true'][data-tone='new'] {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
   color: white;
 }
 
@@ -606,7 +599,7 @@
 }
 
 .yoy-kpi-action:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -936,7 +929,7 @@
 
 .yoy-th-btn[data-active='true'] .yoy-th-icon {
   opacity: 1;
-  color: var(--brand-accent);
+  color: var(--brand-ink);
 }
 
 .yoy-yr-head {
@@ -1061,11 +1054,11 @@
 
 .yoy-row-trigger:hover .yoy-group-name,
 .yoy-row-trigger:hover .yoy-product-title {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .yoy-row-trigger:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
   border-radius: 5px;
 }
@@ -1283,8 +1276,8 @@
 }
 
 .yoy-card-link:hover {
-  color: var(--brand-accent);
-  background: var(--brand-accent-soft);
+  color: var(--brand-ink);
+  background: var(--mantine-color-gray-1);
 }
 
 /* Numeric & delta cells */

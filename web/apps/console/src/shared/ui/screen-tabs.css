@@ -51,7 +51,7 @@
 }
 
 .app-screen-tab:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 1px;
 }
 

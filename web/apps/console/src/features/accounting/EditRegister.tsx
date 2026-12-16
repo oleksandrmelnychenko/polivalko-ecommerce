@@ -459,7 +459,6 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
                         type="button"
                         size="compact-xs"
                         variant={Number(String(partnerDiscount).replace(',', '.')) === pct ? 'filled' : 'default'}
-                        color={pct === 0 ? 'gray' : 'teal'}
                         onClick={() => setPartnerDiscount(pct)}
                       >
                         {pct}%

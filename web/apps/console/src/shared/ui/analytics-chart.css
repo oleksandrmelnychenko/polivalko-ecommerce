@@ -79,7 +79,7 @@
 }
 
 .pa-chart-details summary {
-  color: var(--pa-green, var(--brand-accent-hover));
+  color: var(--brand-ink);
   cursor: pointer;
   font-weight: 600;
 }

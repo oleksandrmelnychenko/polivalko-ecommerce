@@ -39,7 +39,7 @@
   width: 100%;
 }
 .home-block:hover, .home-block[aria-current] { background: var(--app-ground); }
-.home-block:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
+.home-block:focus-visible { outline: 2px solid var(--app-focus-border); outline-offset: -2px; }
 .home-block-icon, .home-workspace .site-home-icon {
   background: var(--app-ground);
   border: 0;

@@ -47,16 +47,16 @@ button.audit-timeline-row {
 }
 
 button.audit-timeline-row:hover .audit-timeline-action {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 button.audit-timeline-row:focus-visible {
-  outline: 2px solid var(--brand-accent);
+  outline: 2px solid var(--app-focus-border);
   outline-offset: 1px;
 }
 
 .audit-timeline-item.is-active .audit-timeline-action {
-  color: var(--brand-accent-hover);
+  color: var(--brand-ink);
 }
 
 .audit-timeline-dot {
