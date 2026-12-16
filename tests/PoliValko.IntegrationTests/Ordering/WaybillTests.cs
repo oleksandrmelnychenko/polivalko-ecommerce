@@ -52,6 +52,12 @@ public sealed class WaybillTests(ApiFactory api)
         handler.Empty = false;
         (await Create(request)).ShouldBe(409);
         handler.Empty = true;
+        if (balance > 0)
+        {
+            (await Create(request)).ShouldBe(409);
+            handler.Saves.ShouldBe(0);
+            handler.AllowControl = true;
+        }
         (await Create(request)).ShouldBe(loseResponse ? 503 : 200);
         (await Create(request)).ShouldBe(loseResponse ? 409 : 200);
         handler.Saves.ShouldBe(1);
@@ -126,6 +132,7 @@ public sealed class WaybillTests(ApiFactory api)
 
     private sealed class Carrier(string warehouse, bool lost) : HttpMessageHandler, IWaybillRegistry
     {
+        public bool AllowControl { get; set; }
         public bool Empty { get; set; } = true;
         public string Number { get; } = Random.Shared.NextInt64(20000000000000, 21000000000000).ToString(System.Globalization.CultureInfo.InvariantCulture);
         public int Saves { get; private set; }
@@ -139,6 +146,10 @@ public sealed class WaybillTests(ApiFactory api)
             object response;
             switch (body.GetProperty("modelName").GetString())
             {
+                case "CounterpartyGeneral":
+                    body.GetProperty("calledMethod").GetString().ShouldBe("getCounterpartyOptions");
+                    response = new { CanAfterpaymentOnGoodsCost = AllowControl };
+                    break;
                 case "Address": response = new { Ref = warehouse, CityRef = "city" }; break;
                 case "Counterparty": response = new { Ref = "party", ContactPerson = new { data = new[] { new { Ref = "person" } } } }; break;
                 default:

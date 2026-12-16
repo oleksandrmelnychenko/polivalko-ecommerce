@@ -99,6 +99,10 @@ internal static class CreateWaybill
                 """, CancellationToken.None);
             return Results.Ok(new CreatedWaybill(result));
         }
+        catch (NovaCheckException ex) when (!sent)
+        {
+            return Error(ex.Message);
+        }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException or KeyNotFoundException or IndexOutOfRangeException)
         {
             return Error(sent ? "Результат невідомий. Звірте реєстр перед подальшими діями." : "Не вдалося перевірити дані Нової пошти.", 503);

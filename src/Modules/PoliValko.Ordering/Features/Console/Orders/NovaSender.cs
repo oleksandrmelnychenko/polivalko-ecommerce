@@ -63,11 +63,16 @@ internal sealed partial class NovaWaybillClient
             || Field(party, "CounterpartyType") == "Organization";
     }
 
-    internal async Task<NovaSender> ResolveAsync(CancellationToken ct, string fingerprint = ContactFingerprint)
+    internal async Task<NovaSender> ResolveAsync(CancellationToken ct, string fingerprint = ContactFingerprint, bool requireControl = true)
     {
-        if (configured is not null)
-            return (await VerifyAsync(configured.SenderId, configured.Origin.Warehouse, ct)).Origin;
-        if (ExplicitSender) return new(sender["City"]!, sender["Warehouse"]!, sender["Party"]!, sender["Contact"]!, sender["Phone"]!);
+        if (configured is not null || ExplicitSender)
+        {
+            var origin = configured is not null
+                ? (await VerifyAsync(configured.SenderId, configured.Origin.Warehouse, ct)).Origin
+                : new NovaSender(sender["City"]!, sender["Warehouse"]!, sender["Party"]!, sender["Contact"]!, sender["Phone"]!);
+            if (requireControl) await RequireControlAsync(origin.Party, ct);
+            return origin;
+        }
         var offices = await QueryAsync("Address", "getWarehouses", new { CityName = "Буча", WarehouseId = "1" }, ct)
             ?? throw new InvalidDataException("warehouse-request");
         var selected = offices.EnumerateArray().Where(w => Field(w, "Number") == "1"
@@ -93,11 +98,9 @@ internal sealed partial class NovaWaybillClient
             if (type != "PrivatePerson") privateOnly = false;
             if (name.Length == 0) continue;
             var partyRef = Reference(party);
-            var options = await CallAsync("CounterpartyGeneral", "getCounterpartyOptions", new { Ref = partyRef }, ct)
-                ?? throw new InvalidDataException("options-request");
-            if (business) businesses++;
-            if (Field(options, "CanAfterpaymentOnGoodsCost").ToLowerInvariant() is not ("true" or "1")) continue;
-            if (!business) throw new InvalidDataException("unverified-ownership");
+            if (!business) continue;
+            businesses++;
+            if (requireControl && (await PaymentControlAsync(partyRef, ct)).Enabled != true) continue;
             enabled++;
             var contacts = await QueryAsync("CounterpartyGeneral", "getCounterpartyContactPersons",
                 new { Ref = partyRef, Page = "1" }, ct) ?? throw new InvalidDataException("contacts-request");

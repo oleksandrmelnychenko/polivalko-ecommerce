@@ -10,10 +10,32 @@ import { useApiQuery } from '@/shared/api/useApiQuery'
 const path = '/api/v1/console/settings/shop/nova'
 type Choice = components['schemas']['NovaSenderOption']
 
+type Report = components['schemas']['NovaSenderReport']
+
+function SenderReport({ profile }: { profile: Report }) {
+  const { name, business, contacts, contactIssue, paymentControl, controlIssue } = profile
+  return (
+    <Stack gap={4}>
+      <Text fw={600}>{name || 'Відправник без назви'}</Text>
+      {business ? (
+        <Text size="sm" c={paymentControl === true ? 'green' : 'orange'}>
+          {paymentControl === true ? '«Контроль оплати» NovaPay доступний.'
+            : paymentControl === false ? '«Контроль оплати» NovaPay вимкнено.'
+              : 'Статус «Контролю оплати» NovaPay невідомий.'}
+          {controlIssue && ' ' + controlIssue}
+        </Text>
+      ) : <Text size="sm">Бізнес-профіль не підтверджено.</Text>}
+      {contactIssue && <Text size="sm" c="orange">{contactIssue}</Text>}
+      {contacts.map(contact => <Text size="sm" key={contact.id}>{contact.label}</Text>)}
+    </Stack>
+  )
+}
+
 export function NovaSenderPanel() {
   const status = useApiQuery('nova-sender', signal => api.GET(path, { signal, cache: 'no-store' }))
   const [key, setKey] = useState('')
-  const [choices, setChoices] = useState<Choice[]>([])
+  const [reports, setReports] = useState<Report[] | null>(null)
+  const choices = reports?.flatMap(profile => profile.contacts) ?? []
   const [sender, setSender] = useState<string | null>(null)
   const [busy, setBusy] = useState<'check' | 'save' | null>(null)
   const [error, setError] = useState('')
@@ -24,6 +46,7 @@ export function NovaSenderPanel() {
   const [branch, setBranch] = useState<Choice | null>(null)
   const [filter, setFilter] = useState('')
   const [q] = useDebouncedValue(filter.trim(), 300)
+  const selected = reports?.find(profile => profile.contacts.some(c => c.id === sender))
   const checked = choices.length > 0
   const cities = useApiQuery('nova-cities:' + query, signal =>
     api.GET('/api/v1/delivery/np/settlements', { params: { query: { q: query } }, signal }),
@@ -40,19 +63,20 @@ export function NovaSenderPanel() {
     try {
       const apiKey = key.trim() || null
       if (action === 'check') {
-        setChoices([])
+        setReports(null)
         setSender(null)
         const result = await withCsrf(headers => api.POST('/api/v1/console/settings/shop/nova/check', { headers, body: { apiKey } }))
-        if (!result.data?.length) return setError(problemMessage(result.error, 'Немає доступних відправників.'))
-        setChoices(result.data)
-        if (result.data.length === 1) setSender(result.data[0].id)
+        if (!result.data) return setError(problemMessage(result.error, 'Перевірити API-ключ не вдалося.'))
+        setReports(result.data)
+        const available = result.data.flatMap(profile => profile.contacts)
+        if (available.length === 1) setSender(available[0].id)
       } else {
         const result = await withCsrf(headers => api.PUT(path, { headers, body: {
           apiKey, senderId: sender, warehouseRef: branch?.id ?? null,
         } }))
         if (!result.data) return setError(problemMessage(result.error, 'Зміни не збережено.'))
         setKey('')
-        setChoices([])
+        setReports(null)
         setSaved(true)
         status.setData(result.data)
         setCity(null)
@@ -74,10 +98,10 @@ export function NovaSenderPanel() {
       </Alert> : status.problem ? <Alert color="red">Не вдалося прочитати налаштування. <Button type="button" variant="subtle" onClick={status.reload}>Повторити</Button></Alert>
         : <Text size="sm">{status.isFetching ? 'Завантаження…' : status.data?.hasKey ? 'Використовується серверний ключ. Перевірте доступ до ФОП.' : 'Відправника ще не налаштовано.'}</Text>}
       <PasswordInput label="API-ключ бізнес-кабінету Нової пошти" autoComplete="new-password" maxLength={256}
-        description={status.data?.hasKey ? 'Залиште порожнім для поточного ключа. Новий замінить його лише після збереження.' : 'Введіть ключ кабінету ФОП із підключеним «Контролем оплати» NovaPay.'}
+        description={status.data?.hasKey ? 'Залиште порожнім для поточного ключа. Новий замінить його лише після збереження.' : 'Введіть API-ключ бізнес-кабінету ФОП.'}
         value={key} disabled={!!busy} onChange={event => {
           setKey(event.currentTarget.value)
-          setChoices([])
+          setReports(null)
           setSender(null)
           setCity(null)
           setBranch(null)
@@ -88,11 +112,17 @@ export function NovaSenderPanel() {
         }} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} />
       <Button type="button" variant="light" loading={busy === 'check'} disabled={!!busy || (!key.trim() && !status.data?.hasKey)}
         onClick={() => void run('check')}>Перевірити підключення</Button>
+      {reports && <>
+        <Text size="sm" c="green" role="status">Нова пошта прийняла API-ключ.</Text>
+        {reports.length === 0 && <Text size="sm">У кабінеті немає відправників.</Text>}
+        {reports.map((profile, index) => <SenderReport key={index} profile={profile} />)}
+      </>}
       {checked && <>
-        <Text size="sm" c="green">Підключено. «Контроль оплати» доступний для відправників у списку.</Text>
         <Select label="Відправник і контактна особа" data={choices.map(c => ({ value: c.id, label: c.label }))}
           value={sender} onChange={setSender} disabled={!!busy} allowDeselect={false} />
-        {sender && <Text size="sm">{choices.find(c => c.id === sender)?.label}</Text>}
+        {selected && selected.paymentControl !== true && (
+          <Alert color="yellow">Можна зберегти відправника й створювати ТТН без післяплати. Для післяплати потрібне підтвердження NovaPay.</Alert>
+        )}
         {city ? <div>
           <Text size="sm" fw={500}>Місто відправлення</Text>
           <Text size="sm">{city.label}</Text>
@@ -126,7 +156,7 @@ export function NovaSenderPanel() {
           onClick={() => void run('save')}>Зберегти відправника</Button>
       </>}
       {error && <Alert color="red" role="alert">{error}</Alert>}
-      {saved && <Alert color="green">Відправника збережено. Нові ТТН використовуватимуть ці налаштування.</Alert>}
+      {saved && <Alert color="green">Відправника збережено. Перед створенням ТТН із післяплатою доступ до NovaPay буде перевірено повторно.</Alert>}
     </Stack>
   )
 }

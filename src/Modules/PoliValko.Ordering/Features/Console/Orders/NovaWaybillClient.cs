@@ -24,7 +24,7 @@ internal sealed partial class NovaWaybillClient(HttpClient http, IConfiguration 
         return rows.Value[0];
     }
 
-    private async Task<JsonElement?> QueryAsync(string model, string method, object properties, CancellationToken ct)
+    private async Task<JsonElement?> QueryAsync(string model, string method, object properties, CancellationToken ct, bool diagnose = false)
     {
         using var response = await http.PostAsJsonAsync("", new
         {
@@ -34,7 +34,11 @@ internal sealed partial class NovaWaybillClient(HttpClient http, IConfiguration 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("success", out var success))
             throw new InvalidDataException();
-        if (success.ValueKind == JsonValueKind.False) return null;
+        if (success.ValueKind == JsonValueKind.False)
+        {
+            if (diagnose) throw new NovaCheckException(CarrierError(body, apiKey));
+            return null;
+        }
         if (success.ValueKind != JsonValueKind.True || !body.TryGetProperty("data", out var rows)
             || rows.ValueKind != JsonValueKind.Array) throw new InvalidDataException("response");
         return rows;
@@ -42,7 +46,7 @@ internal sealed partial class NovaWaybillClient(HttpClient http, IConfiguration 
 
     public async Task<string?> CreateAsync(Order order, WaybillRequest box, decimal cod, Action beforeSave, CancellationToken ct)
     {
-        var origin = await ResolveAsync(ct);
+        var origin = await ResolveAsync(ct, requireControl: cod > 0);
         var warehouse = await CallAsync("Address", "getWarehouses", new { Ref = order.WarehouseRef }, ct);
         if (warehouse is null || warehouse.Value.GetProperty("Ref").GetString() != order.WarehouseRef) return null;
         var city = warehouse.Value.GetProperty("CityRef").GetString();

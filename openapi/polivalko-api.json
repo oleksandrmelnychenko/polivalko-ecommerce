@@ -24690,7 +24690,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/NovaSenderOption"
+                    "$ref": "#/components/schemas/NovaSenderReport"
                   }
                 }
               }
@@ -36078,6 +36078,49 @@
           },
           "label": {
             "type": "string"
+          }
+        }
+      },
+      "NovaSenderReport": {
+        "required": [
+          "name",
+          "business",
+          "contacts",
+          "contactIssue",
+          "paymentControl",
+          "controlIssue"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "business": {
+            "type": "boolean"
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NovaSenderOption"
+            }
+          },
+          "contactIssue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paymentControl": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "controlIssue": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

@@ -8570,6 +8570,14 @@ export interface components {
             id: string;
             label: string;
         };
+        NovaSenderReport: {
+            name: string;
+            business: boolean;
+            contacts: components["schemas"]["NovaSenderOption"][];
+            contactIssue: null | string;
+            paymentControl: null | boolean;
+            controlIssue: null | string;
+        };
         NovaSenderRequest: {
             apiKey: null | string;
             senderId?: null | string;
@@ -30464,7 +30472,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NovaSenderOption"][];
+                    "application/json": components["schemas"]["NovaSenderReport"][];
                 };
             };
             /** @description Unauthorized */

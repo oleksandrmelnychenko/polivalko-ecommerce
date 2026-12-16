@@ -22,7 +22,7 @@ internal static class ShopSettingsEndpoints
 
         shop.MapGet("/nova", NovaSettingsEndpoints.GetAsync).WithName("GetNovaSenderSettings");
         shop.MapPost("/nova/check", NovaSettingsEndpoints.RunAsync).WithName("CheckNovaSender")
-            .Produces<NovaSenderOption[]>().ProducesProblem(422);
+            .Produces<NovaSenderReport[]>().ProducesProblem(422);
         shop.MapPut("/nova", NovaSettingsEndpoints.RunAsync).WithName("SaveNovaSender")
             .Produces<NovaSenderStatus>().ProducesProblem(422);
 
