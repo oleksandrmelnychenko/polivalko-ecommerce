@@ -318,6 +318,7 @@ export function PosDebtRepaymentModal({
 
   return (
     <Modal
+      className="pos-modal"
       opened={opened}
       onClose={onClose}
       title={

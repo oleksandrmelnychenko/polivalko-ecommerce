@@ -193,7 +193,6 @@ export const PosCatalogGrid = memo(function PosCatalogGrid({
             <button
               type="button"
               className="pos-stock-toggle"
-              data-active={inStockOnly || undefined}
               aria-pressed={inStockOnly}
               onClick={onToggleInStockOnly}
             >

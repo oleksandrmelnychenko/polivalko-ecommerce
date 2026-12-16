@@ -12,7 +12,7 @@
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label[data-active]::before {
   background: var(--segmented-active-background, var(--brand-ink)) !important;
   border-radius: 999px !important;
-  box-shadow: none !important;
+  box-shadow: var(--segmented-active-shadow, none) !important;
 }
 
 .mantine-SegmentedControl-root .mantine-SegmentedControl-control::before {

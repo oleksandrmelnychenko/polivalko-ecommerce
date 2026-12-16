@@ -2175,7 +2175,6 @@ export function PosPage() {
                         type="button"
                         className="pos-toolbar-fiscal-opt"
                         aria-pressed={effectiveFiscal}
-                        data-active={effectiveFiscal || undefined}
                         disabled={!effectiveRegister}
                         onClick={() => setIssueFiscalReceipt(true)}
                       >
@@ -2196,7 +2195,6 @@ export function PosPage() {
                         type="button"
                         className="pos-toolbar-fiscal-opt"
                         aria-pressed={!effectiveFiscal}
-                        data-active={!effectiveFiscal || undefined}
                         disabled={!effectiveRegister}
                         onClick={() => setIssueFiscalReceipt(false)}
                       >
@@ -3079,7 +3077,7 @@ export function PosPage() {
                             key={pct}
                             type="button"
                             className="pos-discount-pill"
-                            data-active={normalizedDiscount === pct || undefined}
+                            aria-pressed={normalizedDiscount === pct}
                             onClick={() => setDiscountPercent(pct)}
                           >
                             {pct}%
@@ -3913,6 +3911,7 @@ export function PosPage() {
 
       {/* POS Return Modal */}
       <Modal
+        className="pos-modal"
         opened={!!returnTarget}
         onClose={() => !returnSubmitting && setReturnTarget(null)}
         title={

@@ -468,6 +468,7 @@ export const PosClientPhoneCard = memo(function PosClientPhoneCard({
       ) : null}
 
       <Modal
+        className="pos-modal"
         opened={editorMode !== null}
         onClose={() => !formBusy && setEditorMode(null)}
         title={

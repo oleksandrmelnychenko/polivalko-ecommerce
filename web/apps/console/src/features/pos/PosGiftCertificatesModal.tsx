@@ -232,6 +232,7 @@ export function PosGiftCertificatesModal({
 
   return (
     <Modal
+      className="pos-modal"
       opened={opened}
       onClose={onClose}
       title={

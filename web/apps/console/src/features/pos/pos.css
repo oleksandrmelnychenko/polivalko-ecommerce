@@ -29,6 +29,33 @@
   min-height: 0;
 }
 
+.pos-workspace,
+.pos-mobile-nav,
+.pos-mobile-sheet,
+.pos-modal {
+  --pos-graphite-shadow: 0 2px 5px -1px rgb(0 0 0 / 22%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  --segmented-active-background: var(--brand-graphite);
+  --segmented-active-shadow: var(--pos-graphite-shadow);
+}
+
+.pos-cat-row[data-active='true'] .pos-cat-mark:not([data-has-photo='true']),
+:is(.pos-discount-pill, .pos-stock-toggle, .pos-toolbar-fiscal-opt, .pos-mobile-nav button)[aria-pressed='true'],
+.pos-product-add {
+  background: var(--brand-graphite);
+  box-shadow: var(--pos-graphite-shadow);
+  color: white;
+}
+
+:is(.pos-discount-pill, .pos-stock-toggle)[aria-pressed='true'] {
+  border-color: rgb(255 255 255 / 8%);
+}
+
+:is(.pos-discount-pill, .pos-stock-toggle, .pos-toolbar-fiscal-opt, .pos-mobile-nav button)[aria-pressed='true']:hover:enabled,
+.pos-product-tile:is(:hover, :focus-visible) .pos-product-add {
+  background: var(--brand-graphite-hover);
+  box-shadow: 0 3px 8px -2px rgb(0 0 0 / 28%), inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
 .pos-card {
   background: white;
   border: 1px solid var(--app-line);
@@ -241,11 +268,6 @@
   height: 100%;
   object-fit: cover;
   width: 100%;
-}
-
-.pos-cat-row[data-active='true'] .pos-cat-mark:not([data-has-photo='true']) {
-  background: var(--brand-ink);
-  color: white;
 }
 
 .pos-cat-btn {
@@ -476,15 +498,9 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.pos-stock-toggle:hover {
-  border-color: var(--pos-sage);
-  color: var(--pos-sage-dark);
-}
-
-.pos-stock-toggle[data-active='true'] {
-  background: var(--pos-sage-bg);
-  border-color: var(--pos-sage-border);
-  color: var(--pos-sage-dark);
+.pos-stock-toggle[aria-pressed='false']:hover,
+.pos-discount-pill[aria-pressed='false']:hover {
+  border-color: var(--brand-ink);
 }
 
 .pos-product-grid {
@@ -709,17 +725,9 @@
   flex-shrink: 0;
   border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 8px;
-  background: var(--brand-graphite);
-  box-shadow: 0 2px 5px -1px rgb(0 0 0 / 22%), inset 0 1px 0 rgb(255 255 255 / 10%);
-  color: white;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-.pos-product-tile:is(:hover, :focus-visible) .pos-product-add {
-  background: var(--brand-graphite-hover);
-  box-shadow: 0 3px 8px -2px rgb(0 0 0 / 28%), inset 0 1px 0 rgb(255 255 255 / 14%);
 }
 
 .pos-product-tile:active .pos-product-add {
@@ -1701,16 +1709,6 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.pos-discount-pill:hover:not([data-active='true']) {
-  border-color: var(--brand-ink);
-}
-
-.pos-discount-pill[data-active='true'] {
-  background: var(--brand-ink);
-  border-color: var(--brand-ink);
-  color: white;
-}
-
 .pos-discount-input .mantine-NumberInput-input {
   height: 26px;
   min-height: 26px;
@@ -2167,19 +2165,8 @@
   outline-offset: 1px;
 }
 
-.pos-toolbar-fiscal-opt:hover:not(:disabled) {
+.pos-toolbar-fiscal-opt[aria-pressed='false']:hover:enabled {
   color: var(--brand-ink);
-}
-
-.pos-toolbar-fiscal-opt[data-active='true'] {
-  background: white;
-  color: var(--brand-ink);
-  box-shadow: 0 1px 2px rgb(16 24 40 / 10%);
-}
-
-.pos-toolbar-fiscal[data-fiscal='true'] .pos-toolbar-fiscal-opt[data-active='true'] {
-  background: var(--pos-sage);
-  color: white;
 }
 
 .pos-toolbar-fiscal-opt:disabled {
@@ -3016,7 +3003,6 @@
     font-size: 13px;
     min-height: 40px;
   }
-  .pos-mobile-nav button[aria-pressed=true] { background: var(--brand-ink); color: white; }
   .pos-workspace:not([data-panel=products]) :is(.pos-center-col, .pos-cat-sidebar),
   .pos-workspace[data-panel=products] .pos-right-col,
   .pos-workspace[data-panel=cart] .pos-payment-card,

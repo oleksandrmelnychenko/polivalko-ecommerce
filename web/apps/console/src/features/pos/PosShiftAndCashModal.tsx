@@ -676,6 +676,7 @@ export function PosShiftAndCashModal({
 
   return (
     <Modal
+      className="pos-modal"
       opened={opened}
       onClose={onClose}
       title={
