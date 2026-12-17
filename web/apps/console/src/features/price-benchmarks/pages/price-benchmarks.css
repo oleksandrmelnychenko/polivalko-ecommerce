@@ -519,6 +519,12 @@
   padding-inline: 0 !important;
 }
 
+.pb-th-select .mantine-Checkbox-root,
+.pb-td-select .mantine-Checkbox-root {
+  display: inline-flex;
+  justify-content: center;
+}
+
 /* Body cells */
 .pb-row {
   --pb-row-bg: #ffffff;
