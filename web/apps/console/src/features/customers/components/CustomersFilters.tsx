@@ -3,18 +3,17 @@ import { IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { useCallback, type ReactNode } from 'react'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { FilterBar } from '@/shared/ui/FilterBar'
-import { DEFAULT_SORT, isCustomerSort, sortLabel, type CustomersState } from '../lib/customersState'
+import { customerSortOptions, DEFAULT_SORT, isCustomerSort, type CustomersState } from '../lib/customersState'
 import type { CustomersPatch } from '../lib/useCustomersState'
 
-const SORT_OPTIONS = Object.entries(sortLabel).map(([value, label]) => ({ value, label }))
-
 type CustomersFiltersProps = {
+  showTotals: boolean
   state: CustomersState
   update: (patch: CustomersPatch) => void
   actions: ReactNode
 }
 
-export function CustomersFilters({ state, update, actions }: CustomersFiltersProps) {
+export function CustomersFilters({ showTotals, state, update, actions }: CustomersFiltersProps) {
   const commitQ = useCallback((value: string) => update({ q: value }), [update])
   const { text, changeText, clear, flush, cancel } = useDebouncedSearch(state.q, commitQ, 300)
 
@@ -46,7 +45,7 @@ export function CustomersFilters({ state, update, actions }: CustomersFiltersPro
           <Select
             className="customers-filter-sort"
             aria-label="Порядок"
-            data={SORT_OPTIONS}
+            data={customerSortOptions(showTotals)}
             value={state.sort}
             allowDeselect={false}
             onChange={(value) => {

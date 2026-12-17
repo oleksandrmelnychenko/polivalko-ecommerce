@@ -28,7 +28,7 @@ const countFormat = new Intl.NumberFormat('uk-UA')
 export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: AccountListItem) => void }) {
   const { can, isSuperuser } = usePermissions()
   const canViewOrders = can(PermissionKeys.Orders.View)
-  const { state, update } = useCustomersState()
+  const { state, update } = useCustomersState(isSuperuser)
   const query = useMemo(() => toCustomersQuery(state), [state])
   const customers = useApiQuery(`customers:${JSON.stringify(query)}`, (signal) => getCustomers(query, signal), { keepPrevious: true })
   const { id, setId } = useCustomerSelection()
@@ -80,6 +80,7 @@ export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: 
     <>
       <SalesRegister ariaLabel="Покупці за замовленнями">
         <CustomersFilters
+          showTotals={isSuperuser}
           state={state}
           update={update}
           actions={

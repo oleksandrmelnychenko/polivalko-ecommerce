@@ -372,6 +372,15 @@ export function uniqueScanMatch<T extends { exactMatch: boolean }>(items: T[], r
   return exact.length === 1 ? exact[0] : undefined
 }
 
+// Manual entry uses only the filtered catalog. Never auto-add a fuzzy hit or a product ID.
+export function manualCatalogMatch<T extends { exactMatch: boolean; barcode?: string | null; sku: string }>(
+  items: T[], term: string,
+): T | undefined {
+  const match = uniqueScanMatch(items, false)
+  if (!term || !match) return undefined
+  return match.barcode === term || match.sku.toLowerCase() === term.toLowerCase() ? match : undefined
+}
+
 export type ScanReview<T> = {
   kind: 'choose' | 'missing' | 'error'
   code: string

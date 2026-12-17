@@ -33,6 +33,12 @@ export const sortLabel: Record<CustomerSort, string> = {
 }
 
 const SORTS = Object.keys(sortLabel) as CustomerSort[]
+const STAFF_SORTS: CustomerSort[] = ['lastOrder', 'last_order_asc', 'name_asc', 'name_desc']
+
+export function customerSortOptions(showTotals: boolean) {
+  return (showTotals ? SORTS : STAFF_SORTS).map(value => ({ value, label: sortLabel[value] }))
+}
+
 const SORT_ALIASES: Record<string, CustomerSort> = {
   last_order_desc: 'lastOrder',
   spent_desc: 'totalSpent',
@@ -49,10 +55,11 @@ export function normalizeCustomerSort(raw: string | null | undefined): CustomerS
   return aliased ?? DEFAULT_SORT
 }
 
-export function readCustomersState(params: URLSearchParams): CustomersState {
+export function readCustomersState(params: URLSearchParams, showTotals: boolean): CustomersState {
+  const sort = normalizeCustomerSort(params.get('sort'))
   return {
     q: params.get('q') ?? '',
-    sort: normalizeCustomerSort(params.get('sort')),
+    sort: showTotals || STAFF_SORTS.includes(sort) ? sort : DEFAULT_SORT,
     page: Math.max(Number(params.get('page')) || 1, 1),
     pageSize: normalizePageSize(params.get('pageSize') ?? DEFAULT_PAGE_SIZE),
   }

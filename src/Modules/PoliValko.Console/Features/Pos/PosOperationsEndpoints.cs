@@ -809,6 +809,7 @@ internal static class PosOperationsEndpoints
 
     private static async Task<IResult> SearchSalesAsync(
         PoliValkoDbContext db,
+        HttpContext http,
         string? q = null,
         DateOnly? from = null,
         DateOnly? to = null,
@@ -819,6 +820,30 @@ internal static class PosOperationsEndpoints
     {
         if (q is { Length: > 160 })
             return PosEndpoints.ValidationError("q", "Запит задовгий.");
+
+        if (!await http.IsStaffAdminAsync(ct))
+        {
+            // Staff can retrieve one receipt for a return or reprint, never a sales history.
+            var receipt = q?.Trim();
+            if (string.IsNullOrEmpty(receipt) || from.HasValue || to.HasValue ||
+                filter is not (null or "all") || page != 1)
+                return Results.Ok(new PosSalesSearchPageDto([], 0, 1, 1));
+
+            var matches = await db.Database.SqlQuery<Guid>($"""
+                SELECT v.document_id AS "Value"
+                FROM accounting.pos_sales_view v
+                WHERE v.channel = 'pos' AND v.doc_kind = 'sale'
+                  AND (lower(v.number) = lower({receipt}) OR v.fiscal_code = {receipt})
+                LIMIT 2
+                """).ToListAsync(ct);
+
+            if (matches.Count != 1)
+                return Results.Ok(new PosSalesSearchPageDto([], 0, 1, 1));
+
+            var receiptItems = await PosEndpoints.LoadSalesByIdsAsync(
+                db, matches, await PosEndpoints.LoadOrgTaxIdsAsync(db, ct), ct);
+            return Results.Ok(new PosSalesSearchPageDto(receiptItems, receiptItems.Count, 1, 1));
+        }
 
         var normalizedPage = Math.Clamp(page, 1, 10_000);
         var normalizedSize = Math.Clamp(pageSize, 1, 100);

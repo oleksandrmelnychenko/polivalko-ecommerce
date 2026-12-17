@@ -282,6 +282,7 @@ public static partial class PosEndpoints
 
     private static async Task<IResult> GetContextAsync(
         PoliValkoDbContext db,
+        HttpContext http,
         IFiscalPosService fiscalPos,
         ICatalogWarehouseSource warehouseSource,
         CancellationToken ct)
@@ -359,7 +360,9 @@ public static partial class PosEndpoints
             LIMIT 1
             """).SingleOrDefaultAsync(ct);
 
-        var recentSales = await LoadRecentSalesAsync(db, orgTaxIds, ct);
+        List<PosRecentSaleDto> recentSales = await http.IsStaffAdminAsync(ct)
+            ? await LoadRecentSalesAsync(db, orgTaxIds, ct)
+            : [];
 
         return Results.Ok(new PosContextDto(
             registerDtos,

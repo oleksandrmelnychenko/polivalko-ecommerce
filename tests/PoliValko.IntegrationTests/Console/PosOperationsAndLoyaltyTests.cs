@@ -282,6 +282,33 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             var certSalesSearch = await admin.ReadAsync<PosSalesSearchPageDto>($"{PosRoot}/sales?filter=certificate&q={Uri.EscapeDataString(suffix)}");
             certSalesSearch.Items.ShouldContain(s => s.DocumentId == certSaleId && s.GiftCertificateAmount == 500m);
 
+            using var cashier = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionCatalog.CashierDefaults.ToArray());
+            foreach (var employee in new[] { manager, cashier })
+            {
+                (await employee.ReadAsync<PosContextDto>($"{PosRoot}/context")).RecentSales.ShouldBeEmpty();
+                var number = Uri.EscapeDataString(debtSale.Number);
+                foreach (var query in new[]
+                {
+                    "", "?q=%25", $"?q={phoneDigits[^7..]}", $"?q={number[..^1]}",
+                    $"?q={number}&from=2025-01-01", $"?q={number}&to=2099-12-31",
+                    $"?q={number}&filter=debt", $"?q={number}&page=2",
+                })
+                {
+                    var history = await employee.ReadAsync<PosSalesSearchPageDto>($"{PosRoot}/sales{query}");
+                    history.Items.ShouldBeEmpty();
+                    history.Total.ShouldBe(0);
+                }
+
+                var single = await employee.ReadAsync<PosSalesSearchPageDto>($"{PosRoot}/sales?q=%20{number}%20");
+                single.Total.ShouldBe(1);
+                single.Items.Single().DocumentId.ShouldBe(debtSaleId);
+                single.Items.Single().Lines.ShouldContain(line => line.ProductId == product.Id);
+
+                var fiscalCode = Uri.EscapeDataString(certSale.FiscalReceipt!.FiscalCode!);
+                var fiscal = await employee.ReadAsync<PosSalesSearchPageDto>($"{PosRoot}/sales?q={fiscalCode}");
+                fiscal.Items.Single().DocumentId.ShouldBe(certSaleId);
+            }
+
             // 11. Close Store Shift with actual cash 1495 UAH (-5 UAH shortage) and verify closing snapshot.
             var close = new ClosePosStoreShiftRequest(shiftId, ClosingCash: 1495m, ClosingNote: "Нестача 5 грн", CloseCheckboxShift: true);
             var closedForManager = await (await manager.PostAsJsonAsync($"{PosRoot}/store-shift/close", close, Ct))

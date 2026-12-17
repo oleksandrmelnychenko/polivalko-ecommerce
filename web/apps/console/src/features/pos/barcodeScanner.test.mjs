@@ -9,10 +9,23 @@ import {
   physicalKeyFromCode,
   sanitizeBarcode,
   uniqueScanMatch,
+  manualCatalogMatch,
   resolvePosScan,
   currentLookup,
   scaleFallback,
 } from './barcodeScanner.ts'
+
+test('manual Enter only adds a unique literal barcode or SKU in the current catalog', () => {
+  const item = { exactMatch: true, barcode: '0012345678905', sku: 'Ab-33' }
+  const other = { ...item, barcode: '1111111111111', sku: 'YY-7' }
+  const partial = { ...other, exactMatch: false }
+  assert.equal(manualCatalogMatch([partial, item], item.barcode), item)
+  assert.equal(manualCatalogMatch([item], 'ab-33'), item)
+  assert.equal(manualCatalogMatch([item], '12345678905'), undefined)
+  assert.equal(manualCatalogMatch([partial], partial.sku), undefined)
+  assert.equal(manualCatalogMatch([item, other], item.barcode), undefined)
+  assert.equal(manualCatalogMatch([], item.barcode), undefined)
+})
 
 test('invalid GTIN never invents a different code, mixed script prefixes remain literal', () => {
   for (const raw of ['14821234567893', '4821234567890', 'ABВ4821234567895']) {

@@ -4,9 +4,9 @@ import { PARAM_DEFAULTS, readCustomersState, type CustomersParam } from './custo
 
 export type CustomersPatch = Partial<Record<CustomersParam, string | number | null>>
 
-export function useCustomersState() {
+export function useCustomersState(showTotals: boolean) {
   const [params, setParams] = useSearchParams()
-  const state = useMemo(() => readCustomersState(params), [params])
+  const state = useMemo(() => readCustomersState(params, showTotals), [params, showTotals])
 
   const update = useCallback(
     (patch: CustomersPatch) => {

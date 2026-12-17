@@ -569,7 +569,7 @@ export function PosDebtRepaymentModal({
                           >
                             <div>
                               <Group gap={6}>
-                                {item.itemKind === 'invoice' ? (
+                                {isSuperuser && item.itemKind === 'invoice' ? (
                                   <DocumentLink id={item.itemId} onClick={(e) => e.stopPropagation()}>
                                     {item.number}
                                   </DocumentLink>

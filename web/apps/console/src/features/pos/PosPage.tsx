@@ -59,7 +59,7 @@ import {
   IconWallet,
   IconX,
 } from '@tabler/icons-react'
-import { type ReactNode, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, lazy, memo, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -125,6 +125,7 @@ import { PosClientPhoneCard } from './PosClientPhoneCard'
 import type { ReminderDraftSeed } from './PosRemindersPanel'
 import type { ShiftModalTab } from './PosShiftAndCashModal'
 import { PosTerminalCard, type PosTerminalHandle } from './PosTerminalCard'
+import { manualCatalogMatch } from './barcodeScanner'
 import { useBarcodeScanner, useSearchInputScanner } from './useBarcodeScanner'
 import './pos.css'
 
@@ -419,7 +420,7 @@ export function PosPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const orderIdParam = searchParams.get('orderId')?.trim() || ''
 
-  const contextQuery = useApiQuery('pos-context', () => getPosContext(), { staleTime: 30_000 })
+  const contextQuery = useApiQuery(isSuperuser ? 'pos-context:admin' : 'pos-context:staff', () => getPosContext(), { staleTime: 30_000 })
   const { reload: reloadContext } = contextQuery
 
   const [selectedRegisterId, setSelectedRegisterId] = useState<string | null>(null)
@@ -516,10 +517,20 @@ export function PosPage() {
   // Cashier catalog & categories state
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
   const [inStockOnly, setInStockOnly] = useState(false)
-  const [centerTab, setCenterTab] = useState<CenterTab>('catalog')
+  const [centerTab, selectTab] = useState<CenterTab>('catalog')
+  const [receiptDraft, setReceiptDraft] = useState('')
+  const [receiptNumber, setReceiptNumber] = useState('')
+  const setCenterTab = useCallback((tab: CenterTab) => {
+    if (tab !== 'recent') {
+      setReceiptDraft('')
+      setReceiptNumber('')
+    }
+    selectTab(tab)
+  }, [])
   const [catalogItems, setCatalogItems] = useState<PosLookupItem[]>([])
   const [catalogTotal, setCatalogTotal] = useState(0)
   const [catalogPage, setCatalogPage] = useState(1)
+  const [pendingEnter, setPendingEnter] = useState<string | null>(null)
   const [catalogResultKey, setCatalogResultKey] = useState<string | null>(null)
   const [catalogError, setCatalogError] = useState(false)
   const [catalogLoadingMore, setCatalogLoadingMore] = useState(false)
@@ -691,9 +702,16 @@ export function PosPage() {
     return () => controller.abort()
   }, [contextQuery.status, effectiveOrgId, effectiveStoreId, effectiveRegister?.id, opsRefreshNonce])
 
-  // Server-side full receipt history search when "Чеки" tab is open.
+  // A staff lookup starts only on submit. Keep its results separate from the admin history.
+  const lookupActive = !isSuperuser && centerTab === 'recent' && Boolean(receiptNumber)
+  const receiptQuery = useApiQuery(
+    `pos:receipt:${salesRefreshNonce}:${receiptNumber}`,
+    (signal) => searchPosSales({ q: receiptNumber }, signal),
+    { enabled: lookupActive && contextQuery.status === 'ready' },
+  )
+
   useEffect(() => {
-    if (contextQuery.status !== 'ready' || centerTab !== 'recent') return
+    if (!isSuperuser || contextQuery.status !== 'ready' || centerTab !== 'recent') return
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       setSalesLoading(true)
@@ -726,6 +744,7 @@ export function PosPage() {
   }, [
     contextQuery.status,
     centerTab,
+    isSuperuser,
     recentSearch,
     recentFrom,
     recentTo,
@@ -762,41 +781,6 @@ export function PosPage() {
   const searchTerm = query.trim()
   const catalogKey = JSON.stringify([searchTerm, selectedCategoryId, effectiveStoreId, effectiveOrgId, inStockOnly, catalogRefreshNonce])
   const catalogLoading = catalogResultKey !== catalogKey
-  useEffect(() => {
-    if (contextQuery.status !== 'ready' || centerTab !== 'catalog' || !catalogLoading) return
-    const gen = ++catalogGenRef.current
-    loadMoreControllerRef.current?.abort()
-    const controller = new AbortController()
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await getPosCatalog({
-          categoryId: selectedCategoryId,
-          q: searchTerm || undefined,
-          storeId: effectiveStoreId,
-          orgId: effectiveOrgId,
-          inStockOnly,
-          page: 1,
-          pageSize: 36,
-        }, controller.signal)
-        if (controller.signal.aborted || gen !== catalogGenRef.current) return
-        setCatalogItems(res.data?.items ?? [])
-        setCatalogTotal(res.data?.total ?? 0)
-        setCatalogPage(1)
-        setCatalogError(!res.data)
-      } catch {
-        if (!controller.signal.aborted) setCatalogError(true)
-      } finally {
-        if (!controller.signal.aborted && gen === catalogGenRef.current) {
-          setCatalogResultKey(catalogKey)
-          setCatalogLoadingMore(false)
-        }
-      }
-    }, searchTerm ? 180 : 0)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [catalogKey, catalogLoading, contextQuery.status, centerTab, selectedCategoryId, searchTerm, effectiveStoreId, effectiveOrgId, inStockOnly])
 
   useEffect(() => () => loadMoreControllerRef.current?.abort(), [])
 
@@ -1097,7 +1081,7 @@ export function PosPage() {
     setMobilePanel('products')
     setCenterTab('catalog')
     if (soundEnabled) playScanError()
-  }, [soundEnabled])
+  }, [setCenterTab, soundEnabled])
 
   const { scan, pending, review, reviewCount, dismiss } = usePosScans({
     saleId,
@@ -1120,11 +1104,16 @@ export function PosPage() {
     if (catalogRef.current) catalogRef.current.scrollTop = 0
   }, [catalogKey, choices])
 
+  if (pendingEnter !== null && (pendingEnter !== catalogKey || !scannerEnabled || centerTab !== 'catalog' || choices)) {
+    setPendingEnter(null)
+  }
+
   const changeSearch = useCallback((value: string) => {
     setKeyboardIndex(null)
+    setPendingEnter(null)
     setQuery(value)
     setCenterTab('catalog')
-  }, [])
+  }, [setCenterTab])
 
   const handleCatalogAddProduct = useCallback((item: PosLookupItem) => {
     if (submitting) return
@@ -1157,6 +1146,17 @@ export function PosPage() {
   // Consume the scanner suffix even in the menu so Enter cannot activate the focused action.
   useBarcodeScanner({ enabled: scannerEnabled || sheetOpen, onScan: handleHardwareBarcodeScan })
 
+  const commitCatalogEnter = (items: PosLookupItem[]) => {
+    if (!items.length) return
+    const match = manualCatalogMatch(items, searchTerm)
+    if (match) {
+      handleCatalogAddProduct(match)
+      changeSearch('')
+    } else {
+      setKeyboardIndex(0)
+    }
+  }
+
   const handleScannerEnter = () => {
     if (selectedItem) {
       handleCatalogAddProduct(selectedItem)
@@ -1167,17 +1167,62 @@ export function PosPage() {
       return
     }
     if (!searchTerm) return
-    // Manual input is constrained by the visible filters. Never pick a fuzzy/partial match by default.
-    if (catalogLoading || catalogError || !visibleItems.length) return
-    const exact = visibleItems.filter(item => item.exactMatch)
-    const literal = exact[0]?.barcode === searchTerm || exact[0]?.sku.toLowerCase() === searchTerm.toLowerCase()
-    if (exact.length === 1 && literal) {
-      handleCatalogAddProduct(exact[0])
-      changeSearch('')
-    } else {
-      setKeyboardIndex(0)
+    if (catalogLoading) {
+      setPendingEnter(catalogKey)
+      return
     }
+    if (!catalogError) commitCatalogEnter(visibleItems)
   }
+
+  // Consume the queued Enter in the matching catalog request, never in a later search.
+  const finishCatalogEnter = useEffectEvent((key: string, items: PosLookupItem[]) => {
+    if (pendingEnter !== key) return
+    setPendingEnter(null)
+    if (catalogKey === key && scannerEnabled && centerTab === 'catalog' && !choices &&
+        scannerRef.current === document.activeElement) {
+      commitCatalogEnter(items)
+    }
+  })
+
+  useEffect(() => {
+    if (contextQuery.status !== 'ready' || centerTab !== 'catalog' || !catalogLoading) return
+    const gen = ++catalogGenRef.current
+    loadMoreControllerRef.current?.abort()
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await getPosCatalog({
+          categoryId: selectedCategoryId,
+          q: searchTerm || undefined,
+          storeId: effectiveStoreId,
+          orgId: effectiveOrgId,
+          inStockOnly,
+          page: 1,
+          pageSize: 36,
+        }, controller.signal)
+        if (controller.signal.aborted || gen !== catalogGenRef.current) return
+        setCatalogItems(res.data?.items ?? [])
+        setCatalogTotal(res.data?.total ?? 0)
+        setCatalogPage(1)
+        setCatalogError(!res.data)
+        finishCatalogEnter(catalogKey, res.data?.items ?? [])
+      } catch {
+        if (!controller.signal.aborted && gen === catalogGenRef.current) {
+          setCatalogError(true)
+          setPendingEnter(null)
+        }
+      } finally {
+        if (!controller.signal.aborted && gen === catalogGenRef.current) {
+          setCatalogResultKey(catalogKey)
+          setCatalogLoadingMore(false)
+        }
+      }
+    }, searchTerm ? 180 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [catalogKey, catalogLoading, contextQuery.status, centerTab, selectedCategoryId, searchTerm, effectiveStoreId, effectiveOrgId, inStockOnly])
 
   // Debounced product search inside the quick barcode-binding modal.
   useEffect(() => {
@@ -1286,12 +1331,12 @@ export function PosPage() {
     setMobileSheet(null)
     setSelectedCategoryId(nextId)
     setCenterTab('catalog')
-  }, [])
+  }, [setCenterTab])
 
   const handleOpenClientReminders = useCallback((client: PosClient) => {
     setRemindersFilterQuery(client.phone || client.title)
     setCenterTab('reminders')
-  }, [])
+  }, [setCenterTab])
 
   const openShiftModal = useCallback((initial: ShiftModalTab) => {
     setShiftModalTab(initial)
@@ -1433,6 +1478,7 @@ export function PosPage() {
     !pickupBlockedReason &&
     !pickupLoading &&
     pending === 0 &&
+    pendingEnter === null &&
     !review &&
     !submitting
 
@@ -2018,8 +2064,11 @@ export function PosPage() {
   )
   const shiftBadge = shiftLabel(shift?.status)
   const recentSales = useMemo(() => context?.recentSales ?? [], [context?.recentSales])
-  const displayedSales = salesPage?.items ?? recentSales
+  const displayedSales = isSuperuser
+    ? salesPage?.items ?? recentSales
+    : lookupActive && receiptQuery.status === 'ready' ? receiptQuery.data?.items ?? [] : []
   const displayedSalesTotal = salesPage?.total ?? recentSales.length
+  const receiptsTitle = isSuperuser ? `Історія чеків (${displayedSalesTotal})` : 'Пошук чека'
   const totalSalesPages = Math.max(1, Math.ceil(displayedSalesTotal / 20))
   const currentStoreShift = storeShiftState?.currentShift ?? null
   const expectedDrawerCash = isSuperuser ? storeShiftState?.liveReport?.expectedCashInDrawer ?? null : null
@@ -2085,7 +2134,7 @@ export function PosPage() {
                 {compact && (
                   <>
                     <button type="button" className="pos-toolbar-pill" onClick={() => { closeSheet(); setCenterTab('recent') }}>
-                      <IconHistory size={16} /> Історія чеків ({displayedSalesTotal})
+                      <IconHistory size={16} /> {receiptsTitle}
                     </button>
                     <button type="button" className="pos-toolbar-pill" onClick={() => { closeSheet(); setCenterTab('reminders') }}>
                       <IconBell size={16} /> Нагадування
@@ -2286,7 +2335,10 @@ export function PosPage() {
                     maxLength={160}
                     disabled={submitting}
                     onChange={(e) => changeSearch(e.currentTarget.value)}
-                    onBlur={finishBurst}
+                    onBlur={() => {
+                      setPendingEnter(null)
+                      finishBurst()
+                    }}
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing || !scannerEnabled || handleScannerInputBurstKeyDown(e)) return
                       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && selecting && visibleItems.length) {
@@ -2301,7 +2353,7 @@ export function PosPage() {
                         changeSearch('')
                       } else if (e.key === 'Enter') {
                         e.preventDefault()
-                        handleScannerEnter()
+                        if (!e.repeat) handleScannerEnter()
                       }
                     }}
                   />
@@ -2358,7 +2410,7 @@ export function PosPage() {
                         label: (
                           <Group gap={5} wrap="nowrap">
                             <IconHistory size={14} />
-                            <span>Чеки ({displayedSalesTotal})</span>
+                            <span>{isSuperuser ? <>Чеки ({displayedSalesTotal})</> : receiptsTitle}</span>
                           </Group>
                         ),
                       },
@@ -2493,112 +2545,155 @@ export function PosPage() {
               <div className="pos-card-head">
                 <h2 className="pos-card-title">
                   <IconHistory size={18} />
-                  Історія чеків ({displayedSalesTotal})
+                  {receiptsTitle}
                 </h2>
-                <Tooltip label="Оновити список">
-                  <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    color="gray"
-                    loading={salesLoading}
-                    aria-label="Оновити чеки"
-                    onClick={() => refreshPosData()}
-                  >
-                    <IconRefresh size={14} />
-                  </ActionIcon>
-                </Tooltip>
-              </div>
-
-              <Stack gap={6} mb="xs">
-                <Group gap="xs" wrap="wrap">
-                  <TextInput
-                    size="xs"
-                    style={{ flex: '1 1 220px' }}
-                    placeholder="Номер чека, телефон, клієнт, товар або артикул…"
-                    leftSection={<IconSearch size={14} />}
-                    rightSection={
-                      recentSearch ? (
-                        <CloseButton
-                          size="xs"
-                          aria-label="Очистити пошук чеків"
-                          onClick={() => {
-                            setRecentSearch('')
-                            setRecentPage(1)
-                          }}
-                        />
-                      ) : null
-                    }
-                    value={recentSearch}
-                    onChange={(e) => {
-                      setRecentSearch(e.currentTarget.value)
-                      setRecentPage(1)
-                    }}
-                  />
-                  <AppDateInput
-                    size="xs"
-                    w={136}
-                    aria-label="Дата від"
-                    value={recentFrom}
-                    max={recentTo || undefined}
-                    onChange={(next) => {
-                      setRecentFrom(next)
-                      setRecentPage(1)
-                    }}
-                  />
-                  <AppDateInput
-                    size="xs"
-                    w={136}
-                    aria-label="Дата до"
-                    value={recentTo}
-                    min={recentFrom || undefined}
-                    onChange={(next) => {
-                      setRecentTo(next)
-                      setRecentPage(1)
-                    }}
-                  />
-                  {(recentFrom || recentTo) ? (
-                    <Button
-                      size="compact-xs"
+                {isSuperuser && (
+                  <Tooltip label="Оновити список">
+                    <ActionIcon
+                      size="sm"
                       variant="subtle"
                       color="gray"
-                      onClick={() => {
-                        setRecentFrom('')
-                        setRecentTo('')
+                      loading={salesLoading}
+                      aria-label="Оновити чеки"
+                      onClick={() => refreshPosData()}
+                    >
+                      <IconRefresh size={14} />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </div>
+
+              {isSuperuser ? (
+                <Stack gap={6} mb="xs">
+                  <Group gap="xs" wrap="wrap">
+                    <TextInput
+                      size="xs"
+                      style={{ flex: '1 1 220px' }}
+                      placeholder="Номер чека, телефон, клієнт, товар або артикул…"
+                      leftSection={<IconSearch size={14} />}
+                      rightSection={
+                        recentSearch ? (
+                          <CloseButton
+                            size="xs"
+                            aria-label="Очистити пошук чеків"
+                            onClick={() => {
+                              setRecentSearch('')
+                              setRecentPage(1)
+                            }}
+                          />
+                        ) : null
+                      }
+                      value={recentSearch}
+                      onChange={(e) => {
+                        setRecentSearch(e.currentTarget.value)
                         setRecentPage(1)
                       }}
-                    >
-                      Скинути дати
+                    />
+                    <AppDateInput
+                      size="xs"
+                      w={136}
+                      aria-label="Дата від"
+                      value={recentFrom}
+                      max={recentTo || undefined}
+                      onChange={(next) => {
+                        setRecentFrom(next)
+                        setRecentPage(1)
+                      }}
+                    />
+                    <AppDateInput
+                      size="xs"
+                      w={136}
+                      aria-label="Дата до"
+                      value={recentTo}
+                      min={recentFrom || undefined}
+                      onChange={(next) => {
+                        setRecentTo(next)
+                        setRecentPage(1)
+                      }}
+                    />
+                    {(recentFrom || recentTo) ? (
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        color="gray"
+                        onClick={() => {
+                          setRecentFrom('')
+                          setRecentTo('')
+                          setRecentPage(1)
+                        }}
+                      >
+                        Скинути дати
+                      </Button>
+                    ) : null}
+                  </Group>
+
+                  <div className="pos-recent-filter-scroll">
+                    <SegmentedControl
+                      size="xs"
+                      value={recentFilter}
+                      onChange={(v) => {
+                        setRecentFilter(v as SalesFilter)
+                        setRecentPage(1)
+                      }}
+                      data={[
+                        { value: 'all', label: 'Усі' },
+                        { value: 'cash', label: 'Готівка' },
+                        { value: 'card', label: 'Картка' },
+                        { value: 'debt', label: 'У борг' },
+                        { value: 'certificate', label: 'Сертифікат' },
+                        { value: 'returned', label: 'Повернення' },
+                        { value: 'fiscal', label: 'Фіскальні' },
+                        { value: 'non_fiscal', label: 'Нефіскальні' },
+                      ]}
+                    />
+                  </div>
+                </Stack>
+              ) : (
+                <form onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!receiptDraft.trim() || receiptQuery.isFetching) return
+                  setReceiptNumber(receiptDraft.trim())
+                  setSalesRefreshNonce(n => n + 1)
+                }}>
+                  <Group gap="xs" mb="xs">
+                    <TextInput
+                      size="sm"
+                      style={{ flex: '1 1 220px' }}
+                      placeholder="Номер чека або фіскальний номер"
+                      aria-label="Номер чека або фіскальний номер"
+                      autoComplete="off"
+                      maxLength={160}
+                      leftSection={<IconSearch size={15} />}
+                      value={receiptDraft}
+                      onChange={(e) => {
+                        setReceiptDraft(e.currentTarget.value)
+                        setReceiptNumber('')
+                      }}
+                      rightSection={receiptDraft && (
+                        <CloseButton size="xs" aria-label="Очистити номер чека" onClick={() => {
+                          setReceiptDraft('')
+                          setReceiptNumber('')
+                        }} />
+                      )}
+                    />
+                    <Button size="sm" type="submit" disabled={!receiptDraft.trim()} loading={receiptQuery.isFetching}>
+                      Знайти чек
                     </Button>
-                  ) : null}
-                </Group>
+                  </Group>
+                </form>
+              )}
 
-                <div className="pos-recent-filter-scroll">
-                  <SegmentedControl
-                    size="xs"
-                    value={recentFilter}
-                    onChange={(v) => {
-                      setRecentFilter(v as SalesFilter)
-                      setRecentPage(1)
-                    }}
-                    data={[
-                      { value: 'all', label: 'Усі' },
-                      { value: 'cash', label: 'Готівка' },
-                      { value: 'card', label: 'Картка' },
-                      { value: 'debt', label: 'У борг' },
-                      { value: 'certificate', label: 'Сертифікат' },
-                      { value: 'returned', label: 'Повернення' },
-                      { value: 'fiscal', label: 'Фіскальні' },
-                      { value: 'non_fiscal', label: 'Нефіскальні' },
-                    ]}
-                  />
-                </div>
-              </Stack>
-
-              {salesLoading && displayedSales.length === 0 ? (
+              {!isSuperuser && !lookupActive ? (
+                <Text size="xs" c="dimmed">Для повернення або друку введіть повний номер чека чи фіскальний номер.</Text>
+              ) : !isSuperuser && receiptQuery.isLoading ? (
+                <Text size="xs" c="dimmed">Шукаємо чек…</Text>
+              ) : !isSuperuser && receiptQuery.status !== 'ready' ? (
+                <Text size="xs" c="red">Не вдалося завантажити чек. Спробуйте ще раз.</Text>
+              ) : isSuperuser && salesLoading && displayedSales.length === 0 ? (
                 <Text size="xs" c="dimmed">Завантаження історії чеків…</Text>
               ) : displayedSales.length === 0 ? (
                 <Text size="xs" c="dimmed">
-                  Чеків не знайдено. Спробуйте змінити пошук або фільтр.
+                  {isSuperuser ? 'Чеків не знайдено. Спробуйте змінити пошук або фільтр.' : 'Не вдалося визначити чек. Перевірте номер.'}
                 </Text>
               ) : (
                 <>
@@ -2622,9 +2717,13 @@ export function PosPage() {
                           <div className="pos-recent-head">
                             <div style={{ minWidth: 0 }}>
                               <Group gap={6} wrap="wrap">
-                                <DocumentLink id={sale.documentId} className="pos-recent-num">
-                                  {sale.number}
-                                </DocumentLink>
+                                {isSuperuser ? (
+                                  <DocumentLink id={sale.documentId} className="pos-recent-num">
+                                    {sale.number}
+                                  </DocumentLink>
+                                ) : (
+                                  <span className="pos-recent-num">{sale.number}</span>
+                                )}
                                 {isExternalSale ? (
                                   <TableChip tone="source" value="DNTrade" />
                                 ) : sale.fiscalReceipt?.fiscalCode ? (
@@ -2825,9 +2924,13 @@ export function PosPage() {
                               <div key={ret.documentId} className="pos-recent-return">
                                 <div className="pos-recent-return-head">
                                   <Group gap={6} wrap="wrap">
-                                    <DocumentLink id={ret.documentId} className="pos-recent-num">
-                                      ↩ {ret.number}
-                                    </DocumentLink>
+                                    {isSuperuser ? (
+                                      <DocumentLink id={ret.documentId} className="pos-recent-num">
+                                        ↩ {ret.number}
+                                      </DocumentLink>
+                                    ) : (
+                                      <span className="pos-recent-num">↩ {ret.number}</span>
+                                    )}
                                     <Text size="xs" c="dimmed">
                                       {formatReceiptDateTime(ret.day, ret.createdAt)} ·{' '}
                                       {returnPaymentSummaryText(ret.cashAmount, ret.cardAmount, ret.debtOffsetAmount ?? 0)}
@@ -2898,7 +3001,7 @@ export function PosPage() {
                     })}
                   </div>
 
-                  {totalSalesPages > 1 ? (
+                  {isSuperuser && totalSalesPages > 1 ? (
                     <Group justify="space-between" align="center" mt="sm" pt="xs" style={{ borderTop: '1px solid var(--app-line)' }}>
                       <Text size="xs" c="dimmed">
                         Сторінка {recentPage} з {totalSalesPages} · усього {ukCount(displayedSalesTotal, 'чек', 'чеки', 'чеків')}
@@ -3895,15 +3998,17 @@ export function PosPage() {
             </Group>
 
             <Group justify="space-between" mt="xs">
-              <Button
-                component={DocumentLink}
-                id={completedSale.result.documentId}
-                variant="light"
-                leftSection={<IconFileInvoice size={16} />}
-                onClick={startNewSale}
-              >
-                Деталі продажу
-              </Button>
+              {isSuperuser && (
+                <Button
+                  component={DocumentLink}
+                  id={completedSale.result.documentId}
+                  variant="light"
+                  leftSection={<IconFileInvoice size={16} />}
+                  onClick={startNewSale}
+                >
+                  Деталі продажу
+                </Button>
+              )}
               <Button onClick={startNewSale}>Новий продаж (Enter)</Button>
             </Group>
           </Stack>
@@ -4275,15 +4380,17 @@ export function PosPage() {
             </Group>
 
             <Group justify="space-between" mt="xs">
-              <Button
-                component={DocumentLink}
-                id={completedReturn.documentId}
-                variant="light"
-                leftSection={<IconFileInvoice size={16} />}
-                onClick={() => setCompletedReturn(null)}
-              >
-                Деталі повернення
-              </Button>
+              {isSuperuser && (
+                <Button
+                  component={DocumentLink}
+                  id={completedReturn.documentId}
+                  variant="light"
+                  leftSection={<IconFileInvoice size={16} />}
+                  onClick={() => setCompletedReturn(null)}
+                >
+                  Деталі повернення
+                </Button>
+              )}
               <Button onClick={() => setCompletedReturn(null)}>Готово</Button>
             </Group>
           </Stack>
