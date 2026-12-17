@@ -4,6 +4,8 @@ namespace PoliValko.Console.Features.Reports;
 
 internal static partial class GetSalesReport
 {
+    internal const string UnassignedSupplier = "__none__";
+
     internal static OrderReportData FilterOrders(OrderReportData data, IReadOnlySet<Guid> products)
     {
         var items = data.Items.Where(i => products.Contains(i.ProductId)).ToLookup(i => i.OrderId);
@@ -31,7 +33,7 @@ internal static partial class GetSalesReport
         var result = new List<ParsedAccountingDoc>();
         foreach (var doc in documents)
         {
-            var lines = doc.Lines.Where(l => products.Contains(ResolveProduct(doc, l, catalog).Id)).ToList();
+            var lines = doc.Lines.Where(l => products.Contains(ResolveProduct(doc, l, catalog, allowSkuFallback: false).Id)).ToList();
             if (lines.Count == 0) continue;
             var total = lines.Sum(l => l.Total);
             // Tender and discount amounts belong to the check. Keep only the selected portion.

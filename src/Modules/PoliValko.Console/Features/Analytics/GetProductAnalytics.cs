@@ -73,10 +73,11 @@ internal static class GetProductAnalytics
         if (!string.IsNullOrWhiteSpace(supplier))
         {
             var ids = await suppliers.SupplierProductsAsync(supplier, to, ct);
+            var includeUnmatched = supplier == Reports.GetSalesReport.UnassignedSupplier;
             // The source and its cached report are shared across users. Build a separate projection.
             var selected = sales with
             {
-                Rows = sales.Rows.Where(r => r.CatalogProductId is Guid id && ids.Contains(id)).ToArray(),
+                Rows = sales.Rows.Where(r => r.CatalogProductId is Guid id ? ids.Contains(id) : includeUnmatched).ToArray(),
                 IgnoredDocuments = 0,
                 UnmatchedLines = 0,
             };

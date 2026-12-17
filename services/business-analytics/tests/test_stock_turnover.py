@@ -140,6 +140,22 @@ class StockTurnoverTests(TestCase):
         self.assertEqual(plan(stock=-1,unit="кг")["purchaseStatus"],"reserves")
         self.assertEqual(purchase_plan([],False,None,0,30,14)["purchaseStatus"],"sales")
 
+    def test_supplier_follows_global_receipt_but_does_not_copy_another_warehouses_price(self):
+        from test_supplier_prices import receipt
+        sales = report(sale("valko-dntrade", "1", "a", 600, 30, 300))
+        product = dict(item("a", "dntrade-code:1", on_hand=1, reserved=0),
+                       bound=True, native_org=None, native_store="s", store="here")
+        rows = [
+            receipt("here", code="1", ref="", store="here", day=date(2026, 11, 10)),
+            receipt("other", code="1", ref="", store="other", partner="last", day=date(2026, 11, 21)),
+            receipt("future", code="1", ref="", store="here", partner="future", day=TODAY),
+        ]
+        _, items = _evaluate_catalog(sales, [product], receipt_prices=rows, today=TODAY)
+        purchase = items[0]["lastPurchase"]
+        self.assertEqual(purchase["supplierId"], "valko-dntrade:last")
+        self.assertEqual(purchase["day"], "2026-11-21")
+        self.assertIsNone(purchase["amount"])
+
     def test_supplier_stock_page_groups_all_products_by_supplier_and_includes_in_stock(self):
         sales = report(
             sale("valko-dntrade", "1", "a", 600, 30, 300),

@@ -103,7 +103,7 @@ export function ProductAnalyticsPage() {
 
   return (
     <>
-      <PageHeader title={TITLE} actions={
+      <PageHeader title={TITLE + ' · Інтернет-магазин'} actions={
         <div className="pa-heading-actions">
           {showProducts && <Button variant="default" radius="xl" disabled={query.status !== 'ready'} leftSection={<IconSearch size={16} stroke={1.8} />} onClick={goToProducts}>
             Знайти товар

@@ -86,7 +86,7 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
           <div className="pa-metric">
             <MetricLabel icon={IconReceiptRefund}>Сума повернень</MetricLabel>
             <strong>{!coverage.returnsAvailable ? '—' : formatPrice(metrics.returnValue)}</strong>
-            <small>{!coverage.returnsAvailable ? 'Дані про повернення недоступні' : formatUnits(metrics.returnedUnits) + ' од.'}</small>
+            <small>{!coverage.returnsAvailable ? 'Дані про повернення недоступні' : formatUnits(metrics.returnedUnits)}</small>
           </div>
           <div className="pa-metric">
             <MetricLabel icon={IconPackage}>{selectedProduct ? 'Залишок на сайті' : 'Товари з продажами'}</MetricLabel>

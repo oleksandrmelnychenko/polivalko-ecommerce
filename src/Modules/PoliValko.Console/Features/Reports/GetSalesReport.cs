@@ -295,6 +295,8 @@ internal static partial class GetSalesReport
 
         var productIds = string.IsNullOrWhiteSpace(supplier)
             ? null : await suppliers.SupplierProductsAsync(supplier, query.To, ct);
+        // Unmatched accounting rows have Guid.Empty. A SKU alone is not proof of a receipt.
+        if (supplier == UnassignedSupplier) productIds!.Add(Guid.Empty);
         WindowMetrics current;
         WindowMetrics? previous;
         if (query.CompareFrom is { } cmpFrom && query.CompareTo is { } cmpTo && cmpTo.AddDays(1) == query.From)

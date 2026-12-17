@@ -3,7 +3,7 @@ import { ActionIcon, Button, Menu, SegmentedControl, Select, Tooltip } from '@ma
 import { useMediaQuery } from '@mantine/hooks'
 import { IconAlertCircle, IconCalendar, IconCheck, IconDatabase, IconGitCompare, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery, type ApiQueryStatus } from '@/shared/api/useApiQuery'
@@ -465,17 +465,17 @@ export function DashboardPage() {
               size="xs"
               radius="xl"
               variant="default"
-              title={'Джерело даних: ' + (documents ? 'Усі продажі (каса й накладні)' : 'Лише замовлення із сайту')}
-              aria-label={'Джерело даних: ' + (documents ? 'Усі продажі (каса й накладні)' : 'Лише замовлення із сайту')}
+              title={'Джерело даних: ' + (documents ? 'Каса й накладні' : 'Лише замовлення із сайту')}
+              aria-label={'Джерело даних: ' + (documents ? 'Каса й накладні' : 'Лише замовлення із сайту')}
             >
               <IconDatabase size={15} aria-hidden="true" />
-              <span>{documents ? 'Усі продажі' : 'Лише сайт'}</span>
+              <span>{documents ? 'Каса й накладні' : 'Лише сайт'}</span>
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
             <Menu.Label>Які продажі показувати</Menu.Label>
             {[
-              ['documents', 'Усі продажі (каса й накладні)'],
+              ['documents', 'Каса й накладні'],
               ['web', 'Лише замовлення із сайту'],
             ].map(([value, label]) => (
               <Menu.Item
@@ -492,6 +492,12 @@ export function DashboardPage() {
                 {label}
               </Menu.Item>
             ))}
+            <Menu.Divider />
+            <Menu.Item component={Link} to={'/analytics/reports?' + new URLSearchParams({
+              preset: 'custom', from: period.from, to: period.to, ...(supplier ? { supplier } : {}),
+            })}>
+              Усі канали у звітах
+            </Menu.Item>
           </Menu.Dropdown>
         </Menu>
       )}
@@ -597,8 +603,8 @@ export function DashboardPage() {
         )}
 
         {canDocuments && <div className="supplier-filter-row">
-          <SupplierFilter compact through={period.isCustomRange ? period.to : undefined} />
-          {supplier && <span>За останнім надходженням на кінець періоду кожного звіту</span>}
+          <SupplierFilter compact through={period.to} />
+          {supplier && <span>{supplier === '__none__' ? 'Без визначеного постачальника на кінець періоду' : 'За останнім надходженням на кінець періоду кожного звіту'}</span>}
         </div>}
         {showDateStrip && (
           <form

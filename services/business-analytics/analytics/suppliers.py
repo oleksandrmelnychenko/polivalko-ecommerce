@@ -8,17 +8,26 @@ from time import monotonic
 from .register import identifier, sale_line
 from .search_utils import uk_sort_key
 from .source import has_purchase_lines, production
-from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, latest_receipts
+from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, receipt_supplier, supplier_labels
+
+UNASSIGNED = "__none__"
 
 
 @dataclass(frozen=True)
 class SupplierProducts:
     ids: frozenset
     external: frozenset
+    excluded_external: frozenset | None = None
+    excluded_ids: frozenset | None = None
 
     def matches(self, account, ref, code):
         if account == "polivalko-native":
+            if self.excluded_ids is not None:
+                return identifier(ref) not in self.excluded_ids
             return identifier(ref) in self.ids
+        if self.excluded_external is not None:
+            return (identifier(ref) not in self.excluded_external
+                    and ("dntrade-code:" + identifier(code)) not in self.excluded_external)
         return account == "valko-dntrade" and (
             identifier(ref) in self.external or ("dntrade-code:" + identifier(code)) in self.external
         )
@@ -39,9 +48,16 @@ class SupplierProducts:
 
     def snapshot(self, source):
         # Never mutate the shared snapshot or reuse unfiltered precomputed category models.
-        changes = {key: [r for r in source[key] if r.get("product") in self.ids]
+        unassigned = self.excluded_external is not None
+
+        def contains(row):
+            product = row.get("product") or ""
+            # The register retains unmatched document lines with a synthetic product key.
+            return product in self.ids or (unassigned and "/product/" in product)
+
+        changes = {key: [r for r in source[key] if contains(r)]
                    for key in ("facts", "stocks", "models") if key in source}
-        return dict(source, **changes, supplierProducts=(id(source["facts"]), self.ids),
+        return dict(source, **changes, supplierProducts=(id(source["facts"]), self.ids, unassigned),
                     sourceYears={row["day"][:4] for row in source["facts"]})
 
 
@@ -54,25 +70,30 @@ def build_index(catalog, receipts):
             external[key].add(row["id"])
     groups = defaultdict(set)
     names = {}
+    previous = defaultdict(set)
+    receipts = list(receipts)
+    for r in receipts:
+        if r.get("merged_key") and r.get("partner"):
+            old = r["account"] + ":" + identifier(r["partner"])
+            previous[r["merged_key"]].add(old)
     for product, entries in index_receipts(receipts, products, external).items():
-        # Several receipts can share a date without a timestamp. Only attribute the
-        # product if every possible last receipt agrees on both product and supplier.
-        latest = latest_receipts(entries)
-        if not all(matched for _, matched in latest):
-            continue
-        partners = {(r["account"], identifier(r["partner"])) for r, _ in latest}
-        if len(partners) != 1:
-            continue
-        account, partner = next(iter(partners))
-        name = next((r["supplier"] for r, _ in latest if r["supplier"]), None)
-        if partner and name:
-            key = account + ":" + partner
+        key, name = receipt_supplier(entries)
+        if key:
             groups[key].add(product)
             names[key] = name
-    options = [{"value": key, "label": names[key]} for key in sorted(names, key=lambda k: (uk_sort_key(names[k]), k))]
+    labels = supplier_labels(names)
+    options = [{"value": k, "label": labels[k], "aliases": sorted(previous[k])}
+               for k in sorted(names, key=lambda k: (uk_sort_key(labels[k]), k))]
+    options.insert(0, {"value": UNASSIGNED, "label": "Без постачальника"})
     aliases = {next(iter(ids)): key for key, ids in external.items() if len(ids) == 1}
-    return options, {key: SupplierProducts(frozenset(ids), frozenset(aliases[i] for i in ids if i in aliases))
-                     for key, ids in groups.items()}
+    result = {key: SupplierProducts(frozenset(ids), frozenset(aliases[i] for i in ids if i in aliases))
+              for key, ids in groups.items()}
+    assigned = {pid for ids in groups.values() for pid in ids}
+    missing = products.keys() - assigned
+    result[UNASSIGNED] = SupplierProducts(
+        frozenset(missing), frozenset(aliases[i] for i in missing if i in aliases),
+        frozenset(aliases[i] for i in assigned if i in aliases), frozenset(assigned))
+    return options, result
 
 
 _cache = OrderedDict()
@@ -114,7 +135,10 @@ def selected_products(supplier, through: date, refresh=False):
         return None
     if len(supplier) > 160 or through.year < 1900:
         raise ValueError("Перевірте постачальника та дату")
-    return supplier_index(through, refresh)[1].get(supplier, SupplierProducts(frozenset(), frozenset()))
+    options, groups = supplier_index(through, refresh)
+    if supplier not in groups:
+        supplier = next((o["value"] for o in options if supplier in o.get("aliases", ())), supplier)
+    return groups.get(supplier, SupplierProducts(frozenset(), frozenset()))
 
 
 # Bind product membership as arrays. Never interpolate a query value, an account or a product ID into SQL.
@@ -123,14 +147,16 @@ JOIN LATERAL (
     SELECT sum(abs(accounting.stock_number(line->>'total'))) AS amount
     FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.details->'products')='array'
                                    THEN d.details->'products' ELSE '[]'::jsonb END) line
-    WHERE (d.source_account='polivalko-native' AND lower(line#>>'{product,id}')=ANY(%s::text[]))
-       OR (d.source_account='valko-dntrade' AND (lower(line#>>'{product,id}')=ANY(%s::text[])
-           OR 'dntrade-code:'||lower(line#>>'{product,code}')=ANY(%s::text[])))
+    WHERE (d.source_account='polivalko-native' AND coalesce(lower(line#>>'{product,id}')=ANY(%s::text[]), false) <> %s)
+       OR (d.source_account='valko-dntrade' AND (coalesce(lower(line#>>'{product,id}')=ANY(%s::text[])
+           OR 'dntrade-code:'||lower(line#>>'{product,code}')=ANY(%s::text[]), false) <> %s))
     HAVING count(*) > 0
 ) AS supplied ON true
 """
 
 
 def line_params(products):
-    aliases = list(products.external)
-    return list(products.ids), aliases, aliases
+    invert = products.excluded_external is not None
+    aliases = list(products.excluded_external if invert else products.external)
+    ids = products.excluded_ids if invert else products.ids
+    return list(ids), invert, aliases, aliases, invert

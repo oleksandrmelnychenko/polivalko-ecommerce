@@ -225,6 +225,10 @@ function SuppliersWorkspace({ account }: { account: string }) {
 
       {report ? (
         <>
+          <div className="app-cell-sub">
+            Враховано видимі товари з обліком залишків. Постачальника визначено за останнім надходженням
+            на кінець періоду продажів. Ціну закупівлі звірено зі складом та організацією товару.
+          </div>
           <div className="sup-kpis">
             <div className="metric-tile">
               <MetricLabel icon={IconTruckDelivery}>Постачальники</MetricLabel>
@@ -300,7 +304,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                           onClick={() => update({ supplier: item.id, page: null })}
                         >
                           <div className="sup-item-head">
-                            <strong>{item.name || 'Без постачальника (немає прибуткових накладних)'}</strong>
+                            <strong>{item.name || 'Без постачальника'}</strong>
                             {item.buyCount > 0 && (
                               <TableChip
                                 tone="success"

@@ -43,18 +43,28 @@ WITH positions AS (
 ), partner_names AS (
     SELECT DISTINCT ON (c.source_account, lower(c.source_id))
            c.source_account, lower(c.source_id) AS ref,
+           CASE WHEN m.id IS NOT NULL THEN
+                CASE WHEN m.source_id IS NULL THEN 'polivalko-native:' || m.id::text
+                     ELSE m.source_account || ':' || lower(m.source_id) END
+           END AS merged_key,
            nullif(trim(coalesce(m.title, c.title)), '') AS title
     FROM accounting.partners c LEFT JOIN accounting.partners m ON m.id=c.merged_into
     WHERE c.source_id IS NOT NULL
     ORDER BY c.source_account, lower(c.source_id), c.id
 )
 SELECT r.account,r.doc,r.number,r.day,r.stamp,r.org,r.store,r.ref,r.code,r.partner,
-       coalesce(nullif(trim(np.title),''),
+       coalesce(pn.merged_key,
+                CASE WHEN nm.id IS NOT NULL THEN
+                    CASE WHEN nm.source_id IS NULL THEN 'polivalko-native:' || nm.id::text
+                         ELSE nm.source_account || ':' || lower(nm.source_id) END
+                END) AS merged_key,
+       coalesce(nullif(trim(coalesce(nm.title, np.title)), ''),
                 pn.title,
                 nullif(trim(r.partner_title),''),nullif(trim(r.raw_partner_title),'')) AS supplier,
        r.unit,r.qty,r.amount
 FROM latest_rows r
 LEFT JOIN accounting.partners np ON np.id=r.native_partner_id
+LEFT JOIN accounting.partners nm ON nm.id = np.merged_into
 LEFT JOIN partner_names pn ON r.native_partner_id IS NULL AND pn.source_account=r.account
                           AND pn.ref=lower(r.partner_ref)
 """
@@ -93,6 +103,10 @@ WITH ranked AS (
 ), partner_names AS (
     SELECT DISTINCT ON (c.source_account, lower(c.source_id))
            c.source_account, lower(c.source_id) AS ref,
+           CASE WHEN m.id IS NOT NULL THEN
+                CASE WHEN m.source_id IS NULL THEN 'polivalko-native:' || m.id::text
+                     ELSE m.source_account || ':' || lower(m.source_id) END
+           END AS merged_key,
            nullif(trim(coalesce(m.title, c.title)), '') AS title
     FROM needed_partners np
     JOIN accounting.partners c
@@ -101,18 +115,54 @@ WITH ranked AS (
     ORDER BY c.source_account, lower(c.source_id), c.id
 )
 SELECT r.account, r.doc, r.number, r.day, r.stamp, r.org, r.store, r.ref, r.code, r.partner,
-       coalesce(nullif(trim(np.title), ''),
+       coalesce(pn.merged_key,
+                CASE WHEN nm.id IS NOT NULL THEN
+                    CASE WHEN nm.source_id IS NULL THEN 'polivalko-native:' || nm.id::text
+                         ELSE nm.source_account || ':' || lower(nm.source_id) END
+                END) AS merged_key,
+       coalesce(nullif(trim(coalesce(nm.title, np.title)), ''),
                 pn.title,
                 nullif(trim(r.partner_title), ''), nullif(trim(r.raw_partner_title), '')) AS supplier,
        r.unit, r.qty, r.amount
 FROM latest_rows r
 LEFT JOIN accounting.partners np ON np.id = r.native_partner_id
+LEFT JOIN accounting.partners nm ON nm.id = np.merged_into
 LEFT JOIN partner_names pn ON r.native_partner_id IS NULL AND pn.source_account = r.account
                           AND pn.ref = lower(r.partner_ref)
 """
 
 
-def index_receipts(receipts, catalog, external_ids):
+def supplier_key(row):
+    partner = identifier(row.get("partner"))
+    return row.get("merged_key") or (row["account"] + ":" + partner if partner else None)
+
+
+def supplier_labels(names):
+    # Never combine namesakes without a confirmed partner merge.
+    by_title = defaultdict(list)
+    for key, title in names.items():
+        by_title[title.casefold()].append(key)
+    labels = dict(names)
+    for keys in by_title.values():
+        if len(keys) > 1:
+            for number, key in enumerate(sorted(keys), 1):
+                labels[key] = f"{names[key]} · №{number}"
+    return labels
+
+
+def receipt_supplier(entries):
+    if not entries:
+        return None, None
+    latest = latest_receipts(entries)
+    keys = {supplier_key(row) for row, _ in latest}
+    if len(keys) != 1 or not all(matched for _, matched in latest):
+        return None, None
+    name = next((r["supplier"] for r, _ in latest if r.get("supplier")), None)
+    key = keys.pop()
+    return (key, name) if key and name else (None, None)
+
+
+def index_receipts(receipts, catalog, external_ids, *, respect_binding=True):
     indexed = defaultdict(list)
     for r in receipts:
         if r["account"] == "polivalko-native":
@@ -123,7 +173,7 @@ def index_receipts(receipts, catalog, external_ids):
             ids = external_ids.get(identifier(r["ref"]), set()) | code_ids
         for product_id in ids:
             product = catalog[product_id]
-            if product.get("bound"):
+            if respect_binding and product.get("bound"):
                 native = r["account"] == "polivalko-native"
                 org = product.get("native_org" if native else "org")
                 store = product.get("native_store" if native else "store")
@@ -157,7 +207,7 @@ def latest_purchase(entries, unit, buy_quantity):
     lines = [r for r, _ in latest]
     doc = lines[0]
     purchase.update(documentId=doc["doc"], number=doc["number"], supplier=doc["supplier"],
-                    supplierId=(doc["account"] + ":" + identifier(doc["partner"])) if identifier(doc["partner"]) else None)
+                    supplierId=supplier_key(doc))
     units = {unit_label(r["unit"]) if r["unit"] != "catalog-base" else unit for r in lines}
     if len(units) != 1 or not all(units):
         return dict(purchase, issue="unit")

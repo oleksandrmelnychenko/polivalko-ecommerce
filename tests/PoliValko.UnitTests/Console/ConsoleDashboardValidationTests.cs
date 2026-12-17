@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Console.Features.Dashboard;
 using PoliValko.Ordering.Contracts;
+using PoliValko.SharedKernel;
 
 namespace PoliValko.UnitTests.Console;
 
@@ -27,7 +28,6 @@ public sealed class ConsoleDashboardValidationTests
             compareTo: null,
             orders: new ThrowingOrderReporting(),
             catalog: new ThrowingCatalogReporting(),
-            db: null!,
             time: TimeProvider.System,
             ct: TestContext.Current.CancellationToken);
 
@@ -53,7 +53,6 @@ public sealed class ConsoleDashboardValidationTests
             compareTo: new DateOnly(cmpToY, cmpToM, cmpToD),
             orders: new ThrowingOrderReporting(),
             catalog: new ThrowingCatalogReporting(),
-            db: null!,
             time: TimeProvider.System,
             ct: TestContext.Current.CancellationToken);
 
@@ -61,18 +60,39 @@ public sealed class ConsoleDashboardValidationTests
         validation.ProblemDetails.Errors.ShouldContainKey("compareFrom");
     }
 
-    private sealed class ThrowingOrderReporting : IOrderReporting
+    [Fact]
+    public async Task Web_dashboard_uses_storefront_orders_and_refunds_for_both_periods()
+    {
+        var day = new DateOnly(2026, 11, 26);
+        var result = await GetConsoleDashboard.HandleAsync(null, day, day, null, null, null,
+            new ThrowingOrderReporting(KyivTime.StartOfDay(day)), new ThrowingCatalogReporting(allowLowStock: true),
+            TimeProvider.System, TestContext.Current.CancellationToken);
+        var data = result.Result.ShouldBeOfType<Ok<ConsoleDashboardDto>>().Value!;
+        data.Current.Orders.ShouldBe(1);
+        data.Current.Revenue.ShouldBe(MoneyDto.Hryvnia(1200m));
+        data.ByDay.Single().Revenue.ShouldBe(data.Current.Revenue);
+        data.Previous.Orders.ShouldBe(0);
+        data.Previous.Revenue.ShouldBe(MoneyDto.Hryvnia(0m));
+        data.TopProducts.ShouldBeEmpty();
+    }
+
+    private sealed class ThrowingOrderReporting(DateTimeOffset? saleDate = null) : IOrderReporting
     {
         public Task<IReadOnlyList<OrderPeriodRow>> ListForPeriodAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
-            throw new InvalidOperationException("Should not query orders on validation error.");
+            saleDate is { } day
+                ? Task.FromResult<IReadOnlyList<OrderPeriodRow>>([new(day, OrderStatus.Completed, default, "", 1300m, 0m)])
+                : throw new InvalidOperationException("Should not query orders on validation error.");
         public Task<IReadOnlyList<RefundPeriodRow>> ListRefundsForPeriodAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
-            throw new InvalidOperationException("Should not query refunds on validation error.");
+            saleDate is { } day
+                ? Task.FromResult<IReadOnlyList<RefundPeriodRow>>([new(day, 100m)])
+                : throw new InvalidOperationException("Should not query refunds on validation error.");
         public Task<OrderReportData> GetReportDataAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct, bool includeAllItems = false) =>
             throw new InvalidOperationException("Should not query report data on validation error.");
         public Task<DateTimeOffset?> GetLatestRecognizedOrderAtAsync(DateTimeOffset beforeUtc, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query latest order on validation error.");
         public Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct, Guid[]? productIds = null) =>
-            throw new InvalidOperationException("Should not query top products on validation error.");
+            saleDate.HasValue ? Task.FromResult<IReadOnlyList<ProductSalesRow>>([])
+                : throw new InvalidOperationException("Should not query top products on validation error.");
         public Task<IReadOnlyList<OrderedProductSnapshot>> OrderedProductSnapshotsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query snapshots on validation error.");
         public Task<IReadOnlyList<OrderSearchHit>> SearchOrdersAsync(string term, int limit, CancellationToken ct) =>
@@ -85,12 +105,13 @@ public sealed class ConsoleDashboardValidationTests
             throw new InvalidOperationException("Should not count pending refunds on validation error.");
     }
 
-    private sealed class ThrowingCatalogReporting : ICatalogReporting
+    private sealed class ThrowingCatalogReporting(bool allowLowStock = false) : ICatalogReporting
     {
         public Task<IReadOnlyList<ProductCard>> GetProductCardsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query catalog on validation error.");
         public Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct, Guid[]? productIds = null) =>
-            throw new InvalidOperationException("Should not query low stock on validation error.");
+            allowLowStock ? Task.FromResult<IReadOnlyList<LowStockProduct>>([])
+                : throw new InvalidOperationException("Should not query low stock on validation error.");
         public Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct) =>
             throw new InvalidOperationException("Unexpected catalog search.");
         public Task<IReadOnlyList<AnalyticsCatalogProduct>> GetAnalyticsProductsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>

@@ -127,7 +127,7 @@ function StockReport({ supplier, days, account, purchasesOpen, openPurchases, cl
       {report && <div className="dash-product-summary">
         <span className="dash-with-info">Оборот товарів із малим залишком (до {numberFormat.format(report.threshold)} од.)
           <CalculationInfo title="Які товари враховано в обороті">
-            <p>Оборот охоплює всі товари, яких залишилося до {numberFormat.format(report.threshold)} од. після резервів (незалежно від обраного фільтра).</p>
+            <p>Враховано видимі товари з обліком залишків, які закінчуються або потребують поповнення. Після вибору постачальника суми й частки розраховуються лише для його товарів.</p>
             {report.share != null && <p>Частка від загального чистого обсягу продажів за період · {formatPrice(report.periodNet)}.</p>}
           </CalculationInfo>
         </span>

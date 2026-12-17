@@ -20,17 +20,44 @@ class SupplierReportsTests(TestCase):
             receipt("other", partner="first"),
         ]
         options, groups = suppliers.build_index(catalog, rows)
-        self.assertEqual({o["value"] for o in options}, {"valko-dntrade:third", "valko-dntrade:first"})
+        self.assertEqual({o["value"] for o in options}, {"__none__", "valko-dntrade:third", "valko-dntrade:first"})
         self.assertEqual(groups["valko-dntrade:third"].ids, {"p"})
         self.assertEqual(groups["valko-dntrade:first"].ids, {"q"})
-        self.assertEqual(suppliers.build_index(catalog, [receipt(code="9")])[0], [])
+        self.assertEqual(suppliers.build_index(catalog, [receipt(code="9")])[1]["__none__"].ids, {"p", "q"})
 
     def test_receipts_without_times_require_consensus_on_the_supplier(self):
         line = receipt(ref="", code="9", stamp=None)
         same = dict(line, doc="two")
-        self.assertEqual(len(suppliers.build_index([PRODUCT], [line, same])[0]), 1)
+        self.assertEqual(len(suppliers.build_index([PRODUCT], [line, same])[0]), 2)
         other = dict(same, partner="other")
-        self.assertEqual(suppliers.build_index([PRODUCT], [line, other])[0], [])
+        self.assertEqual(suppliers.build_index([PRODUCT], [line, other])[1]["__none__"].ids, {"p"})
+
+    def test_confirmed_merge_resolves_old_urls_but_namesakes_are_separate(self):
+        catalog = [PRODUCT, dict(PRODUCT, id="q", navkolo_id="external"),
+                   dict(PRODUCT, id="x", navkolo_id="dntrade-code:8")]
+        rows = [receipt("old", code="9", ref="", partner="previous", merged_key="valko-dntrade:main"),
+                receipt("new", partner="main"), receipt("other", code="8", ref="", partner="another")]
+        opts, groups = suppliers.build_index(catalog, rows)
+        self.assertEqual(len({o["label"] for o in opts}), 3)
+        self.assertEqual(groups["valko-dntrade:main"].ids, {"p", "q"})
+        self.assertEqual(groups["valko-dntrade:another"].ids, {"x"})
+        with patch.object(suppliers, "supplier_index", return_value=(opts, groups)):
+            self.assertEqual(suppliers.selected_products("valko-dntrade:previous", DAY).ids, {"p", "q"})
+
+    def test_unassigned_includes_unknown_lines_and_excludes_supplied_products(self):
+        catalog = [PRODUCT, dict(PRODUCT, id="q", navkolo_id="external")]
+        opts, groups = suppliers.build_index(catalog, [receipt(ref="", code="9")])
+        self.assertEqual(opts[0]["label"], "Без постачальника")
+        missing = groups["__none__"]
+        self.assertEqual(missing.ids, {"q"})
+        self.assertTrue(missing.matches("valko-dntrade", "external", None))
+        self.assertTrue(missing.matches("valko-dntrade", "unmapped", "404"))
+        self.assertFalse(missing.matches("valko-dntrade", None, "9"))
+        self.assertTrue(missing.matches("polivalko-native", "q", None))
+        self.assertFalse(missing.matches("polivalko-native", "p", None))
+        facts = [{"day": "2026-11-01", "product": p} for p in ("p", "q", "valko-dntrade/product/404")]
+        self.assertEqual(missing.snapshot(dict(facts=facts))["facts"], facts[1:])
+        self.assertEqual(groups["valko-dntrade:partner"].snapshot(dict(facts=facts))["facts"], facts[:1])
 
     def test_changing_period_changes_membership_and_caches_do_not_cross_dates(self):
         suppliers.clear_cache()

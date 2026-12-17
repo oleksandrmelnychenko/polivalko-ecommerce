@@ -34,6 +34,7 @@ internal static class SalesOffers
         if (!string.IsNullOrWhiteSpace(supplier))
         {
             var ids = (await analytics.SupplierProductsAsync(supplier, to, ct)).ToArray();
+            var includeUnmatched = supplier == Reports.GetSalesReport.UnassignedSupplier;
             var filtered = await db.Database.SqlQuery<OfferRow>($"""
                 SELECT o.id,o.partner_id,p.title AS partner,o.day,o.focus,o.body,count(d.id)::int AS shipments,
                     sum(items.amount) AS shipped,string_agg(coalesce(d.number,d.id::text), ', ' ORDER BY d.day,d.id) AS invoice_numbers
@@ -42,7 +43,8 @@ internal static class SalesOffers
                 JOIN accounting.offer_invoices d ON d.id=s.document_id AND d.partner_id=o.partner_id AND d.day>=o.day
                 JOIN LATERAL (
                     SELECT sum(l.line_total) AS amount FROM accounting.sales_lines_view l
-                    WHERE l.document_id=d.id AND l.catalog_product_id=ANY({ids}) HAVING count(*)>0
+                    WHERE l.document_id=d.id AND (l.catalog_product_id=ANY({ids})
+                        OR ({includeUnmatched} AND l.catalog_product_id IS NULL)) HAVING count(*)>0
                 ) items ON true
                 WHERE o.day BETWEEN {from} AND {to}
                 GROUP BY o.id,p.title ORDER BY o.day DESC,o.id

@@ -12,7 +12,7 @@ from .register import identifier
 from .search_utils import build_category_tree, expand_category_filter, prepare_query, score_record, uk_sort_key
 from .source import INVENTORY_UNITS, has_purchase_lines, production
 from .supplier_orders import DOCUMENTS, REGISTER, incoming_by_product, register_entries, schedule, unit_label
-from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, latest_purchase, supplier_budget
+from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, latest_purchase, receipt_supplier, supplier_budget, supplier_labels
 
 logger = logging.getLogger(__name__)
 dashboard = _dashboard_impl
@@ -204,10 +204,18 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
             if cid and (cid not in cat_parents or entry["parent_id"] is not None):
                 cat_parents[cid] = entry["parent_id"]
 
-    # The sales period ends before the day of the plan; deliveries and prices are judged on that day.
+    # Schedules start today. Receipts close with the sales period.
     today = today or date.fromisoformat(report["through"])
     incoming, source = incoming_by_product(supplier_docs, register or {}, by_external)
+    # Sales attribution is global and closes yesterday. Inventory, incoming orders
+    # and purchase prices remain scoped to the stock owner and warehouse.
+    cutoff = date.fromisoformat(report["through"])
+    receipt_prices = [r for r in receipt_prices if r["day"] <= cutoff]
     receipts = index_receipts(receipt_prices, by_id, by_external)
+    history = index_receipts(receipt_prices, by_id, by_external,
+                             respect_binding=False)
+    assigned = {pid: receipt_supplier(entries) for pid, entries in history.items()}
+    labels = supplier_labels({key: name for key, name in assigned.values() if key})
     seasons = season_profiles(by_id, by_external) if season_profiles else {}
 
     matched = defaultdict(list)
@@ -272,6 +280,14 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
         low_or_risk = (available <= THRESHOLD or (stock_days is not None and stock_days < cover_days)
                        or plan["purchaseStatus"] == "season-review")
         purchase = latest_purchase(receipts.get(p["id"]), plan["unit"], plan["buyQuantity"])
+        key, _ = assigned.get(p["id"], (None, None))
+        if key or purchase:
+            if not purchase or purchase.get("supplierId") != key:
+                # Never budget one supplier's order using a different supplier's price.
+                last = max(r["day"] for r, _ in history[p["id"]])
+                purchase = dict(day=str(last), documentId=None, number=None, unit=None, unitPrice=None,
+                                amount=None, issue="price")
+            purchase.update(supplierId=key, supplier=labels.get(key))
 
         cat_id = p.get("category")
         cat_name = p.get("category_name") or (cat_names.get(cat_id) if cat_id else None)
@@ -385,7 +401,7 @@ def _load_base_datasets(conn, through, refresh):
         prime_catalog_links(catalog_rows)
         supplier_docs = list(conn.execute(DOCUMENTS, (through, through)))
         receipt_sql = RECEIPT_PRICES_PROJECTED if has_purchase_lines(conn) else RECEIPT_PRICES
-        prices = list(conn.execute(receipt_sql, (through,)))
+        prices = list(conn.execute(receipt_sql, (through - timedelta(days=1),)))
         bundle = (catalog_rows, supplier_docs, prices)
         with _lock:
             for old_day in [d for d in _base_cache if d != through]:
@@ -685,6 +701,8 @@ def stock_page(through, days, page, stock, search, cover_days=DEFAULT_COVER_DAYS
         items = [r for r in result["rows"] if r["id"] in selected]
         sales = [r for r in all_rows if r["id"] in selected]
         period_net = sum((r["net"] for r in sales if r["net"] is not None), Decimal(0))
+        items = [dict(r, share=r["net"] / period_net if period_net > 0 and r["net"] is not None else None)
+                 for r in items]
         total = sum((r["net"] for r in items if r["net"] is not None), Decimal(0))
         result = dict(result, rows=items, total=len(items), net=total, periodNet=period_net,
                       share=total / period_net if period_net > 0 else None,
@@ -834,7 +852,7 @@ def supplier_stock_page(through, days, page=1, supplier="", stock="all", search=
     for sid, raw_rows in grouped_rows.items():
         sname = supplier_names[sid]
         extra_supplier_fields = (
-            (sname, 2.2),
+            (sname or "Без постачальника", 2.2),
             (sid if sid != "__none__" else "", 1.8, True),
         )
         matching_rows = []

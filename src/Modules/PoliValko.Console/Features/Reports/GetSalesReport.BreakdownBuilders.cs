@@ -294,7 +294,7 @@ internal static partial class GetSalesReport
     }
 
     private static (Guid Id, string Sku, string Name) ResolveProduct(
-        ParsedAccountingDoc doc, ParsedDocLine line, ExternalCatalogResolution catalogMatches)
+        ParsedAccountingDoc doc, ParsedDocLine line, ExternalCatalogResolution catalogMatches, bool allowSkuFallback = true)
     {
         var resolvedCatalogId = line.CatalogProductId;
         var sku = line.Sku;
@@ -313,7 +313,7 @@ internal static partial class GetSalesReport
                 catalogMatches.ByExternalId.TryGetValue(line.ExternalId, out match);
             }
 
-            if (match is null && !string.IsNullOrEmpty(line.Sku))
+            if (allowSkuFallback && match is null && !string.IsNullOrEmpty(line.Sku))
             {
                 var skuCandidates = catalogMatches.BySku[line.Sku].ToList();
                 if (skuCandidates.Count == 1)
