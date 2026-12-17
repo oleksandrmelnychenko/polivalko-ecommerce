@@ -1,4 +1,3 @@
-import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { Button } from '@mantine/core'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -27,11 +26,5 @@ export function ReportYears({ report, children }: {
     ? 'Ще немає проведених документів продажу.' : 'Ще немає років із продажами.'}</p>
   const requested = Number(params.get('year'))
   const year = years.includes(requested) ? requested : years[0]
-  return <>
-    <div className="supplier-filter-row">
-      <SupplierFilter through={year + '-12-31'} compact />
-      {params.has('supplier') && report === 'invoices' && 'Звірка охоплює повні документи з товарами постачальника.'}
-    </div>
-    {children(year, years)}
-  </>
+  return <>{children(year, years)}</>
 }

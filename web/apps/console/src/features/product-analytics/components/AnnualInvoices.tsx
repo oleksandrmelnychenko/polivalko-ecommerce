@@ -108,31 +108,34 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
 
   return (
     <div className="annual-invoices">
-      <section className="pa-card annual-toolbar" aria-labelledby="annual-title">
-        <header>
-          <h2 id="annual-title"><MetricLabel icon={IconFileInvoice}>Звірка продажів за накладними й чеками</MetricLabel></h2>
-        </header>
-        <div className="annual-controls">
-          <label>Рік <select value={year} onChange={(event) => setParams({ tab: 'invoices', year: event.currentTarget.value }, { replace: true })}>
-            {years.map(value => <option key={value}>{value}</option>)}
-          </select></label>
-          <Button variant="default" leftSection={<IconRefresh size={15} />} disabled={result.isFetching} onClick={() => { forceRefresh.current = true; result.reload() }}>Звірити ще раз</Button>
-          {report && partial && <span>{dateRange(`${year}-01-01`, end)} · рік триває</span>}
-        </div>
-        <p className="annual-status" role={failed ? 'alert' : 'status'}>
-          {result.isFetching ? <><Loader size={14} />Звіряємо документи за {year} рік…</> :
-            failed ? (result.problem?.title ?? 'Не вдалося завантажити документи продажу.') :
-            empty ? 'За цей рік проведених документів продажу не знайдено.' :
-            issues ? `Документів для перевірки — ${formatValue(issues)}. У звіті наведено відомі суми.` :
-            <><IconCheckbox size={16} />Суми документів збігаються з товарними рядками.</>}
-        </p>
-      </section>
+      <div className="annual-top-row">
+        <section className="pa-card annual-toolbar" aria-labelledby="annual-title">
+          <div className="annual-toolbar-head">
+            <h2 id="annual-title"><MetricLabel icon={IconFileInvoice}>Звірка продажів</MetricLabel></h2>
+            <div className="annual-controls">
+              <label>Рік <select value={year} onChange={(event) => setParams({ tab: 'invoices', year: event.currentTarget.value }, { replace: true })}>
+                {years.map(value => <option key={value}>{value}</option>)}
+              </select></label>
+              <Button size="xs" variant="default" leftSection={<IconRefresh size={14} />} disabled={result.isFetching} onClick={() => { forceRefresh.current = true; result.reload() }}>Звірити</Button>
+            </div>
+          </div>
+          <p className="annual-status" role={failed ? 'alert' : 'status'}>
+            {result.isFetching ? <><Loader size={13} />Звіряємо документи за {year} рік…</> :
+              failed ? (result.problem?.title ?? 'Не вдалося завантажити документи продажу.') :
+              empty ? 'За цей рік проведених документів продажу не знайдено.' :
+              issues ? `Документів для перевірки — ${formatValue(issues)}.` :
+              <><IconCheckbox size={15} />Суми збігаються{report && partial ? ` · ${dateRange(`${year}-01-01`, end)}` : ''}</>}
+          </p>
+        </section>
+        {report && total && !empty && (
+          <div className="ba-overview-metrics annual-metrics">
+            <div className="pa-card"><MetricLabel icon={IconCoins}>Чистий обсяг продажів</MetricLabel><strong>{formatValue(total.documentNet)}{total.documentNet != null && <small>₴</small>}</strong></div>
+            <div className="pa-card"><MetricLabel icon={IconCalendarStats}>Документів за період</MetricLabel><strong>{formatValue(count)}</strong></div>
+            <div className="pa-card"><MetricLabel icon={IconListCheck}>Із розбіжностями</MetricLabel><strong>{formatValue(issues)}</strong></div>
+          </div>
+        )}
+      </div>
       {report && total && !empty && <>
-        <div className="ba-overview-metrics annual-metrics">
-          <div className="pa-card"><MetricLabel icon={IconCoins}>Чистий обсяг продажів</MetricLabel><strong>{formatValue(total.documentNet)}{total.documentNet != null && <small>₴</small>}</strong></div>
-          <div className="pa-card"><MetricLabel icon={IconCalendarStats}>Документів за період</MetricLabel><strong>{formatValue(count)}</strong></div>
-          <div className="pa-card"><MetricLabel icon={IconListCheck}>Із розбіжностями</MetricLabel><strong>{formatValue(issues)}</strong></div>
-        </div>
         <section className="pa-card annual-chart">
           <header><h3><MetricLabel icon={IconChartLine}>Оборот за місяцями</MetricLabel></h3>
             <SegmentedControl aria-label="Показник графіка" value={series} onChange={setSeries} data={[...chartSeries]} />

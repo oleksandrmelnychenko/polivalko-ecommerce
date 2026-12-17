@@ -49,34 +49,50 @@
 .ba-table {
   max-height: 410px;
   overflow: auto;
-  margin-block: 10px;
+  margin-block: 0;
 }
 .ba-page:not([data-yoy]) table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
 .ba-page:not([data-yoy]) td,
 .ba-page:not([data-yoy]) th {
-  padding: 7px 10px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--app-line);
   text-align: start;
+  vertical-align: middle;
 }
-.ba-page:not([data-yoy]) th {
+.ba-page:not([data-yoy]) thead th {
   position: sticky;
   top: 0;
-  background: white;
+  z-index: 2;
+  height: 28px;
+  background: #fafafa;
+  color: var(--mantine-color-gray-7);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ba-page:not([data-yoy]) tbody tr:hover td,
+.ba-page:not([data-yoy]) tbody tr:hover th {
+  background: #fafbfc;
 }
 .ba-page:not([data-yoy]) td button {
   border: 0;
-  padding: 2px 0;
+  padding: 0;
   background: none;
   color: var(--brand-ink);
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.25;
   text-align: start;
+  text-decoration: none;
+}
+.ba-page:not([data-yoy]) td button:hover {
   text-decoration: underline;
 }
 .ba-detail,
@@ -93,8 +109,78 @@
 }
 
 .console-frame:has(> .ba-page) { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
-.pa-page.ba-page { padding: 0 0 8px; background: transparent; }
+.pa-page.ba-page { padding: 4px 4px 8px; background: transparent; }
 .ba-page .pa-report { max-width: none; }
+.ba-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  background: white;
+  border: 1px solid rgb(25 25 32 / 7%);
+  border-radius: var(--app-panel-radius);
+  box-shadow: var(--app-card-shadow);
+}
+.ba-toolbar .supplier-filter-row {
+  flex: 0 1 auto;
+}
+.ba-toolbar .supplier-filter {
+  flex: 0 0 220px;
+  max-width: 240px;
+}
+.ba-section-select {
+  width: 220px;
+  max-width: 100%;
+}
+.ba-toolbar .mantine-Select-input {
+  height: 30px;
+  min-height: 30px;
+  font-size: 12.5px;
+  background: white;
+  border-color: rgb(25 25 32 / 11%);
+  box-shadow: none;
+}
+.ba-section-select .mantine-Select-input {
+  font-weight: 600;
+}
+.ba-filters-popover {
+  padding: 10px 12px;
+}
+.ba-filters-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--app-line);
+}
+.ba-filters-popover-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+.ba-filters-popover-body {
+  display: grid;
+  gap: 8px;
+}
+.ba-filters-popover-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ba-filters-popover-body .supplier-filter {
+  width: 100%;
+}
+.ba-filters-popover-body .supplier-filter .mantine-Select-root {
+  width: 100%;
+}
+.ba-filters-popover-body .mantine-InputWrapper-label {
+  font-size: 11.5px;
+  font-weight: 550;
+  margin-bottom: 3px;
+}
 .ba-report-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -229,9 +315,21 @@
 }
 .ba-overview-metrics strong small { color: var(--pa-muted); font-size: .68em; margin-left: .2em; }
 .ba-page[data-report-content] .pa-card { overflow: hidden; }
-.ba-page[data-report-content] .pa-card-header { border-bottom: 1px dashed var(--app-line); }
-.ba-page[data-report-content] .pa-card > :is(p, .ba-controls, .mantine-Button-root, .mantine-SegmentedControl-root, .ba-detail) { margin: 10px 14px; }
-.ba-page[data-report-content] .pa-card > .mantine-SegmentedControl-root { max-width: calc(100% - 28px); }
+.ba-page[data-report-content] .pa-card-header {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-line);
+}
+.ba-page[data-report-content] .pa-card-header h2 { font-size: 14px; }
+.ba-page[data-report-content] .pa-card-header p { font-size: 12px; margin-top: 2px; }
+.ba-page[data-report-content] .pa-card > :is(.ba-controls, .mantine-Button-root, .mantine-SegmentedControl-root, .ba-detail) { margin: 8px 12px; }
+.ba-page[data-report-content] .pa-card > p {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--pa-muted);
+}
+.ba-page[data-report-content] .pa-card > .mantine-SegmentedControl-root { max-width: calc(100% - 24px); }
 .ba-page[data-report-content] .ba-table { overscroll-behavior-x: contain; }
 .ba-page[data-report-content] .ba-table th { background: #fafafa; font-size: 11.5px; }
 .ba-page[data-report-content] .ba-table td { border-bottom-style: solid; }

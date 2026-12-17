@@ -1,6 +1,6 @@
 import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { DOCUMENTS_PATH, DocumentLink } from '@/shared/ui/DocumentLink'
-import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
+import { Button, CloseButton, Loader, Popover, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -173,6 +173,7 @@ export function BusinessAnalyticsPage() {
   const [messageError, setMessageError] = useState(false)
   const [metric, setMetric] = useState<'net' | 'profit'>('net')
   const [showDocs, setShowDocs] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [docPage, setDocPage] = useState(1)
   const [yoyRefreshNonce, setYoyRefreshNonce] = useState(0)
   const [snapshotEpoch, setSnapshotEpoch] = useState(0)
@@ -316,6 +317,10 @@ export function BusinessAnalyticsPage() {
         ? ['from', 'to', 'org', 'store', 'supplier', 'category', 'product']
         : ['from', 'to', 'org', 'store', 'supplier', 'category', 'product', 'search', 'sort']
   const hasActiveFilters = filterKeys.some((key) => params.has(key))
+  const activeFilterCount =
+    (tab !== 'demand' && (params.has('from') || params.has('to')) ? 1 : 0) +
+    ['org', 'store', 'supplier', 'category', 'product'].filter((key) => params.has(key)).length +
+    (tab === 'demand' && params.has('search') ? 1 : 0)
   const resetAllFilters = () =>
     update(
       tab === 'demand'
@@ -425,6 +430,23 @@ export function BusinessAnalyticsPage() {
         ) : null}
       </>
     ) : undefined
+  const sectionSelect = (
+    <Select
+      className="ba-section-select"
+      size="xs"
+      radius="xl"
+      allowDeselect={false}
+      checkIconPosition="right"
+      aria-label="Розділ аналітики"
+      data={tabItems}
+      value={tab}
+      onChange={(val) => {
+        if (!val) return
+        setFiltersOpen(false)
+        update({ tab: val, horizon: '' })
+      }}
+    />
+  )
   return (
     <>
       <PageHeader title={title} actions={headerActions} />
@@ -435,30 +457,164 @@ export function BusinessAnalyticsPage() {
         data-assortment={assortment || undefined}
       >
         <div className="pa-report">
-          <div className="ba-report-tabs" role="tablist" aria-label="Розділ аналітики">
-            {tabItems.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                role="tab"
-                className="ba-report-tab"
-                aria-selected={tab === item.value}
-                onClick={() => update({ tab: item.value, horizon: '' })}
+          {!(tab === 'yoy' && canViewYoy) && (
+          <div className="ba-toolbar">
+            {sectionSelect}
+            {view && usesReport && (
+              <Popover
+                opened={filtersOpen}
+                onChange={setFiltersOpen}
+                width={340}
+                position="bottom-start"
+                shadow="md"
+                withinPortal
+                trapFocus={false}
+                closeOnClickOutside
+                middlewares={{ shift: { crossAxis: true, padding: 8 } }}
               >
-                {item.label}
-              </button>
-            ))}
+                <Popover.Target>
+                  <Button
+                    className="app-filter-popover-btn"
+                    size="xs"
+                    radius="xl"
+                    variant={filtersOpen || activeFilterCount > 0 ? 'filled' : 'default'}
+                    aria-expanded={filtersOpen}
+                    leftSection={<IconAdjustmentsHorizontal size={14} stroke={1.7} />}
+                    rightSection={activeFilterCount > 0 ? <span className="app-filter-toggle-count">{activeFilterCount}</span> : null}
+                    onClick={() => setFiltersOpen((v) => !v)}
+                  >
+                    Фільтри
+                  </Button>
+                </Popover.Target>
+                <Popover.Dropdown className="app-filter-popover-dropdown ba-filters-popover">
+                  <div className="ba-filters-popover-head">
+                    <span className="ba-filters-popover-title">Фільтри звіту</span>
+                    {hasActiveFilters && (
+                      <Button size="compact-xs" variant="subtle" onClick={resetAllFilters}>
+                        Очистити
+                      </Button>
+                    )}
+                  </div>
+                  <div className="ba-filters-popover-body">
+                    {tab !== 'demand' && r && (
+                      <>
+                        <Select
+                          size="xs"
+                          radius="xl"
+                          allowDeselect={false}
+                          label="Рік"
+                          comboboxProps={{ withinPortal: false }}
+                          value={yearValue}
+                          data={[
+                            { value: '', label: 'Довільний період' },
+                            ...(r.options.years.length > 0 ? [{ value: 'all', label: 'Уся історія' }] : []),
+                            ...r.options.years.map((y) => ({ value: String(y), label: String(y) })),
+                          ]}
+                          onChange={(y) => {
+                            if (y === 'all') update({ from: r.options.years.at(-1) + '-01-01', to: r.asOf })
+                            else if (y)
+                              update({ from: y + '-01-01', to: y === r.asOf.slice(0, 4) ? r.asOf : y + '-12-31' })
+                          }}
+                        />
+                        <div className="ba-filters-popover-dates">
+                          <AppDateInput
+                            size="xs"
+                            radius="xl"
+                            label="Від"
+                            value={currentFrom}
+                            max={currentTo || r.asOf}
+                            popoverProps={{ withinPortal: false }}
+                            onChange={(nextFrom) => {
+                              if (nextFrom && currentTo && nextFrom > currentTo) {
+                                update({ from: currentTo, to: nextFrom })
+                              } else {
+                                update({ from: nextFrom })
+                              }
+                            }}
+                          />
+                          <AppDateInput
+                            size="xs"
+                            radius="xl"
+                            label="До"
+                            value={currentTo}
+                            min={currentFrom || undefined}
+                            max={r.asOf}
+                            popoverProps={{ withinPortal: false }}
+                            onChange={(nextTo) => {
+                              if (currentFrom && nextTo && nextTo < currentFrom) {
+                                update({ from: nextTo, to: currentFrom })
+                              } else {
+                                update({ to: nextTo })
+                              }
+                            }}
+                          />
+                        </div>
+                      </>
+                    )}
+                    {(['org', 'store', 'category'] as const).map((k, i) => (
+                      <Select
+                        key={k}
+                        size="xs"
+                        radius="xl"
+                        searchable
+                        clearable
+                        filter={smartOptionsFilter}
+                        comboboxProps={{ withinPortal: false }}
+                        label={['Організація', 'Склад', 'Категорія'][i]}
+                        placeholder="Усі"
+                        nothingFoundMessage="Нічого не знайдено"
+                        value={params.get(k) || null}
+                        data={view.options?.[k] ?? []}
+                        onChange={(val) => update({ [k]: val ?? '', product: '' })}
+                      />
+                    ))}
+                    {canViewAccounting && (
+                      <SupplierFilter
+                        through={tab === 'demand' ? f?.asOf : currentTo}
+                        withinPortal={false}
+                        onChange={(supplier) => update({ supplier, product: '' })}
+                      />
+                    )}
+                    {tab !== 'overview' && !assortment && (
+                      <ProductSearch key={tab} value={params.get('search') ?? ''} onSearch={(search) => update({ search })} />
+                    )}
+                    {params.get('product') && (
+                      <Button size="xs" variant="default" onClick={() => update({ product: '' })}>
+                        Скинути вибір товару
+                      </Button>
+                    )}
+                  </div>
+                </Popover.Dropdown>
+              </Popover>
+            )}
+            {view && usesReport && params.get('product') && (
+              <Button size="xs" radius="xl" variant="default" onClick={() => update({ product: '' })}>
+                Скинути вибір товару
+              </Button>
+            )}
+            {canViewAccounting && (['invoices', 'markets', 'offers', 'forecast'].includes(tab) || (usesReport && !view && !query.isFetching)) && (
+              <div className="supplier-filter-row">
+                <SupplierFilter
+                  through={
+                    tab === 'forecast'
+                      ? undefined
+                      : tab === 'invoices' || tab === 'markets'
+                        ? (params.get('year') || todayKey.slice(0, 4)) + '-12-31'
+                        : params.get('to') ?? undefined
+                  }
+                  compact
+                />
+                {params.has('supplier') && tab === 'offers' && 'Враховано відвантажені позиції цього постачальника.'}
+                {params.has('supplier') && tab === 'invoices' && 'Звірка охоплює повні документи з товарами постачальника.'}
+              </div>
+            )}
           </div>
-          {canViewAccounting && (['offers', 'forecast'].includes(tab) || (usesReport && !view && !query.isFetching)) && (
-            <div className="supplier-filter-row">
-              <SupplierFilter through={tab === 'forecast' ? undefined : params.get('to') ?? undefined} compact />
-              {params.has('supplier') && tab === 'offers' && 'Враховано відвантажені позиції цього постачальника.'}
-            </div>
           )}
+          {assortment && inlineRunError}
           <Suspense fallback={tabFallback}>
             {tab === 'yoy' &&
               (canViewYoy ? (
-                <YoyDynamicsTab refreshNonce={yoyRefreshNonce + snapshotEpoch} />
+                <YoyDynamicsTab refreshNonce={yoyRefreshNonce + snapshotEpoch} sectionSelect={sectionSelect} />
               ) : (
                 <p>Для перегляду динаміки рік до року потрібен доступ до облікових документів і каталогу товарів.</p>
               ))}
@@ -483,99 +639,6 @@ export function BusinessAnalyticsPage() {
           )}
           {view && usesReport && (
             <>
-              <div className="pa-filters ba-controls">
-                {assortment && <div className="assortment-filter-head">
-                  <MetricLabel icon={IconAdjustmentsHorizontal}>Фільтри звіту</MetricLabel>
-                  {inlineRunError}
-                  {hasActiveFilters &&
-                    <Button size="xs" variant="default" onClick={resetAllFilters}>Скинути фільтри</Button>}
-                </div>}
-                {tab !== 'demand' && r && (
-                  <>
-                    <label>
-                      Рік
-                      <select
-                        value={yearValue}
-                        onChange={(e) => {
-                          const y = e.target.value
-                          if (y === 'all') update({ from: r.options.years.at(-1) + '-01-01', to: r.asOf })
-                          else if (y)
-                            update({ from: y + '-01-01', to: y === r.asOf.slice(0, 4) ? r.asOf : y + '-12-31' })
-                        }}
-                      >
-                        <option value="">Довільний період</option>
-                        {r.options.years.length > 0 && <option value="all">Уся історія</option>}
-                        {r.options.years.map((y) => (
-                          <option key={y}>{y}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <AppDateInput
-                      className="ba-select-field"
-                      size="sm"
-                      radius="xl"
-                      label="Від"
-                      value={currentFrom}
-                      max={currentTo || r.asOf}
-                      onChange={(nextFrom) => {
-                        if (nextFrom && currentTo && nextFrom > currentTo) {
-                          update({ from: currentTo, to: nextFrom })
-                        } else {
-                          update({ from: nextFrom })
-                        }
-                      }}
-                    />
-                    <AppDateInput
-                      className="ba-select-field"
-                      size="sm"
-                      radius="xl"
-                      label="До"
-                      value={currentTo}
-                      min={currentFrom || undefined}
-                      max={r.asOf}
-                      onChange={(nextTo) => {
-                        if (currentFrom && nextTo && nextTo < currentFrom) {
-                          update({ from: nextTo, to: currentFrom })
-                        } else {
-                          update({ to: nextTo })
-                        }
-                      }}
-                    />
-                  </>
-                )}
-                {(['org', 'store', 'category'] as const).map((k, i) => (
-                  <Select
-                    key={k}
-                    className="ba-select-field"
-                    size="sm"
-                    radius="xl"
-                    searchable
-                    clearable
-                    filter={smartOptionsFilter}
-                    label={['Організація', 'Склад', 'Категорія'][i]}
-                    placeholder="Усі"
-                    nothingFoundMessage="Нічого не знайдено"
-                    value={params.get(k) || null}
-                    data={view.options?.[k] ?? []}
-                    onChange={(val) => update({ [k]: val ?? '', product: '' })}
-                  />
-                ))}
-                {canViewAccounting && <SupplierFilter through={tab === 'demand' ? f?.asOf : currentTo}
-                  onChange={supplier => update({ supplier, product: '' })} />}
-                {tab !== 'overview' && !assortment && (
-                  <ProductSearch key={tab} value={params.get('search') ?? ''} onSearch={(search) => update({ search })} />
-                )}
-                {params.get('product') && (
-                  <Button variant="default" onClick={() => update({ product: '' })}>
-                    Скинути вибір товару
-                  </Button>
-                )}
-                {!assortment && hasActiveFilters && (
-                  <Button size="sm" variant="default" onClick={resetAllFilters}>
-                    Скинути фільтри
-                  </Button>
-                )}
-              </div>
               {tab === 'overview' && r && (
                 <>
                   {/* The previous figures stay on screen while a new selection loads; say that they are being replaced. */}
