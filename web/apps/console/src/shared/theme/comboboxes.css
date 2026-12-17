@@ -14,7 +14,7 @@
 }
 
 :is(.mantine-Combobox-option, .mantine-Select-option, .mantine-MultiSelect-option, .mantine-Autocomplete-option):is([data-combobox-active], [aria-selected='true']):not([data-combobox-disabled]) {
-  box-shadow: inset 3px 0 var(--brand-ink);
+  font-weight: 550;
 }
 
 :is(.mantine-Combobox-empty, .mantine-Select-empty, .mantine-MultiSelect-empty, .mantine-Autocomplete-empty) {
