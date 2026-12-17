@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using PoliValko.Catalog.Contracts;
@@ -10,17 +9,25 @@ internal static class CatalogFileParser
     internal const int MaxRows = 20000;
     internal const int MaxColumns = 128;
 
-    public static async Task<List<CatalogFileRow>> ParseAsync(Stream stream, string fileName, CancellationToken ct)
+    public static async Task<List<CatalogFileRow>> ParseAsync(Stream stream, string fileName, CancellationToken ct,
+        CatalogFileOptions? settings = null)
     {
+        var problems = new Dictionary<int, Dictionary<string, string>>();
+        void Report(int line, string field, string message)
+        {
+            if (settings == null) throw new FormatException(message);
+            if (!problems.TryGetValue(line, out var fields)) problems[line] = fields = [];
+            fields[field] = message;
+        }
         var rows = Path.GetExtension(fileName).ToLowerInvariant() switch
         {
-            ".csv" => await ParseCsvAsync(stream, ct),
-            ".xlsx" => ParseTable(CatalogWorkbook.Read(stream, ct), true),
+            ".csv" => await ParseCsvAsync(stream, ct, problems, Report),
+            ".xlsx" => ParseTable(CatalogWorkbook.Read(stream, ct, Report), true, problems, Report),
             ".json" => await ParseJsonAsync(stream, ct),
             _ => throw new FormatException("Виберіть файл XLSX, CSV або JSON."),
         };
         if (rows.Count == 0) throw new FormatException("У файлі немає товарів.");
-        return rows;
+        return CatalogFileDraft.Apply(rows, settings?.Corrections);
     }
 
     private static async Task<List<CatalogFileRow>> ParseJsonAsync(Stream stream, CancellationToken ct)
@@ -41,12 +48,13 @@ internal static class CatalogFileParser
         return result;
     }
 
-    private static async Task<List<CatalogFileRow>> ParseCsvAsync(Stream stream, CancellationToken ct)
+    private static async Task<List<CatalogFileRow>> ParseCsvAsync(Stream stream, CancellationToken ct,
+        Dictionary<int, Dictionary<string, string>> problems, Action<int, string, string> report)
     {
         using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
         try
         {
-            return ParseTable(ParseCsv(await reader.ReadToEndAsync(ct)), false);
+            return ParseTable(ParseCsv(await reader.ReadToEndAsync(ct)), false, problems, report);
         }
         catch (DecoderFallbackException)
         {
@@ -54,28 +62,31 @@ internal static class CatalogFileParser
         }
     }
 
-    private static List<CatalogFileRow> ParseTable(IEnumerable<(int Line, List<string> Cells)> rows, bool excel)
+    internal static string HeaderKey(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "navkoloid" => "navkolo_id",
+        "sourcecode" => "code",
+        "groupref" => "group",
+        "oldprice" => "old_price",
+        "variantgroup" => "variant_group",
+        "variantlabel" => "variant_label",
+        var name when SearchBarcode(name) => "barcode",
+        var name => name,
+    };
+
+    private static List<CatalogFileRow> ParseTable(IEnumerable<(int Line, List<string> Cells)> rows, bool excel,
+        Dictionary<int, Dictionary<string, string>> problems, Action<int, string, string> report)
     {
         var result = new List<CatalogFileRow>();
         Dictionary<string, int> header = new(StringComparer.Ordinal);
         foreach (var (line, cells) in rows)
         {
-            if (cells.All(string.IsNullOrWhiteSpace)) continue;
+            if (cells.All(string.IsNullOrWhiteSpace) && !problems.ContainsKey(line)) continue;
             if (header.Count == 0)
             {
                 for (var i = 0; i < cells.Count; i++)
                 {
-                    var key = cells[i].Trim().ToLowerInvariant() switch
-                    {
-                        "navkoloid" => "navkolo_id",
-                        "sourcecode" => "code",
-                        "groupref" => "group",
-                        "oldprice" => "old_price",
-                        "variantgroup" => "variant_group",
-                        "variantlabel" => "variant_label",
-                        var name when SearchBarcode(name) => "barcode",
-                        var name => name,
-                    };
+                    var key = HeaderKey(cells[i]);
                     if (key.Length == 0 || !header.TryAdd(key, i))
                         throw new FormatException($"Порожня або повторна назва колонки №{i + 1}.");
                 }
@@ -92,15 +103,15 @@ internal static class CatalogFileParser
             {
                 var value = Cell(key)?.Replace(',', '.');
                 if (value is null) return null;
-                return decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                    CultureInfo.InvariantCulture, out var number) ? number
-                    : throw new FormatException($"Рядок {line}. Перевірте число в колонці «{key}».");
+                if (CatalogFileDraft.Number(value, out var number)) return number;
+                report(line, key, $"Рядок {line}. Перевірте число в колонці «{key}».");
+                return null;
             }
 
             result.Add(new(line, new NavkoloProductRecord(Cell("navkolo_id"), Cell("sku"), Cell("name"),
                 Cell("group"), Number("price"), Number("old_price"), Number("stock"), Cell("brand"),
                 Cell("variant_group"), Cell("variant_label"), Cell("description"), SourceCode: Cell("code"),
-                Barcode: Cell("barcode"))));
+                Barcode: Cell("barcode")), problems.GetValueOrDefault(line)));
         }
         return result;
     }

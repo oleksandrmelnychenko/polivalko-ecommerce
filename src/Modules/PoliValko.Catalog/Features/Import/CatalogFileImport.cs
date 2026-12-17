@@ -95,13 +95,21 @@ internal sealed partial class CatalogImporter
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Bind<T>(T value) => hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(value));
         Bind(new { settings, title });
-        foreach (var (line, input) in items)
+        foreach (var (line, input, problems) in items)
         {
             ct.ThrowIfCancellationRequested();
             var p = products.GetValueOrDefault(index.Lookup(input) ?? Guid.Empty);
             var code = input.SourceCode ?? p?.SourceCode ?? input.NavkoloId;
             var name = p?.Name ?? input.Name;
-            void Error(string message) => results.Add(new(line, code, name, "error", [message]));
+            var correction = settings.Corrections?.GetValueOrDefault(line);
+            if (correction?.Skip == true || problems is { Count: > 0 })
+            {
+                var skipped = correction?.Skip == true;
+                results.Add(new(line, code, name, skipped ? "skipped" : "error",
+                    skipped ? ["Пропущено за вибором користувача"] : [.. problems!.Values], DraftValues(input), problems));
+                continue;
+            }
+            void Error(string message) => results.Add(new(line, code, name, "error", [message], DraftValues(input)));
             var error = index.CheckIdentity(input, p, exclusions, settings.AllowCreate)
                 ?? ValidateFileRow(input, p, fields.Contains("stock"));
             if (error != null) { Error(error); continue; }
@@ -172,7 +180,7 @@ internal sealed partial class CatalogImporter
                 links.Add(new(p.Id, code ?? "", p.Name));
                 details.Add($"Постачальник → {title}");
             }
-            results.Add(new(line, code, name, action, [.. details]));
+            results.Add(new(line, code, name, action, [.. details], correction == null ? null : DraftValues(input)));
         }
 
         int Count(string action) => results.Count(r => r.Action == action);

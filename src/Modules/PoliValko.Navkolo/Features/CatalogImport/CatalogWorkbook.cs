@@ -9,7 +9,8 @@ internal static class CatalogWorkbook
 {
     private const long XmlLimit = 48 * 1024 * 1024;
 
-    public static IEnumerable<(int Line, List<string> Cells)> Read(Stream stream, CancellationToken ct)
+    public static IEnumerable<(int Line, List<string> Cells)> Read(Stream stream, CancellationToken ct,
+        Action<int, string, string> report)
     {
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         if (zip.Entries.Count > 3000 || zip.Entries.Sum(e => e.Length) > XmlLimit)
@@ -51,7 +52,10 @@ internal static class CatalogWorkbook
 
         int last = 0;
         long characters = 0;
-        var textColumns = new HashSet<int>();
+        const string styles = "xl/styles.xml";
+        var formats = zip.GetEntry(styles) == null ? [] :
+            ExcelCellFormat.Read(Elements(styles, "numFmt"), Elements(styles, "cellXfs").FirstOrDefault());
+        var columns = new Dictionary<int, string>();
         var header = false;
         foreach (var row in Elements(path, "row"))
         {
@@ -76,16 +80,25 @@ internal static class CatalogWorkbook
                 var ns = cell.Name.Namespace;
                 var type = (string?)cell.Attribute("t");
                 var value = cell.Element(ns + "v")?.Value ?? "";
-                if (cell.Element(ns + "f") != null || type is "e" or "b" or "d")
-                    throw new FormatException($"Клітинка {reference}. Замініть формули й помилки на готові значення.");
-                if (type == "s")
+                var field = columns.GetValueOrDefault(column, "");
+                string? problem = null;
+                if (type == "d") problem = "Дата або час замість значення.";
+                else if (cell.Element(ns + "f") != null || type is "e" or "b")
+                    problem = "Замініть формули й помилки на готові значення.";
+                else if (type == "s")
                     value = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
                         && index < shared.Count ? shared[index] : throw new FormatException($"Хибне посилання {reference}.");
                 else if (type == "inlineStr") value = Text(cell);
-                else if (type is null or "n" && value.Length > 0 && (textColumns.Contains(column)
-                    || value.Contains('E', StringComparison.OrdinalIgnoreCase) || value.Length > 15))
-                    throw new FormatException($"Клітинка {reference}. Збережіть код як текст, щоб зберегти всі цифри.");
-                if (!header && CatalogFileParser.SearchBarcode(value.Trim())) textColumns.Add(column);
+                else if (type is null or "n" && value.Length > 0)
+                    problem = ExcelCellFormat.ReadNumber(formats, (string?)cell.Attribute("s"), field, ref value);
+                if (problem != null)
+                {
+                    var message = $"Клітинка {reference ?? $"{line}, колонка {column}"}. {problem}";
+                    if (!header || field.Length == 0) throw new FormatException(message);
+                    report(line, field, message);
+                    value = "";
+                }
+                if (!header) columns[column] = CatalogFileParser.HeaderKey(value);
                 characters += value.Length;
                 if (characters > XmlLimit) throw new FormatException("Забагато тексту в таблиці.");
                 cells.Add(value);

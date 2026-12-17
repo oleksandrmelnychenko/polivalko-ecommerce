@@ -5,7 +5,7 @@ import { formatDateTime } from '@polivalko/shared/lib/format'
 import { TableChip, type TableChipTone } from '@/shared/ui/TableChip'
 import type { ImportRun } from '../api/catalogApi'
 
-const RUN_SUMMARY_RE = /^Файл (.+), рядків: (\d+)\. Нових: (\d+), оновлено: (\d+), без змін: (\d+), помилок: (\d+)(?:\. Прив’язок: (\d+))?$/
+const RUN_SUMMARY_RE = /^Файл (.+), рядків: (\d+)\. Нових: (\d+), оновлено: (\d+), без змін: (\d+), помилок: (\d+)(?:\. Прив’язок: (\d+))?(?:\. Пропущено: (\d+))?$/
 
 const RUN_STATUS: Record<string, { label: string; tone: TableChipTone }> = {
   running: { label: 'Виконується', tone: 'document' },
@@ -31,6 +31,7 @@ function RunLine({ run, expandable }: { run: ImportRun; expandable: boolean }) {
           {['Рядків', 'Нових', 'Оновлено', 'Без змін', 'Помилок'].map((label, index) => (
             <span key={label}>{label} <b>{Number(report[index + 2]).toLocaleString('uk-UA')}</b></span>
           ))}
+          {Number(report[8]) > 0 && <span>Пропущено <b>{Number(report[8]).toLocaleString('uk-UA')}</b></span>}
           {Number(report[7]) > 0 && <span>Прив’язок <b>{Number(report[7]).toLocaleString('uk-UA')}</b></span>}
         </span>
       ) : run.summary && <span className="catalog-run-text">{run.summary}</span>}
@@ -77,6 +78,7 @@ export function ImportRunsTable({ runs }: { runs: ImportRun[] }) {
                       isOpen ? <IconChevronDown size={14} className="import-run-caret" /> : <IconChevronRight size={14} className="import-run-caret" />
                     ) : null}
                     <strong>{match ? match[1] : (run.summary || '—')}</strong>
+                    {match && Number(match[8]) > 0 && <Text size="xs" c="dimmed">Пропущено · {match[8]}</Text>}
                     {match && Number(match[7]) > 0 && <Text size="xs" c="dimmed">Прив’язок постачальника · {match[7]}</Text>}
                   </td>
                   <td className="import-run-date">

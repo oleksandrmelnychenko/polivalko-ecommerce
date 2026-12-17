@@ -1,3 +1,4 @@
+using System.Globalization;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.SharedKernel;
@@ -8,6 +9,19 @@ internal sealed partial class CatalogImporter
 {
     private static readonly string[] FileFields =
         ["name", "sku", "group", "brand", "description", "barcode", "price", "oldPrice", "stock", "variantGroup", "variantLabel", "media"];
+
+    private static Dictionary<string, string> DraftValues(NavkoloProductRecord r) => new()
+    {
+        ["code"] = r.SourceCode ?? "", ["navkolo_id"] = r.NavkoloId ?? "", ["sku"] = r.Sku ?? "",
+        ["barcode"] = r.Barcode ?? r.Attributes?.FirstOrDefault(a => a != null && !string.IsNullOrWhiteSpace(a.Name)
+            && CatalogFileIndex.IsBarcode(a.Name))?.Value ?? "",
+        ["name"] = r.Name ?? "", ["group"] = r.GroupRef ?? "", ["brand"] = r.Brand ?? "",
+        ["price"] = r.Price?.ToString(CultureInfo.InvariantCulture) ?? "",
+        ["old_price"] = r.OldPrice?.ToString(CultureInfo.InvariantCulture) ?? "",
+        ["stock"] = r.Stock?.ToString(CultureInfo.InvariantCulture) ?? "",
+        ["variant_group"] = r.VariantGroup ?? "", ["variant_label"] = r.VariantLabel ?? "",
+        ["description"] = r.Description ?? "",
+    };
 
     private static string? ValidateFileRow(NavkoloProductRecord row, Product? product, bool changeStock)
     {
@@ -74,14 +88,21 @@ internal sealed partial class CatalogImporter
             changes.Add("Заповнення відсутніх фото або характеристик");
         if (fields.Contains("barcode") && r.Barcode != null)
         {
-            var existing = p.Attributes.SingleOrDefault(a => CatalogFileIndex.IsBarcode(a.Name));
-            if (existing == null)
+            var existing = p.Attributes.Where(a => CatalogFileIndex.IsBarcode(a.Name)).ToArray();
+            if (existing.Length == 0)
             {
                 changes.Add($"Штрихкод → {r.Barcode}");
                 p.Attributes.Add(new ProductAttribute { Id = Guid.CreateVersion7(), ProductId = p.Id,
                     Name = "Штрихкод", Value = r.Barcode, SortOrder = p.Attributes.Count });
             }
-            else Set("barcode", "Штрихкод", existing.Value, r.Barcode, v => existing.Value = v);
+            else
+            {
+                // CheckKeys has ruled out distinct barcodes. Keep duplicate aliases in sync.
+                Set("barcode", "Штрихкод", existing[0].Value.Trim(), r.Barcode, v =>
+                {
+                    foreach (var attribute in existing) attribute.Value = v;
+                });
+            }
         }
         var managed = p.Stock.WarehouseStoreId.HasValue;
         if (!managed)

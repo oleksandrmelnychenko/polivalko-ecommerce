@@ -6560,6 +6560,12 @@ export interface components {
             name: null | string;
             action: string;
             details: string[];
+            values?: null | {
+                [key: string]: string;
+            };
+            problems?: null | {
+                [key: string]: string;
+            };
         };
         CatalogFilePartner: {
             /** Format: uuid */

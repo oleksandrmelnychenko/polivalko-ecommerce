@@ -7,6 +7,7 @@ import { kyivDay } from '@/shared/lib/kyivTime'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { confirmCatalog, getImportSuppliers, previewCatalog, type CatalogFilePreview, type ImportRun } from '../api/catalogApi'
 import { ImportFilePicker } from './ImportFilePicker'
+import { ImportIssues, type Corrections } from './ImportIssues'
 import { CatalogEditorModal } from './CatalogEditorModal'
 
 const fields = [
@@ -14,11 +15,14 @@ const fields = [
   ['group', 'Категорія'], ['description', 'Опис'], ['variantGroup', 'Група варіантів'], ['variantLabel', 'Варіант'],
   ['price', 'Ціна'], ['oldPrice', 'Стара ціна'], ['stock', 'Залишок'], ['media', 'Відсутні фото й характеристики (JSON)'],
 ] as const
-const actions: Record<string, string> = { create: 'Новий', update: 'Оновлення', unchanged: 'Без змін', error: 'Помилка' }
+const actions: Record<string, string> = { create: 'Новий', update: 'Оновлення', unchanged: 'Без змін', skipped: 'Пропущено', error: 'Помилка' }
 const pageSize = 25
 const tooLarge = 'Розмір файлу має бути до 20 МБ.'
 
-function Review({ preview, busy, confirm }: { preview: CatalogFilePreview; busy: boolean; confirm: () => void }) {
+function Review({ preview, busy, confirm, resolve }: {
+  preview: CatalogFilePreview; busy: boolean; confirm: () => void; resolve?: () => void
+}) {
+  const skipped = preview.rows.filter(row => row.action === 'skipped').length
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState<string | null>(preview.errors ? 'error' : null)
   const [query, setQuery] = useState('')
@@ -36,12 +40,16 @@ function Review({ preview, busy, confirm }: { preview: CatalogFilePreview; busy:
         <span>Оновлення<b>{preview.updated}</b></span>
         <span>Без змін<b>{preview.unchanged}</b></span>
         <span>Прив’язки постачальника<b>{preview.linked}</b></span>
+        {skipped > 0 && <span>Пропущено<b>{skipped}</b></span>}
         <span>Помилки<b>{preview.errors}</b></span>
       </div>
       {preview.errors > 0 ? (
-        <Alert color="red" role="alert">Жодних змін не внесено. Виправте позначені рядки та завантажте файл знову.</Alert>
+        <Alert color="orange" role="alert">Імпорт призупинено. Виправте або пропустіть проблемні рядки й повторіть перевірку.</Alert>
       ) : count === 0 ? <Text size="sm">За вибраними полями змін немає.</Text> : null}
       <Group gap="xs">
+        {resolve && <Button size="sm" color="dark" variant="default" disabled={busy} onClick={resolve}>
+          {preview.errors ? 'Виправити помилки' : 'Переглянути виправлення'}
+        </Button>}
         <TextInput size="sm" aria-label="Пошук у файлі" placeholder="Код, назва або текст зміни" leftSection={<IconSearch size={15} />}
           value={query} onChange={e => { setQuery(e.currentTarget.value); setPage(1) }} />
         <Select size="sm" aria-label="Дія" placeholder="Усі рядки" clearable value={filter}
@@ -83,11 +91,15 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<'preview' | 'confirm' | null>(null)
   const [help, setHelp] = useState(false)
+  const [corrections, setCorrections] = useState<Corrections>({})
+  const [issuesOpen, setIssuesOpen] = useState(false)
+  const [revision, setRevision] = useState(0)
   const suppliers = useApiQuery('catalog-import-suppliers', getImportSuppliers, { enabled: canLink && link })
   const ready = file && (allowCreate || selected.length || link)
     && (!link || (canLink && partnerId && day && document.trim() && suppliers.data?.some(p => p.id === partnerId)))
 
   function resetReview() {
+    setIssuesOpen(false)
     setPreview(null)
     setError(null)
     onResult(null)
@@ -95,6 +107,7 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
 
   function chooseFile(next: File | null) {
     resetReview()
+    setCorrections({})
     setSelected([])
     setAllowCreate(false)
     setLink(false)
@@ -107,15 +120,16 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
     setFile(problem ? null : next)
   }
 
-  async function submit(token?: string) {
+  async function submit(token?: string, edits = corrections) {
     if (!file || !ready || busy) return
     const data = new FormData()
     data.set('file', file)
     data.set('options', JSON.stringify({
-      fields: selected, allowCreate, supplier: link ? { partnerId, day, document: document.trim() } : null,
+      fields: selected, allowCreate, corrections: edits, supplier: link ? { partnerId, day, document: document.trim() } : null,
     }))
     setError(null)
     setBusy(token ? 'confirm' : 'preview')
+    setCorrections(edits)
     try {
       if (token) data.set('token', token)
       const response = token ? await confirmCatalog(data) : await previewCatalog(data)
@@ -125,6 +139,8 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
           ?? problemMessage(response.problem, 'Не вдалося обробити файл. Повторіть перевірку.'))
       } else if ('rows' in response.data) {
         setPreview(response.data)
+        setRevision(n => n + 1)
+        setIssuesOpen(response.data.errors > 0)
       } else {
         chooseFile(null)
         invalidateApiCache()
@@ -179,6 +195,12 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
                 <Text size="xs" c="dimmed">Прив’язка діє з дати документа. Складського надходження вона не створює.</Text>
               </>
             )}
+            {!preview && Object.keys(corrections).length > 0 && (
+              <Group gap="xs">
+                <Text size="sm">Рядків із правками або пропусками у чернетці · {Object.keys(corrections).length}</Text>
+                <Button variant="default" size="xs" disabled={!!busy} onClick={() => setCorrections({})}>Скинути правки</Button>
+              </Group>
+            )}
             {!preview && <Group justify="space-between">
               <Text size="sm" c="dimmed">Перевірка файлу не змінює каталог.</Text>
               <Button color="dark" disabled={!ready || !!busy} loading={busy === 'preview'} onClick={() => submit()}>Перевірити файл</Button>
@@ -187,13 +209,17 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
         )}
         {error && <Alert color="red" role="alert">{error}</Alert>}
       </section>
-      {preview && <Review preview={preview} busy={!!busy} confirm={() => submit(preview.token ?? undefined)} />}
+      {preview && <Review key={revision} preview={preview} busy={!!busy} confirm={() => submit(preview.token ?? undefined)}
+        resolve={preview.errors || Object.keys(corrections).length ? () => setIssuesOpen(true) : undefined} />}
+      {preview && issuesOpen && <ImportIssues key={'review-' + revision} preview={preview} corrections={corrections}
+        busy={!!busy} onClose={() => setIssuesOpen(false)} onReview={next => submit(undefined, next)} />}
       <CatalogEditorModal icon={IconFileImport} title="Формат файлу каталогу" opened={help} onClose={() => setHelp(false)}>
         <div className="import-guide">
           <h3>Excel та CSV</h3>
           <p>В Excel читається перший аркуш. Збережіть коди й штрихкоди як текст, а формули замініть значеннями. Для CSV виберіть UTF-8 і роздільник «,» або «;».</p>
           <code>navkolo_id;code;sku;name;group;price;old_price;stock;barcode;brand;variant_group;variant_label;description</code>
           <a className="catalog-link" download="catalog.csv" href={'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFFnavkolo_id;code;sku;name;group;price;old_price;stock;barcode;brand;variant_group;variant_label;description\r\n')}>Завантажити шаблон CSV</a>
+          <p>Для артикулів і кодів підтримується числова маска з нулів, наприклад 00000000. Дати в полях цін і залишків потрібно виправити. У вікні проблем можна змінити значення чи пропустити рядок без редагування файлу.</p>
           <h3>JSON</h3>
           <p>Масив об’єктів. Для полів із кількох слів використовуйте navkoloId, sourceCode, groupRef, oldPrice, variantGroup, variantLabel, imageUrls. Штрихкод передавайте рядком у barcode.</p>
           <h3>Як знайти товар</h3>

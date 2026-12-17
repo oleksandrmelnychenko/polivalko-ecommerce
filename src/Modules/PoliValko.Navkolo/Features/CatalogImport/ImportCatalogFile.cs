@@ -56,7 +56,7 @@ internal static class ImportCatalogFile
                         return Results.Forbid();
             }
             await using var stream = file.OpenReadStream();
-            rows = await CatalogFileParser.ParseAsync(stream, file.FileName, ct);
+            rows = await CatalogFileParser.ParseAsync(stream, file.FileName, ct, legacy ? null : settings);
             if (!legacy && token == null)
                 return Results.Ok(await importer.ImportFileAsync(rows, settings, null, ct));
         }
@@ -83,11 +83,14 @@ internal static class ImportCatalogFile
             var errors = plan.Rows.Where(r => r.Action == "error")
                 .Select(r => new SyncError($"Рядок {r.Line} · {r.Code}", r.Details[0])).ToList();
             var summary = new CatalogImportResult(plan.Created, plan.Updated, plan.Unchanged, errors).Summary;
-            return new SyncResult($"Файл {file.FileName}, рядків: {rows.Count}. {summary}. Прив’язок: {plan.Linked}", errors);
+            var skipped = plan.Rows.Count(r => r.Action == "skipped");
+            var skipNote = skipped > 0 ? $". Пропущено: {skipped}" : "";
+            return new SyncResult($"Файл {file.FileName}, рядків: {rows.Count}. {summary}. Прив’язок: {plan.Linked}{skipNote}", errors);
         }, ct);
 
         services.GetRequiredService<IAuditLog>().Record("catalog.imported", "CatalogImport", run.Id.ToString(),
-            new { file.FileName, rows = rows.Count, run.Status, run.ErrorCount, settings, legacy });
+            new { file.FileName, rows = rows.Count, run.Status, run.ErrorCount, settings.Fields, settings.AllowCreate,
+                settings.Supplier, corrections = settings.Corrections?.Count, legacy });
         await db.SaveChangesAsync(ct);
         if (run.Status == SyncRunStatus.Failed) return Results.Problem(statusCode: 500, detail: "Імпорт не завершено. Перевірте історію.");
         if (transaction != null)

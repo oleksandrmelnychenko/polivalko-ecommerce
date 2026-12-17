@@ -59,6 +59,64 @@ public sealed class CatalogFileImportTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Matching_aliases_are_one_barcode_and_a_replacement_updates_both_but_distinct_values_are_protected()
+    {
+        var admin = await Staff.AdminAsync(api);
+        var item = await api.AddProductAsync("vse-dlia-polyvu", "Дві характеристики", 15);
+        await api.WithDbAsync(async db =>
+        {
+            foreach (var name in new[] { "Штрихкод", "EAN" })
+                db.Add(new ProductAttribute { Id = Guid.NewGuid(), ProductId = item.Id, Name = name, Value = "QA-BAR-A" });
+            return await db.SaveChangesAsync(Ct);
+        });
+        var options = new CatalogFileOptions(["barcode"]);
+        var head = $"navkolo_id;barcode\n{item.NavkoloId};";
+        (await (await Send(admin, head + "QA-BAR-A", options)).ReadAsync<CatalogFilePreview>()).Unchanged.ShouldBe(1);
+        var plan = await (await Send(admin, head + "QA-BAR-B", options)).ReadAsync<CatalogFilePreview>();
+        plan.Updated.ShouldBe(1);
+        await (await Send(admin, head + "QA-BAR-B", options, plan.Token.ShouldNotBeNull())).ReadAsync<ImportRunDto>();
+        var after = await Read(item.Id);
+        after.Attributes.Count.ShouldBe(2);
+        after.Attributes.ShouldAllBe(a => a.Value == "QA-BAR-B");
+        await api.WithDbAsync(db => db.Set<ProductAttribute>().Where(a => a.ProductId == item.Id && a.Name == "EAN")
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Value, "QA-BAR-C"), Ct));
+        var ambiguous = await (await Send(admin, head + "QA-BAR-D", options)).ReadAsync<CatalogFilePreview>();
+        ambiguous.Errors.ShouldBe(1);
+        ambiguous.Token.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Draft_fixes_are_revalidated_skipped_rows_cannot_write_and_changes_invalidate_the_preview()
+    {
+        var admin = await Staff.AdminAsync(api);
+        var a = await api.AddProductAsync("vse-dlia-polyvu", "Картка А", 15);
+        var b = await api.AddProductAsync("vse-dlia-polyvu", "Картка Б", 21);
+        var csv = $"navkolo_id;price;name\n{a.NavkoloId};помилка;А\n{b.NavkoloId};-1;Б";
+        var options = new CatalogFileOptions(["name", "price"]);
+        var invalid = await (await Send(admin, csv, options)).ReadAsync<CatalogFilePreview>();
+        invalid.Errors.ShouldBe(2);
+        invalid.Rows[0].Problems.ShouldNotBeNull().ContainsKey("price").ShouldBeTrue();
+        invalid.Token.ShouldBeNull();
+        CatalogFileOptions Fix(string price) => options with { Corrections = new()
+        {
+            [2] = new(false, new() { ["price"] = price }),
+            [3] = new(true),
+        } };
+        (await (await Send(admin, csv, Fix("-5"))).ReadAsync<CatalogFilePreview>()).Errors.ShouldBe(1);
+        var plan = await (await Send(admin, csv, Fix("28,50"))).ReadAsync<CatalogFilePreview>();
+        plan.Errors.ShouldBe(0);
+        plan.Updated.ShouldBe(1);
+        plan.Rows[1].Action.ShouldBe("skipped");
+        var token = plan.Token.ShouldNotBeNull();
+        (await Send(admin, csv, Fix("50"), token)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Read(a.Id)).Price.Amount.ShouldBe(15);
+        await (await Send(admin, csv, Fix("28,50"), token)).ReadAsync<ImportRunDto>();
+        (await Read(a.Id)).Price.Amount.ShouldBe(28.5m);
+        (await Read(b.Id)).Name.ShouldBe("Картка Б");
+        (await Read(b.Id)).Price.Amount.ShouldBe(21);
+    }
+
+    [Fact]
     public async Task Warehouse_price_and_stock_are_preserved_and_existing_shared_skus_do_not_block_an_exact_match()
     {
         var admin = await Staff.AdminAsync(api);

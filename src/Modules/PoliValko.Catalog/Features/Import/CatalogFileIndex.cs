@@ -109,9 +109,10 @@ internal sealed class CatalogFileIndex
         if (barcode == null) return null;
         if (barcode.Length is < 4 or > 64 || barcode.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
             return "Штрихкод має містити від 4 до 64 цифр, латинських літер, дефісів або підкреслень.";
-        var existing = product?.Attributes.Where(a => IsBarcode(a.Name)).ToList();
-        if (existing?.Count > 1) return "У картці кілька штрихкодів. Змініть їх вручну.";
-        if (existing?.SingleOrDefault()?.Value == barcode) return null;
+        var existing = product?.Attributes.Where(a => IsBarcode(a.Name))
+            .Select(a => a.Value.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        if (existing?.Length > 1) return "У картці кілька різних штрихкодів. Пропустіть це поле або відредагуйте картку окремо.";
+        if (existing?.SingleOrDefault() == barcode) return null;
         if (barcode.Length is 8 or 12 or 13 or 14 && barcode.All(char.IsAsciiDigit)
             && !SearchBarcodeParser.IsValidGtinChecksum(barcode)) return "Хибна контрольна цифра EAN / UPC / GTIN.";
         foreach (var key in SearchBarcodeParser.ExpandBarcodeVariants(barcode))
