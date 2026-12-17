@@ -15029,6 +15029,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "supplier",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15095,13 +15102,6 @@
         "parameters": [
           {
             "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "supplier",
             "in": "query",
             "schema": {
               "type": "string"
