@@ -464,7 +464,7 @@ export function BusinessAnalyticsPage() {
         data-assortment={assortment || undefined}
       >
         <div className="pa-report">
-          {!(tab === 'yoy' && canViewYoy) && (
+          {!(tab === 'yoy' && canViewYoy) && !(tab === 'winter' && canViewAccounting) && (
           <div className="ba-toolbar">
             {sectionSelect}
             {view && usesReport && (
@@ -627,7 +627,7 @@ export function BusinessAnalyticsPage() {
               ))}
             {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
               ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до облікових документів.</p>)}
-            {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales /> : <p>Потрібен доступ до обліку.</p>)}
+            {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales sectionSelect={sectionSelect} /> : <p>Потрібен доступ до обліку.</p>)}
             {tab === 'offers' && (can(PermissionKeys.Accounting.View) ? <SalesOffers /> : <p>Потрібен доступ до обліку.</p>)}
             {tab === 'forecast' && <TurnoverForecast />}
             {tab === 'markets' && (can(PermissionKeys.Accounting.View)

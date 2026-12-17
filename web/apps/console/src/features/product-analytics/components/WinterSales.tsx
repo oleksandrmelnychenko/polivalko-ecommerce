@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react'
 import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { Button, Select } from '@mantine/core'
 import { IconChartBar, IconChevronDown, IconFileInvoice, IconPercentage, IconPlant, IconSend, IconTruck, IconWallet } from '@tabler/icons-react'
@@ -55,7 +56,7 @@ function StatisticalOfferResults({ group }: { group: StatisticalOffers }) {
   </AnalyticsCard>
 }
 
-export function WinterSales() {
+export function WinterSales({ sectionSelect }: { sectionSelect?: ReactNode }) {
   const [params,setParams] = useSearchParams()
   const today = kyivDay(new Date())
   const current = Number(today.slice(0,4)) - (Number(today.slice(5,7)) < 11 ? 1 : 0)
@@ -83,13 +84,31 @@ export function WinterSales() {
   const rows = (offers.data ?? []).filter(o => o.focus === 'irrigation')
   const shipped = rows.filter(o => o.shipments > 0)
   return <div className="winter-stack winter-sales">
-    <div className="winter-filters pa-card">
-      <Select radius="xl" label="Зимовий сезон" value={String(year)} allowDeselect={false}
-        data={Array.from({ length: Math.max(1,current-2023+1) },(_,i) => ({value:String(current-i),label:(current-i) + '/' + (current-i+1)}))}
-        onChange={v => v && change('season',v)} />
-      <SupplierFilter through={new Date(Date.UTC(year + 1, 2, 0)).toISOString().slice(0, 10)} />
-      <Select radius="xl" label="Тиждень" disabled={!weeks.length} value={week?.start ?? null} allowDeselect={false} data={weeks.map(w => ({value:w.start,label:weekLabel(w)}))}
-        onChange={v => v && change('week',v)} />
+    <div className="ba-toolbar winter-toolbar">
+      {sectionSelect}
+      <Select
+        className="winter-season-select"
+        size="xs"
+        radius="xl"
+        aria-label="Зимовий сезон"
+        value={String(year)}
+        allowDeselect={false}
+        data={Array.from({ length: Math.max(1, current - 2023 + 1) }, (_, i) => ({ value: String(current - i), label: (current - i) + '/' + (current - i + 1) }))}
+        onChange={v => v && change('season', v)}
+      />
+      <SupplierFilter compact through={new Date(Date.UTC(year + 1, 2, 0)).toISOString().slice(0, 10)} />
+      <Select
+        className="winter-week-select"
+        size="xs"
+        radius="xl"
+        aria-label="Тиждень"
+        placeholder="Тиждень"
+        disabled={!weeks.length}
+        value={week?.start ?? null}
+        allowDeselect={false}
+        data={weeks.map(w => ({ value: w.start, label: weekLabel(w) }))}
+        onChange={v => v && change('week', v)}
+      />
     </div>
     {!week ? <p className="pa-card winter-status" role="status">{result.isFetching ? 'Завантажуємо тижні…' : result.problem?.title ?? 'За цей сезон даних немає.'}
       {!result.isFetching && <Button variant="default" onClick={result.reload}>Повторити</Button>}</p> : <>

@@ -406,6 +406,10 @@
 .winter-stack details { padding-block: .65rem; border-bottom: 1px solid var(--mantine-color-default-border); }
 .winter-stack summary { cursor: pointer; }
 .winter-sales > .pa-card { min-width: 0; overflow: hidden; box-shadow: var(--app-card-shadow); }
+.winter-toolbar .winter-season-select { width: 120px; flex: 0 0 auto; }
+.winter-toolbar .winter-week-select { width: 210px; flex: 0 1 auto; }
+.winter-toolbar .winter-season-select input,
+.winter-toolbar .winter-week-select input { font-family: var(--font-mono); }
 .winter-filters {
   display: grid;
   grid-template-columns: minmax(0, 12rem) minmax(0, 19rem) minmax(0, 19rem);
