@@ -96,7 +96,7 @@ public sealed record PosStoreShiftDto(
     string Status,
     DateTimeOffset OpenedAt,
     string OpenedBy,
-    decimal OpeningCash,
+    decimal? OpeningCash,
     string? OpeningNote,
     DateTimeOffset? ClosedAt,
     string? ClosedBy,
@@ -113,9 +113,10 @@ public sealed record PosCounterpartyAccountDto(
     string Kind);
 
 public sealed record PosStoreShiftStateDto(
+    Guid OrgId,
     PosStoreShiftDto? CurrentShift,
-    PosXReportDto LiveReport,
-    decimal SuggestedOpeningCash,
+    PosXReportDto? LiveReport,
+    decimal? SuggestedOpeningCash,
     decimal? CashAccountCurrentBalance,
     List<PosStoreShiftDto> RecentClosedShifts,
     List<PosCounterpartyAccountDto> OrgAccounts);
@@ -294,11 +295,13 @@ internal static class PosOperationsEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
 
         group.MapGet("/x-report", GetXReportAsync)
+            .RequireAuthorization(StaffPolicies.Admin)
             .WithName("ConsolePosGetXReport")
             .WithSummary("Сформувати X-звіт по готівковому та безготівковому розрахунку для зведення каси (плюс опційний X-звіт Checkbox).")
             .Produces<PosXReportDto>();
 
         group.MapGet("/cash-operations", ListCashOperationsAsync)
+            .RequireAuthorization(StaffPolicies.Admin)
             .WithName("ConsolePosListCashOperations")
             .WithSummary("Список службових внесень і вилучень готівки в касі.")
             .Produces<List<PosCashOperationDto>>();
@@ -349,6 +352,7 @@ internal static class PosOperationsEndpoints
     }
 
     private static async Task<IResult> GetStoreShiftStateAsync(
+        HttpContext http,
         PoliValkoDbContext db,
         IFiscalPosService fiscalPos,
         TimeProvider time,
@@ -360,7 +364,7 @@ internal static class PosOperationsEndpoints
         if (orgId == Guid.Empty || storeId == Guid.Empty)
             return PosEndpoints.ValidationError("scope", "Оберіть організацію (ФОП) та склад.");
 
-        var state = await BuildStoreShiftStateAsync(db, fiscalPos, time, orgId, storeId, registerId, ct);
+        var state = await BuildStoreShiftStateAsync(db, fiscalPos, time, await http.IsStaffAdminAsync(ct), orgId, storeId, registerId, ct);
         return Results.Ok(state);
     }
 
@@ -433,7 +437,7 @@ internal static class PosOperationsEndpoints
                 if (openId == req.Id)
                 {
                     await tx.CommitAsync(ct);
-                    return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, req.OrgId, req.StoreId, register?.Id, ct));
+                    return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, await http.IsStaffAdminAsync(ct), req.OrgId, req.StoreId, register?.Id, ct));
                 }
 
                 return PosEndpoints.Conflict("Касову зміну для цієї каси вже відкрито. Спочатку закрийте поточну зміну.");
@@ -463,7 +467,7 @@ internal static class PosOperationsEndpoints
             await tx.CommitAsync(ct);
         }
 
-        return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, req.OrgId, req.StoreId, register?.Id, ct));
+        return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, await http.IsStaffAdminAsync(ct), req.OrgId, req.StoreId, register?.Id, ct));
     }
 
     private static async Task<IResult> CloseStoreShiftAsync(
@@ -486,10 +490,11 @@ internal static class PosOperationsEndpoints
         var registers = await fiscalPos.ListPosRegistersAsync(ct);
         var registersById = registers.ToDictionary(r => r.Id);
 
+        var showReport = await http.IsStaffAdminAsync(ct);
         var raw = await LoadShiftByIdAsync(db, req.ShiftId, forUpdate: false, ct);
         if (raw is null) return Results.NotFound();
         if (raw.Status == "closed")
-            return Results.Ok(ToShiftDto(raw, registersById));
+            return Results.Ok(ToShiftDto(raw, registersById, showReport));
 
         if (req.CloseCheckboxShift && raw.RegisterId is { } rid && registersById.TryGetValue(rid, out var reg) && reg.Enabled)
         {
@@ -512,7 +517,7 @@ internal static class PosOperationsEndpoints
         if (locked.Status == "closed")
         {
             await tx.CommitAsync(ct);
-            return Results.Ok(ToShiftDto(locked, registersById));
+            return Results.Ok(ToShiftDto(locked, registersById, showReport));
         }
 
         var report = await BuildXReportAsync(
@@ -554,7 +559,7 @@ internal static class PosOperationsEndpoints
         await tx.CommitAsync(ct);
 
         var closed = await LoadShiftByIdAsync(db, req.ShiftId, forUpdate: false, ct);
-        return Results.Ok(ToShiftDto(closed!, registersById));
+        return Results.Ok(ToShiftDto(closed!, registersById, showReport));
     }
 
     private static async Task<IResult> GetXReportAsync(
@@ -976,6 +981,7 @@ internal static class PosOperationsEndpoints
         PoliValkoDbContext db,
         IFiscalPosService fiscalPos,
         TimeProvider time,
+        bool showReport,
         Guid orgId,
         Guid storeId,
         Guid? registerId,
@@ -985,8 +991,19 @@ internal static class PosOperationsEndpoints
         var registersById = registers.ToDictionary(r => r.Id);
 
         var openShift = await FindOpenShiftRawAsync(db, orgId, storeId, registerId, ct);
-        var liveReport = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day: null, includeCheckbox: false, ct, registers);
+        var orgAccounts = await db.Database.SqlQuery<PosCounterpartyAccountDto>($"""
+            SELECT id, title, kind
+            FROM accounting.money_accounts
+            WHERE org_id = {orgId} AND NOT is_archived
+            ORDER BY kind, title, id
+            """).ToListAsync(ct);
+        var current = openShift is not null ? ToShiftDto(openShift, registersById, showReport) : null;
+        if (!showReport)
+        {
+            return new PosStoreShiftStateDto(orgId, current, null, null, null, [], orgAccounts);
+        }
 
+        var liveReport = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day: null, includeCheckbox: false, ct, registers);
         var recentClosedRaw = await db.Database.SqlQuery<ShiftRawRow>($"""
             SELECT
                 s.id, s.register_id, s.org_id, o.title AS organization,
@@ -1005,13 +1022,6 @@ internal static class PosOperationsEndpoints
             LIMIT 10
             """).ToListAsync(ct);
 
-        var orgAccounts = await db.Database.SqlQuery<PosCounterpartyAccountDto>($"""
-            SELECT id, title, kind
-            FROM accounting.money_accounts
-            WHERE org_id = {orgId} AND NOT is_archived
-            ORDER BY kind, title, id
-            """).ToListAsync(ct);
-
         var cashBalance = await db.Database.SqlQuery<decimal?>($"""
             SELECT round(a.opening_balance + coalesce(sum(t.amount), 0), 2) AS "Value"
             FROM accounting.money_accounts a
@@ -1026,11 +1036,12 @@ internal static class PosOperationsEndpoints
             ?? (cashBalance is { } cb && cb > 0m ? cb : 0m);
 
         return new PosStoreShiftStateDto(
-            openShift is not null ? ToShiftDto(openShift, registersById) : null,
+            orgId,
+            current,
             liveReport,
             suggestedOpening,
             cashBalance,
-            recentClosedRaw.Select(r => ToShiftDto(r, registersById)).ToList(),
+            recentClosedRaw.Select(r => ToShiftDto(r, registersById, showReport)).ToList(),
             orgAccounts);
     }
 
@@ -1350,10 +1361,10 @@ internal static class PosOperationsEndpoints
             WHERE c.id = {id}
             """).SingleOrDefaultAsync(ct);
 
-    private static PosStoreShiftDto ToShiftDto(ShiftRawRow row, Dictionary<Guid, PosRegisterInfo> registersById)
+    private static PosStoreShiftDto ToShiftDto(ShiftRawRow row, Dictionary<Guid, PosRegisterInfo> registersById, bool showReport)
     {
         PosXReportDto? snapshot = null;
-        if (!string.IsNullOrWhiteSpace(row.ClosingSnapshot))
+        if (showReport && !string.IsNullOrWhiteSpace(row.ClosingSnapshot))
         {
             try
             {
@@ -1379,14 +1390,14 @@ internal static class PosOperationsEndpoints
             row.Status,
             row.OpenedAt,
             row.OpenedBy,
-            row.OpeningCash,
-            row.OpeningNote,
+            showReport ? row.OpeningCash : null,
+            showReport ? row.OpeningNote : null,
             row.ClosedAt,
             row.ClosedBy,
-            row.ExpectedClosingCash,
-            row.ClosingCash,
-            row.CashDifference,
-            row.ClosingNote,
+            showReport ? row.ExpectedClosingCash : null,
+            showReport ? row.ClosingCash : null,
+            showReport ? row.CashDifference : null,
+            showReport ? row.ClosingNote : null,
             row.CheckboxShiftId,
             snapshot);
     }

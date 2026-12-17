@@ -23,7 +23,7 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
     public async Task Reports_with_stock_require_catalog_read_access_in_addition_to_document_analytics(string analysis)
     {
         using var admin = await Staff.AdminAsync(api);
-        using var reader = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingView);
+        using var reader = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingView);
         using var response = await reader.GetAsync($"/api/v1/console/business-analytics/documents?analysis={analysis}&days=30", Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
@@ -36,9 +36,9 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
     public async Task Yoy_analytics_require_both_accounting_and_catalog_read_permissions(string route)
     {
         using var admin = await Staff.AdminAsync(api);
-        using var analyticsOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView);
-        using var noProducts = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingView);
-        using var noAccounting = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.ProductsView);
+        using var analyticsOnly = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView);
+        using var noProducts = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingView);
+        using var noAccounting = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.ProductsView);
 
         (await analyticsOnly.GetAsync(route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await noProducts.GetAsync(route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -49,7 +49,7 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
     public async Task Get_refresh_query_parameter_requires_accounting_edit_permission()
     {
         using var admin = await Staff.AdminAsync(api);
-        using var reader = await TestRoles.LoginWithPermissionsAsync(
+        using var reader = await TestRoles.LoginWithLegacyPermissionsAsync(
             api,
             admin,
             PermissionKeys.ProductAnalyticsView,
@@ -80,11 +80,10 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
     {
         using var guest = api.CreateClient();
         using var admin = await Staff.AdminAsync(api);
-        using var ordersOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.OrdersView);
-        using var analyst = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView);
+        using var ordersOnly = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.OrdersView);
         (await guest.GetAsync(Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await ordersOnly.GetAsync(Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        var invalid = await analyst.GetAsync($"{Url}?days=5&source=all", Ct);
+        var invalid = await admin.GetAsync($"{Url}?days=5&source=all", Ct);
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await invalid.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.Keys.ShouldBe(["source", "days"], ignoreOrder: true);
 
@@ -109,7 +108,7 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
             return await db.SaveChangesAsync(Ct);
         });
 
-        var report = await analyst.ReadAsync<ProductAnalyticsDto>($"{Url}?days=30&end=2019-07-02&product={product.Id}");
+        var report = await admin.ReadAsync<ProductAnalyticsDto>($"{Url}?days=30&end=2019-07-02&product={product.Id}");
         report.Source.ShouldBe("web");
         report.Inventory.HealthyProducts.ShouldBeGreaterThan(0);
         report.Inventory.LowStockThreshold.ShouldBe(3m);
@@ -128,7 +127,6 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
     public async Task Thirty_day_analytics_loads_catalog_stock_for_older_products_so_slow_stock_insight_fires()
     {
         using var admin = await Staff.AdminAsync(api);
-        using var analyst = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView);
         var yesterday = KyivTime.Today(TimeProvider.System).AddDays(-1);
         var oldSaleDay = yesterday.AddDays(-90);
 
@@ -148,7 +146,7 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
             return 0;
         });
 
-        var report = await analyst.ReadAsync<ProductAnalyticsDto>($"{Url}?days=30&source=web");
+        var report = await admin.ReadAsync<ProductAnalyticsDto>($"{Url}?days=30&source=web");
         report.Insights.ShouldContain(i => i.Kind == "slow-stock");
     }
 }

@@ -24,7 +24,7 @@ internal static class ListRoles
                 r.IsSystem,
                 r.IsSuperuser,
                 db.UserRoles.Count(link => link.RoleId == r.Id),
-                r.IsSuperuser ? all : r.Permissions.Count,
+                r.IsSuperuser ? all : r.Permissions.Count(p => PermissionCatalog.AssignableKeys.Contains(p.Key)),
                 r.PermissionsVersion,
                 r.UpdatedAt,
                 r.UpdatedBy))

@@ -408,7 +408,7 @@ function PosToolPanel({ compact, opened, title, onClose, children }: {
 }
 
 export function PosPage() {
-  const { can } = usePermissions()
+  const { can, isSuperuser } = usePermissions()
   const canSell =
     can(PermissionKeys.Accounting.Edit) &&
     can(PermissionKeys.Accounting.Post) &&
@@ -665,15 +665,17 @@ export function PosPage() {
         }
       })
       .catch(() => {})
-    void listPosDebtors(undefined, undefined, controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted && res.data) {
-          setDebtorsCount(res.data.length)
-        }
-      })
-      .catch(() => {})
+    if (isSuperuser) {
+      void listPosDebtors(undefined, undefined, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted && res.data) {
+            setDebtorsCount(res.data.length)
+          }
+        })
+        .catch(() => {})
+    }
     return () => controller.abort()
-  }, [opsRefreshNonce])
+  }, [opsRefreshNonce, isSuperuser])
 
   // Fetch store-scoped shift state once org/store/register are known.
   useEffect(() => {
@@ -2020,7 +2022,7 @@ export function PosPage() {
   const displayedSalesTotal = salesPage?.total ?? recentSales.length
   const totalSalesPages = Math.max(1, Math.ceil(displayedSalesTotal / 20))
   const currentStoreShift = storeShiftState?.currentShift ?? null
-  const expectedDrawerCash = storeShiftState?.liveReport.expectedCashInDrawer ?? null
+  const expectedDrawerCash = isSuperuser ? storeShiftState?.liveReport?.expectedCashInDrawer ?? null : null
 
   return (
     <>
@@ -2094,7 +2096,7 @@ export function PosPage() {
                 <Tooltip
                   label={
                     currentStoreShift
-                      ? `Зміна відкрита · у касі має бути ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
+                      ? expectedDrawerCash == null ? 'Зміна відкрита' : `Зміна відкрита · у касі має бути ${formatMoney(expectedDrawerCash)} ₴`
                       : 'Відкрити зміну і вказати готівку в касі'
                   }
                 >
@@ -2106,13 +2108,13 @@ export function PosPage() {
                     {currentStoreShift ? <IconLockOpen size={14} /> : <IconLock size={14} />}
                     <span>
                       {currentStoreShift
-                        ? `Зміна · ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
+                        ? expectedDrawerCash == null ? 'Зміна відкрита' : `Зміна · ${formatMoney(expectedDrawerCash)} ₴`
                         : 'Відкрити зміну'}
                     </span>
                   </button>
                 </Tooltip>
 
-                <Tooltip label="Проміжний звіт за зміну (готівка та картка)">
+                {isSuperuser && <Tooltip label="Проміжний звіт за зміну (готівка та картка)">
                   <button
                     type="button"
                     className="pos-toolbar-pill"
@@ -2121,7 +2123,7 @@ export function PosPage() {
                     <IconReportMoney size={14} />
                     <span>Звіт за зміну</span>
                   </button>
-                </Tooltip>
+                </Tooltip>}
 
                 <Tooltip label="Покласти або забрати готівку з каси">
                   <button
@@ -2137,12 +2139,12 @@ export function PosPage() {
                 <Tooltip label="Борги клієнтів та оплата боргу">
                   <button
                     type="button"
-                    className={`pos-toolbar-pill${debtorsCount > 0 ? ' is-warn' : ''}`}
+                    className={`pos-toolbar-pill${isSuperuser && debtorsCount > 0 ? ' is-warn' : ''}`}
                     onClick={() => { closeSheet(); openDebtModal(selectedClient?.id ?? null) }}
                   >
                     <IconWallet size={14} />
                     <span>Борги</span>
-                    {debtorsCount > 0 ? <span className="pos-toolbar-badge">{debtorsCount}</span> : null}
+                    {isSuperuser && debtorsCount > 0 ? <span className="pos-toolbar-badge">{debtorsCount}</span> : null}
                   </button>
                 </Tooltip>
 
@@ -3556,7 +3558,7 @@ export function PosPage() {
                                       variant="default"
                                       onClick={() => openShiftModal('shift')}
                                     >
-                                      Зміна та звіт
+                                      {isSuperuser ? 'Зміна та звіт' : 'Зміна'}
                                     </Button>
                                     {shift?.status === 'OPENED' ? (
                                       <Button

@@ -20,8 +20,12 @@ public sealed class ConsoleCustomerApiTests(ApiFactory api)
         await TestOrders.PlaceAsync(api, product.Id, 2, 150m, phone, new CustomerRequest("Тарас Покупець", phone, email));
         var last = await TestOrders.PlaceAsync(api, product.Id, 3, 150m, phone, new CustomerRequest("Олена Тестова", phone, email));
         var manager = await Staff.ManagerAsync(api);
+        using var admin = await Staff.AdminAsync(api);
+        var restricted = (await manager.ReadAsync<PagedResponse<ConsoleCustomerDto>>($"/api/v1/console/customers?q={Uri.EscapeDataString(phone)}&sort=totalSpent")).Items.ShouldHaveSingleItem();
+        restricted.TotalSpent.ShouldBeNull();
+        restricted.Orders.ShouldBeNull();
 
-        var page = await manager.ReadAsync<PagedResponse<ConsoleCustomerDto>>($"/api/v1/console/customers?q={Uri.EscapeDataString(phone)}");
+        var page = await admin.ReadAsync<PagedResponse<ConsoleCustomerDto>>($"/api/v1/console/customers?q={Uri.EscapeDataString(phone)}");
 
         var customer = page.Items.ShouldHaveSingleItem();
         customer.Phone.ShouldBe(phone);
@@ -34,13 +38,13 @@ public sealed class ConsoleCustomerApiTests(ApiFactory api)
 
         foreach (var q in new[] { "тарас ПОКУПЕЦЬ", email.ToUpperInvariant() })
         {
-            var found = await manager.ReadAsync<PagedResponse<ConsoleCustomerDto>>($"/api/v1/console/customers?q={Uri.EscapeDataString(q)}");
+            var found = await admin.ReadAsync<PagedResponse<ConsoleCustomerDto>>($"/api/v1/console/customers?q={Uri.EscapeDataString(q)}");
             found.Items.ShouldHaveSingleItem().Orders.ShouldBe(2);
         }
 
-        var bySpent = await manager.ReadAsync<PagedResponse<ConsoleCustomerDto>>("/api/v1/console/customers?sort=totalSpent&pageSize=100");
-        bySpent.Items.Select(c => Amount(c.TotalSpent)).ShouldBeInOrder(SortDirection.Descending);
-        var byOrders = await manager.ReadAsync<PagedResponse<ConsoleCustomerDto>>("/api/v1/console/customers?sort=orders&pageSize=100");
+        var bySpent = await admin.ReadAsync<PagedResponse<ConsoleCustomerDto>>("/api/v1/console/customers?sort=totalSpent&pageSize=100");
+        bySpent.Items.Select(c => Amount(c.TotalSpent.ShouldNotBeNull())).ShouldBeInOrder(SortDirection.Descending);
+        var byOrders = await admin.ReadAsync<PagedResponse<ConsoleCustomerDto>>("/api/v1/console/customers?sort=orders&pageSize=100");
         byOrders.Items.Select(c => c.Orders).ShouldBeInOrder(SortDirection.Descending);
 
         var invalid = await manager.GetAsync("/api/v1/console/customers?sort=name", Ct);

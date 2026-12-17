@@ -1,3 +1,4 @@
+import { usePermissions } from '@/features/auth'
 import {
   ActionIcon,
   Alert,
@@ -73,6 +74,7 @@ export function PosDebtRepaymentModal({
   onClose,
   onRepaid,
 }: PosDebtRepaymentModalProps) {
+  const { isSuperuser } = usePermissions()
   const [search, setSearch] = useState('')
   const [debtors, setDebtors] = useState<PosDebtor[]>([])
   const [loadingDebtors, setLoadingDebtors] = useState(false)
@@ -95,7 +97,12 @@ export function PosDebtRepaymentModal({
   const [lastRepayment, setLastRepayment] = useState<PosDebtRepayment | null>(null)
   const [retryingId, setRetryingId] = useState<string | null>(null)
 
+  const needsSearch = !isSuperuser && (search.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 3
   const loadDebtors = useCallback(async (q: string) => {
+    if (needsSearch) {
+      setDebtors([])
+      return
+    }
     setLoadingDebtors(true)
     try {
       const res = await listPosDebtors(q)
@@ -105,7 +112,7 @@ export function PosDebtRepaymentModal({
     } finally {
       setLoadingDebtors(false)
     }
-  }, [])
+  }, [needsSearch])
 
   const loadDetail = useCallback(async (partnerId: string) => {
     setLoadingDetail(true)
@@ -325,7 +332,7 @@ export function PosDebtRepaymentModal({
         <Group gap="xs">
           <IconWallet size={18} />
           <Text fw={700} size="sm">Борги клієнтів</Text>
-          {debtors.length > 0 ? (
+          {isSuperuser && debtors.length > 0 ? (
             <TableChip tone="warning" value={`Клієнтів із боргом: ${debtors.length} · ${formatPosMoney(totalDebtAll)} ₴`} />
           ) : null}
         </Group>
@@ -355,7 +362,9 @@ export function PosDebtRepaymentModal({
           </Group>
 
           <div className="pos-debt-list">
-            {loadingDebtors && debtors.length === 0 ? (
+            {needsSearch ? (
+              <Text size="xs" c="dimmed" p="md">Введіть щонайменше 3 літери імені або цифри телефону клієнта.</Text>
+            ) : loadingDebtors && debtors.length === 0 ? (
               <Text size="xs" c="dimmed" p="sm">Завантаження списку…</Text>
             ) : debtors.length === 0 ? (
               <Text size="xs" c="dimmed" p="sm">

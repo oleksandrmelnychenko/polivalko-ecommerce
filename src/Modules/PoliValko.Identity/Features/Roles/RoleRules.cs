@@ -49,7 +49,7 @@ internal static class RoleRules
         var users = await db.UserRoles.CountAsync(link => link.RoleId == role.Id, ct);
         var permissions = role.IsSuperuser
             ? PermissionCatalog.Permissions.Count
-            : await db.RolePermissions.CountAsync(p => p.RoleId == role.Id, ct);
+            : await db.RolePermissions.CountAsync(p => p.RoleId == role.Id && PermissionCatalog.AssignableKeys.Contains(p.Key), ct);
         return new StaffRoleDto(role.Id, role.DisplayName, role.Description, role.IsSystem, role.IsSuperuser, users, permissions, role.PermissionsVersion, role.UpdatedAt, role.UpdatedBy);
     }
 
@@ -57,7 +57,7 @@ internal static class RoleRules
     {
         IEnumerable<string> keys = role.IsSuperuser
             ? PermissionCatalog.AllKeys
-            : await db.RolePermissions.AsNoTracking().Where(p => p.RoleId == role.Id).Select(p => p.Key).ToListAsync(ct);
+            : await db.RolePermissions.AsNoTracking().Where(p => p.RoleId == role.Id && PermissionCatalog.AssignableKeys.Contains(p.Key)).Select(p => p.Key).ToListAsync(ct);
         return new RolePermissionsDto(role.Id, role.PermissionsVersion, PermissionCatalog.Order(keys), role.IsSuperuser, role.UpdatedAt, role.UpdatedBy, PermissionCatalog.Version);
     }
 

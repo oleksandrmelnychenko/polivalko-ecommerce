@@ -225,10 +225,11 @@ public sealed class RecommendationOfferTests(ApiFactory api)
         (await Act(Guid.NewGuid(), "reopen", new { quantity = 1 })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         using var admin = await Staff.AdminAsync(api);
-        using var editor = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.AccountingView,
+        using var editor = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.AccountingView,
             PermissionKeys.ProductsView, PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingEdit);
-        (await editor.PutAsJsonAsync(Route + later + "/quantity", new { quantity = 0.25m }, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        using var viewer = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.AccountingView,
+        (await editor.PutAsJsonAsync(Route + later + "/quantity", new { quantity = 0.25m }, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await admin.PutAsJsonAsync(Route + later + "/quantity", new { quantity = 0.25m }, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var viewer = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.AccountingView,
             PermissionKeys.ProductsView, PermissionKeys.ProductAnalyticsView);
         (await viewer.PutAsJsonAsync(Route + later + "/quantity", new { quantity = 0.5m }, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
@@ -283,7 +284,7 @@ public sealed class RecommendationOfferTests(ApiFactory api)
         (await Act(b+"/release")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await Reserved()).ShouldBe(0);
         using var admin = await Staff.AdminAsync(api);
-        using var reader = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.AccountingView,
+        using var reader = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.AccountingView,
             PermissionKeys.ProductsView, PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingEdit);
         (await reader.PutAsJsonAsync(Route+b+"/accept",new {},ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
@@ -362,7 +363,7 @@ public sealed class RecommendationOfferTests(ApiFactory api)
 
         // Viewer with only ProductAnalyticsView + AccountingView cannot POST /business-analytics/refresh (403).
         using var apiAdmin = await Staff.AdminAsync(api);
-        using var viewer = await TestRoles.LoginWithPermissionsAsync(api, apiAdmin,
+        using var viewer = await TestRoles.LoginWithLegacyPermissionsAsync(api, apiAdmin,
             PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingView);
         (await viewer.PostAsync("/api/v1/console/business-analytics/refresh", null, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 

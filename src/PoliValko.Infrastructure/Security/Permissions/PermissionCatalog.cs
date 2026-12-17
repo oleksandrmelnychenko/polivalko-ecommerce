@@ -2,7 +2,7 @@ namespace PoliValko.Infrastructure.Security.Permissions;
 
 public static class PermissionCatalog
 {
-    public const string Version = "2026-12-04.1";
+    public const string Version = "2026-12-17.1";
 
     public static readonly IReadOnlyList<PermissionDefinition> Permissions =
     [
@@ -66,12 +66,9 @@ public static class PermissionCatalog
 
     public static readonly IReadOnlyList<string> ManagerDefaults =
     [
-        PermissionKeys.DashboardView,
-        PermissionKeys.ProductAnalyticsView,
         PermissionKeys.OrdersView,
         PermissionKeys.OrdersStatusChange,
         PermissionKeys.OrdersRefundCreate,
-        PermissionKeys.OrdersExport,
         PermissionKeys.CustomersView,
         PermissionKeys.RequestsView,
         PermissionKeys.RequestsStatusChange,
@@ -83,16 +80,11 @@ public static class PermissionCatalog
         PermissionKeys.AccountingEdit,
         PermissionKeys.AccountingPost,
         PermissionKeys.AccountingPay,
-        PermissionKeys.FinanceAccountsView,
-        PermissionKeys.FinanceExpensesView,
-        PermissionKeys.FinanceExpensesManage,
         PermissionKeys.FiscalRegistersSwitch,
-        PermissionKeys.IntegrationStatusView,
     ];
 
     public static readonly IReadOnlyList<string> CashierDefaults =
     [
-        PermissionKeys.DashboardView,
         PermissionKeys.OrdersView,
         PermissionKeys.OrdersStatusChange,
         PermissionKeys.RequestsView,
@@ -120,6 +112,27 @@ public static class PermissionCatalog
     private static readonly HashSet<string> Keys = Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
 
     public static IReadOnlyList<string> AllKeys { get; } = Permissions.Select(p => p.Key).ToList();
+
+    // These permissions cannot be delegated, including by copying the administrator role.
+    public static bool IsAdminOnly(string key) => key is
+        PermissionKeys.DashboardView or
+        PermissionKeys.ProductAnalyticsView or
+        PermissionKeys.FinanceAccountsView or
+        PermissionKeys.FinanceExpensesView or
+        PermissionKeys.FinanceExpensesManage or
+        PermissionKeys.AccountingOpening or
+        PermissionKeys.AccountingBalanceOpening or
+        PermissionKeys.AccountingOrganizationsManage or
+        PermissionKeys.OrdersExport or
+        PermissionKeys.DnTradeArchiveView or
+        PermissionKeys.DnTradeArchiveImport or
+        PermissionKeys.DnTradeArchiveOriginal or
+        PermissionKeys.AuditView or
+        PermissionKeys.SettingsPaymentsManage or
+        PermissionKeys.IntegrationStatusView or
+        PermissionKeys.IntegrationOutboxManage;
+
+    public static IReadOnlyList<string> AssignableKeys { get; } = AllKeys.Where(key => !IsAdminOnly(key)).ToArray();
 
     public static bool Contains(string key) => Keys.Contains(key);
 

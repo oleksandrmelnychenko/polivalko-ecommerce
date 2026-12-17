@@ -38,8 +38,8 @@ internal static class CreateRole
             else
             {
                 keys = source.IsSuperuser
-                    ? PermissionCatalog.AllKeys
-                    : await db.RolePermissions.AsNoTracking().Where(p => p.RoleId == source.Id).Select(p => p.Key).ToListAsync(ct);
+                    ? PermissionCatalog.AssignableKeys
+                    : await db.RolePermissions.AsNoTracking().Where(p => p.RoleId == source.Id && PermissionCatalog.AssignableKeys.Contains(p.Key)).Select(p => p.Key).ToListAsync(ct);
             }
         }
 

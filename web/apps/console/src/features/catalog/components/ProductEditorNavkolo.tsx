@@ -23,7 +23,7 @@ type ProductEditorNavkoloProps = {
 
 export function ProductEditorNavkolo({ product, canUpdatePrice, priceLoading, onReload, onPriceSaved }: ProductEditorNavkoloProps) {
   const { can } = usePermissions()
-  const canViewAccounting = can(PermissionKeys.Accounting.View)
+  const canViewAccounting = can(PermissionKeys.Finance.ViewAccounts)
   const n = product.navkolo
   const [editingPrice, setEditingPrice] = useState(false)
   const [editingStock, setEditingStock] = useState(false)

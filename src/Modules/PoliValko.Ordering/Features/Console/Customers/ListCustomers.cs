@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
 using PoliValko.Ordering.Features.Console.Orders;
@@ -23,6 +24,7 @@ internal static class ListCustomers
 
     public static async Task<Results<Ok<PagedResponse<ConsoleCustomerDto>>, ValidationProblem>> HandleAsync(
         [AsParameters] ConsoleCustomerQuery query,
+        HttpContext http,
         PoliValkoDbContext db,
         CancellationToken ct)
     {
@@ -39,6 +41,13 @@ internal static class ListCustomers
             }
 
             sort = known;
+        }
+
+        var showTotals = await http.IsStaffAdminAsync(ct);
+        if (!showTotals && sort is ConsoleCustomerSorts.TotalSpent or ConsoleCustomerSorts.SpentDesc or ConsoleCustomerSorts.SpentAsc
+            or ConsoleCustomerSorts.Orders or ConsoleCustomerSorts.OrdersAsc or ConsoleCustomerSorts.OrdersDesc)
+        {
+            sort = ConsoleCustomerSorts.LastOrder;
         }
 
         var page = PageRequest.From(query.Page, query.PageSize);
@@ -188,8 +197,8 @@ internal static class ListCustomers
                 r.Phone,
                 r.Name,
                 r.Email,
-                r.Orders,
-                MoneyDto.Hryvnia(r.TotalSpent),
+                showTotals ? r.Orders : null,
+                showTotals ? MoneyDto.Hryvnia(r.TotalSpent) : null,
                 r.FirstOrderAt,
                 r.LastOrderAt,
                 r.LastOrderNumber)).ToList();
@@ -238,8 +247,8 @@ internal static class ListCustomers
                     r.Phone,
                     contact.Name,
                     contact.Email,
-                    r.Orders,
-                    MoneyDto.Hryvnia(r.TotalSpent),
+                    showTotals ? r.Orders : null,
+                    showTotals ? MoneyDto.Hryvnia(r.TotalSpent) : null,
                     r.FirstOrderAt,
                     r.LastOrderAt,
                     contact.LastOrderNumber);

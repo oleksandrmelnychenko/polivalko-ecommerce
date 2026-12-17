@@ -432,6 +432,7 @@ internal static class PosClientsAndDebtEndpoints
     }
 
     private static async Task<IResult> ListDebtorsAsync(
+        HttpContext http,
         PoliValkoDbContext db,
         string? q = null,
         Guid? orgId = null,
@@ -441,6 +442,9 @@ internal static class PosClientsAndDebtEndpoints
             return PosEndpoints.ValidationError("q", "Запит задовгий.");
 
         var term = q?.Trim() ?? "";
+        if (!await http.IsStaffAdminAsync(ct) && term.Count(char.IsLetterOrDigit) < 3)
+            return Results.Ok(Array.Empty<PosDebtorDto>());
+
         var rawDigits = new string(term.Where(char.IsDigit).ToArray());
         var hasQuery = term.Length > 0;
         var hasDigits = rawDigits.Length >= 3;

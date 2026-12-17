@@ -14,12 +14,16 @@ public static partial class AccountingRegisters
 {
     public static void MapAccountingRegisters(this RouteGroupBuilder console)
     {
-        var group = console.MapGroup("/accounting").WithTags("Accounting").RequireStaff(PermissionKeys.AccountingView);
-        group.AddEndpointFilter((context, next) =>
+        var operations = console.MapGroup("/accounting").WithTags("Accounting").RequireStaff(PermissionKeys.AccountingView);
+        operations.AddEndpointFilter((context, next) =>
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             return next(context);
         });
+        // The till needs printable details and payment choices, never the accounting registers.
+        OrganizationRequisites.Map(operations);
+        MoneyAccounts.MapOptions(operations);
+        var group = operations.MapGroup(string.Empty).RequireAuthorization(StaffPolicies.Admin);
         group.MapGet("/partners", Partners).WithName("ConsoleAccountingPartners").Produces<RegisterPage<PartnerRow>>();
         group.MapGet("/partners/{id:guid}", PartnerDetail).WithName("ConsoleAccountingPartner").Produces<PartnerCard>();
         group.MapGet("/partners/{id:guid}/reconciliation", PartnerReconciliation)
@@ -71,7 +75,6 @@ public static partial class AccountingRegisters
         ExpenseConstructor.Map(group);
         AcquiringStatements.Map(group);
         OrganizationTaxProfiles.Map(group);
-        OrganizationRequisites.Map(group);
         TaxIncomeRegister.Map(group);
         SettlementOffsets.Map(group);
         SupplierOffers.Map(group);

@@ -1,3 +1,4 @@
+import { usePermissions } from '@/features/auth'
 import {
   Alert,
   Button,
@@ -155,6 +156,7 @@ export function PosShiftAndCashModal({
   onClose,
   onChanged,
 }: PosShiftAndCashModalProps) {
+  const { isSuperuser } = usePermissions()
   const preferredSingleOrgId = useMemo(() => {
     if (register && !register.isEcommerce && register.orgId) return register.orgId
     const retailActive = allRegisters.find((r) => !r.isEcommerce && r.activeInPos && r.enabled && r.orgId)
@@ -354,9 +356,9 @@ export function PosShiftAndCashModal({
         setXReport(res.data.liveReport)
       }
       if (!res.data.currentShift) {
-        setOpeningCash(res.data.suggestedOpeningCash)
+        setOpeningCash(res.data.suggestedOpeningCash ?? '')
       } else {
-        setClosingCash(res.data.liveReport.expectedCashInDrawer)
+        setClosingCash(res.data.liveReport?.expectedCashInDrawer ?? '')
       }
     } catch {
       if (!controller.signal.aborted && seq === loadSeqRef.current) {
@@ -456,7 +458,7 @@ export function PosShiftAndCashModal({
       if (!xModeRef.current.xAllOrgs && !xModeRef.current.xDay) {
         setXReport(res.data.liveReport)
       }
-      setClosingCash(res.data.liveReport.expectedCashInDrawer)
+      setClosingCash(res.data.liveReport?.expectedCashInDrawer ?? '')
       setOpeningNote('')
       setJustClosedShift(null)
       notifySuccess(`Зміну відкрито. Готівки в касі: ${formatPosMoney(openingCashNum)} ₴.`)
@@ -466,10 +468,10 @@ export function PosShiftAndCashModal({
     }
   }
 
-  const scopedState = state && state.liveReport.orgId === activeOrgId ? state : null
+  const scopedState = state && state.orgId === activeOrgId ? state : null
 
   const handleCloseShift = async () => {
-    if (!scopedState?.currentShift || loading || shiftBusy || !canManageShift) return
+    if (!scopedState?.currentShift || closingCash === '' || loading || shiftBusy || !canManageShift) return
     setShiftBusy(true)
     setError('')
     try {
@@ -489,7 +491,7 @@ export function PosShiftAndCashModal({
       }
       setJustClosedShift(res.data)
       setClosingNote('')
-      notifySuccess(`Зміну закрито. Готівки в касі: ${formatPosMoney(res.data.closingCash ?? 0)} ₴.`)
+      notifySuccess(res.data.closingCash == null ? 'Зміну закрито.' : `Зміну закрито. Готівки в касі: ${formatPosMoney(res.data.closingCash)} ₴.`)
       onChanged()
       await loadState()
     } finally {
@@ -658,7 +660,7 @@ export function PosShiftAndCashModal({
     }
   }
 
-  const liveReport = scopedState?.liveReport ?? null
+  const liveReport = isSuperuser ? scopedState?.liveReport ?? null : null
   const report = xAllOrgs || xDay ? xReport : (xReport ?? liveReport)
   const currentShift = scopedState?.currentShift ?? null
   const liveDiff = currentShift && liveReport
@@ -704,7 +706,7 @@ export function PosShiftAndCashModal({
           onChange={(v) => handleTabChange(v as ShiftModalTab)}
           data={[
             { value: 'shift', label: currentShift ? 'Зміна і закриття' : 'Відкрити зміну' },
-            { value: 'xreport', label: 'Підсумок за зміну' },
+            ...(isSuperuser ? [{ value: 'xreport', label: 'Підсумок за зміну' }] : []),
             { value: 'cash', label: 'Покласти / Забрати' },
           ]}
         />
@@ -733,11 +735,11 @@ export function PosShiftAndCashModal({
         {/* TAB 1: SHIFT OPEN / CLOSE WITH CASH BALANCES */}
         {tab === 'shift' ? (
           <Stack gap="xs">
-            {justClosedShift ? (
+            {isSuperuser && justClosedShift ? (
               <Alert color="brand" variant="light" title="Зміну закрито">
                 <Stack gap={6}>
                   <Text size="xs">
-                    Було на початку: <strong>{formatPosMoney(justClosedShift.openingCash)} ₴</strong> ·
+                    Було на початку: <strong>{formatPosMoney(justClosedShift.openingCash ?? 0)} ₴</strong> ·
                     Мало бути: <strong>{formatPosMoney(justClosedShift.expectedClosingCash ?? 0)} ₴</strong> ·
                     Перераховано: <strong>{formatPosMoney(justClosedShift.closingCash ?? 0)} ₴</strong> ·
                     Різниця: <strong>{(justClosedShift.cashDifference ?? 0) >= 0 ? '+' : ''}{formatPosMoney(justClosedShift.cashDifference ?? 0)} ₴</strong>
@@ -763,7 +765,7 @@ export function PosShiftAndCashModal({
                     <IconLockOpen size={15} className="pos-row-icon" />
                     <Text fw={700} size="xs">Відкриття касової зміни</Text>
                   </Group>
-                  {scopedState?.cashAccountCurrentBalance != null ? (
+                  {isSuperuser && scopedState?.cashAccountCurrentBalance != null ? (
                     <Text size="xs" c="dimmed">
                       За програмою в касі зараз: <strong>{formatPosMoney(scopedState.cashAccountCurrentBalance)} ₴</strong>
                     </Text>
@@ -919,10 +921,10 @@ export function PosShiftAndCashModal({
                       color="orange"
                       leftSection={<IconLock size={14} />}
                       loading={shiftBusy}
-                      disabled={!canManageShift || loading || !scopedState}
+                      disabled={!canManageShift || loading || !scopedState || closingCash === ''}
                       onClick={() => void handleCloseShift()}
                     >
-                      Закрити зміну ({formatPosMoney(closingCashNum)} ₴)
+                      Закрити зміну{closingCash === '' ? '' : ` (${formatPosMoney(closingCashNum)} ₴)`}
                     </Button>
                   </Group>
                 </Stack>
@@ -930,7 +932,7 @@ export function PosShiftAndCashModal({
             )}
 
             {/* Recent Closed Shifts */}
-            {scopedState && scopedState.recentClosedShifts.length > 0 ? (
+            {isSuperuser && scopedState && scopedState.recentClosedShifts.length > 0 ? (
               <div>
                 <Text size="xs" fw={700} c="dimmed" mb={6}>Останні закриті зміни</Text>
                 <Stack gap={6}>
@@ -941,7 +943,7 @@ export function PosShiftAndCashModal({
                           {formatPosDateTime(null, sh.openedAt)} → {formatPosDateTime(null, sh.closedAt)}
                         </Text>
                         <Text size="xs" c="dimmed">
-                          Початок: {formatPosMoney(sh.openingCash)} ₴ · Мало бути: {formatPosMoney(sh.expectedClosingCash ?? 0)} ₴ ·
+                          Початок: {formatPosMoney(sh.openingCash ?? 0)} ₴ · Мало бути: {formatPosMoney(sh.expectedClosingCash ?? 0)} ₴ ·
                           У касі: {formatPosMoney(sh.closingCash ?? 0)} ₴
                           {sh.cashDifference ? ` · Різниця ${(sh.cashDifference > 0 ? '+' : '')}${formatPosMoney(sh.cashDifference)} ₴` : ''}
                         </Text>
@@ -965,7 +967,7 @@ export function PosShiftAndCashModal({
         ) : null}
 
         {/* TAB 2: X-REPORT */}
-        {tab === 'xreport' ? (
+        {isSuperuser && tab === 'xreport' ? (
           <Stack gap="xs">
             <Group justify="space-between" align="flex-end" wrap="wrap" gap="xs">
               <Group gap="xs" align="flex-end">

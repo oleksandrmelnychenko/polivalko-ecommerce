@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace PoliValko.Infrastructure.Security.Permissions;
 
@@ -18,6 +20,12 @@ public interface IStaffAccessResolver
 
 public static class StaffAccessExtensions
 {
+    public static async Task<bool> IsStaffAdminAsync(this HttpContext http, CancellationToken ct)
+    {
+        var resolver = http.RequestServices.GetRequiredService<IStaffAccessResolver>();
+        return (await resolver.GetStaffAccessAsync(http.User, http.Items, ct))?.IsSuperuser == true;
+    }
+
     private const string ItemKey = "pv.staff-access";
 
     public static async Task<StaffAccess?> GetStaffAccessAsync(this IStaffAccessResolver resolver, ClaimsPrincipal user, IDictionary<object, object?>? items, CancellationToken ct)

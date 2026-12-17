@@ -15,13 +15,13 @@ internal static class ConsoleOrderEndpoints
     {
         var group = console.MapGroup("/orders").WithTags("Console").RequireStaff(PermissionKeys.OrdersView);
 
-        group.MapGet("/open-carts", ListOpenCarts.HandleAsync).WithName("ConsoleListOpenCarts")
+        group.MapGet("/open-carts", ListOpenCarts.HandleAsync).RequireAuthorization(StaffPolicies.Admin).WithName("ConsoleListOpenCarts")
             .WithSummary("Відкриті кошики покупців із поточними цінами й доступними залишками");
 
-        group.MapGet("/activity", ListShopActivity.HandleAsync).WithName("ConsoleListShopActivity")
+        group.MapGet("/activity", ListShopActivity.HandleAsync).RequireAuthorization(StaffPolicies.Admin).WithName("ConsoleListShopActivity")
             .WithSummary("Жива стрічка дій покупців на вітрині: додавання в кошик, порівняння, обране (лайки) і топ інтересу");
 
-        group.MapGet("/activity/stream", StreamShopActivity.HandleAsync)
+        group.MapGet("/activity/stream", StreamShopActivity.HandleAsync).RequireAuthorization(StaffPolicies.Admin)
             .WithName("ConsoleStreamShopActivity")
             .ExcludeFromDescription();
 

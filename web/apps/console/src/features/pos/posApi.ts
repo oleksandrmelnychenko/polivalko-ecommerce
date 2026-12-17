@@ -109,7 +109,7 @@ export type PosStoreShift = Omit<S['PosStoreShiftDto'], 'status' | 'closingRepor
 export type PosCounterpartyAccount = S['PosCounterpartyAccountDto']
 export type PosStoreShiftState = Omit<S['PosStoreShiftStateDto'], 'currentShift' | 'liveReport' | 'recentClosedShifts'> & {
   currentShift: PosStoreShift | null
-  liveReport: PosXReport
+  liveReport: PosXReport | null
   recentClosedShifts: PosStoreShift[]
 }
 export type PosSalesSearchPage = S['PosSalesSearchPageDto']

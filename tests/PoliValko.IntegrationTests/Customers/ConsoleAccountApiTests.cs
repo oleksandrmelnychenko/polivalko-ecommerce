@@ -33,7 +33,9 @@ public sealed class ConsoleAccountApiTests(ApiFactory api)
         row.Name.ShouldBe("Ірина Кабінетна");
         row.EmailConfirmed.ShouldBeFalse();
         row.LockedOut.ShouldBeFalse();
-        row.OrdersCount.ShouldBe(1);
+        row.OrdersCount.ShouldBeNull();
+        using var admin = await Staff.AdminAsync(api);
+        (await admin.ReadAsync<PagedResponse<ConsoleAccountDto>>($"{Url}?q={Uri.EscapeDataString(email)}")).Items.ShouldHaveSingleItem().OrdersCount.ShouldBe(1);
         (await manager.ReadAsync<PagedResponse<ConsoleAccountDto>>($"{Url}?q=Кабінетна&status=unconfirmed&pageSize=100")).Items.Select(a => a.Id).ShouldContain(me.Id);
         (await manager.ReadAsync<PagedResponse<ConsoleAccountDto>>($"{Url}?q={Uri.EscapeDataString(email)}&status=confirmed")).Items.ShouldBeEmpty();
 

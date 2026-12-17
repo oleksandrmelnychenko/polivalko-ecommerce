@@ -42,7 +42,7 @@ export function OrdersPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const backTo = `/sales/orders${location.search}`
-  const { can } = usePermissions()
+  const { can, isSuperuser } = usePermissions()
   const { state, params, update, reset } = useOrdersState()
   const listQuery = useMemo(() => toListQuery(state), [state])
   const countsQuery = useMemo(() => toApiFilters(state), [state])
@@ -206,29 +206,31 @@ export function OrdersPage() {
                   : 'Дозакупівля'}
               </Button>
             </Tooltip>
-            <Menu position="bottom-end" shadow="md">
-              <Menu.Target>
-                <Button
-                  radius="xl"
-                  variant="default"
-                  loading={exporting}
-                  leftSection={<IconDots size={16} />}
-                  rightSection={<IconChevronDown size={15} />}
-                >
-                  Ще
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item leftSection={<IconShoppingCart size={15} />} onClick={() => setShowCarts(true)}>
-                  Відкриті кошики
-                </Menu.Item>
-                {can(PermissionKeys.Orders.Export) ? (
-                  <Menu.Item leftSection={<IconDownload size={15} stroke={1.8} />} disabled={exporting} onClick={() => void exportCsv()}>
-                    Експорт у CSV
+            {isSuperuser && (
+              <Menu position="bottom-end" shadow="md">
+                <Menu.Target>
+                  <Button
+                    radius="xl"
+                    variant="default"
+                    loading={exporting}
+                    leftSection={<IconDots size={16} />}
+                    rightSection={<IconChevronDown size={15} />}
+                  >
+                    Ще
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item leftSection={<IconShoppingCart size={15} />} onClick={() => setShowCarts(true)}>
+                    Відкриті кошики
                   </Menu.Item>
-                ) : null}
-              </Menu.Dropdown>
-            </Menu>
+                  {can(PermissionKeys.Orders.Export) ? (
+                    <Menu.Item leftSection={<IconDownload size={15} stroke={1.8} />} disabled={exporting} onClick={() => void exportCsv()}>
+                      Експорт у CSV
+                    </Menu.Item>
+                  ) : null}
+                </Menu.Dropdown>
+              </Menu>
+            )}
             <Can permission={PermissionKeys.Orders.ChangeStatus}>
               <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreatingOrder(true)}>
                 Нове замовлення
@@ -237,7 +239,7 @@ export function OrdersPage() {
           </>
         }
       />
-      {showCarts && <OpenCarts onClose={() => setShowCarts(false)} />}
+      {isSuperuser && showCarts && <OpenCarts onClose={() => setShowCarts(false)} />}
       {creatingOrder && (
         <CreateOrderModal
           close={() => setCreatingOrder(false)}

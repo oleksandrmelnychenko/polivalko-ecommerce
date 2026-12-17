@@ -1,3 +1,4 @@
+using PoliValko.Infrastructure.Security.Permissions;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -23,6 +24,7 @@ internal static class ListAccounts
     public static async Task<Results<Ok<PagedResponse<ConsoleAccountDto>>, ValidationProblem>> HandleAsync(
         [AsParameters] ConsoleAccountQuery query,
         PoliValkoDbContext db,
+        HttpContext http,
         ICustomerOrderHistory orders,
         TimeProvider time,
         CancellationToken ct)
@@ -82,8 +84,8 @@ internal static class ListAccounts
         };
 
         var rows = await sorted.Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
-        var counts = await orders.CountOrdersAsync(rows.Select(r => r.Id).ToList(), ct);
-        var items = rows.Select(c => ConsoleAccountMapping.ToDto(c, counts.GetValueOrDefault(c.Id), now)).ToList();
+        var counts = await http.IsStaffAdminAsync(ct) ? await orders.CountOrdersAsync(rows.Select(r => r.Id).ToList(), ct) : null;
+        var items = rows.Select(c => ConsoleAccountMapping.ToDto(c, counts?.GetValueOrDefault(c.Id), now)).ToList();
         return TypedResults.Ok(PagedResponse<ConsoleAccountDto>.Create(items, page, total));
     }
 

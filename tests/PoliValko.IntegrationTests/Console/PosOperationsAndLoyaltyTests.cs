@@ -63,7 +63,16 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             openedShiftState.CurrentShift!.Id.ShouldBe(shiftId);
             openedShiftState.CurrentShift.Status.ShouldBe("open");
             openedShiftState.CurrentShift.OpeningCash.ShouldBe(500m);
-            openedShiftState.LiveReport.ExpectedCashInDrawer.ShouldBe(500m);
+            openedShiftState.LiveReport.ShouldNotBeNull().ExpectedCashInDrawer.ShouldBe(500m);
+            using var manager = await Staff.ManagerAsync(api);
+            var stateUrl = $"{PosRoot}/store-shift?orgId={orgId}&storeId={storeId}&registerId={regId}";
+            var restricted = await manager.ReadAsync<PosStoreShiftStateDto>(stateUrl);
+            restricted.CurrentShift.ShouldNotBeNull().Id.ShouldBe(shiftId);
+            restricted.CurrentShift.OpeningCash.ShouldBeNull();
+            restricted.LiveReport.ShouldBeNull();
+            restricted.CashAccountCurrentBalance.ShouldBeNull();
+            restricted.SuggestedOpeningCash.ShouldBeNull();
+            restricted.RecentClosedShifts.ShouldBeEmpty();
 
             // Duplicate open shift on same register/store returns 409 Conflict.
             var dupShiftResp = await admin.PostAsJsonAsync($"{PosRoot}/store-shift/open",
@@ -100,7 +109,7 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
 
             // 5. Credit/debt sale for registered client: 2 x 500 = 1000, 10% discount => 900 total; 200 cash prepay + 700 debt, NO fiscal receipt.
             var debtSaleId = Guid.NewGuid();
-            var debtSale = await (await admin.PostAsJsonAsync($"{PosRoot}/sales",
+            var debtSale = await (await manager.PostAsJsonAsync($"{PosRoot}/sales",
                 new CreatePosSaleRequest(
                     debtSaleId, regId, storeId,
                     [new PosSaleLineRequest(product.Id, 2m, 500m)],
@@ -119,7 +128,8 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             debtSale.FiscalReceipt.ShouldBeNull();
 
             // Verify debtor appears in /pos/debts and /pos/debts/{clientId}.
-            var debtors = await admin.ReadAsync<List<PosDebtorDto>>($"{PosRoot}/debts?q={Uri.EscapeDataString(suffix)}");
+            (await manager.ReadAsync<List<PosDebtorDto>>($"{PosRoot}/debts")).ShouldBeEmpty();
+            var debtors = await manager.ReadAsync<List<PosDebtorDto>>($"{PosRoot}/debts?q={Uri.EscapeDataString(suffix)}");
             var debtor = debtors.ShouldHaveSingleItem();
             debtor.PartnerId.ShouldBe(clientId);
             debtor.TotalDebt.ShouldBe(700m);
@@ -273,8 +283,16 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             certSalesSearch.Items.ShouldContain(s => s.DocumentId == certSaleId && s.GiftCertificateAmount == 500m);
 
             // 11. Close Store Shift with actual cash 1495 UAH (-5 UAH shortage) and verify closing snapshot.
-            var closedShift = await (await admin.PostAsJsonAsync($"{PosRoot}/store-shift/close",
-                new ClosePosStoreShiftRequest(shiftId, ClosingCash: 1495m, ClosingNote: "Нестача 5 грн", CloseCheckboxShift: true), Ct))
+            var close = new ClosePosStoreShiftRequest(shiftId, ClosingCash: 1495m, ClosingNote: "Нестача 5 грн", CloseCheckboxShift: true);
+            var closedForManager = await (await manager.PostAsJsonAsync($"{PosRoot}/store-shift/close", close, Ct))
+                .ReadAsync<PosStoreShiftDto>();
+            closedForManager.Status.ShouldBe("closed");
+            closedForManager.OpeningCash.ShouldBeNull();
+            closedForManager.ClosingCash.ShouldBeNull();
+            closedForManager.ExpectedClosingCash.ShouldBeNull();
+            closedForManager.CashDifference.ShouldBeNull();
+            closedForManager.ClosingReport.ShouldBeNull();
+            var closedShift = await (await admin.PostAsJsonAsync($"{PosRoot}/store-shift/close", close, Ct))
                 .ReadAsync<PosStoreShiftDto>();
 
             closedShift.Status.ShouldBe("closed");
@@ -284,7 +302,8 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             closedShift.ClosingReport.ShouldNotBeNull();
 
             // Verify next suggested opening cash equals previous closing cash (1495).
-            var afterCloseState = await admin.ReadAsync<PosStoreShiftStateDto>($"{PosRoot}/store-shift?orgId={orgId}&storeId={storeId}&registerId={regId}");
+            var afterCloseState = await admin.ReadAsync<PosStoreShiftStateDto>(stateUrl);
+            (await manager.ReadAsync<PosStoreShiftStateDto>(stateUrl)).RecentClosedShifts.ShouldBeEmpty();
             afterCloseState.CurrentShift.ShouldBeNull();
             afterCloseState.SuggestedOpeningCash.ShouldBe(1495m);
             afterCloseState.RecentClosedShifts.ShouldContain(s => s.Id == shiftId);
@@ -644,7 +663,7 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
 
             var state = await admin.ReadAsync<PosStoreShiftStateDto>($"{PosRoot}/store-shift?orgId={orgId}&storeId={storeId}");
             state.CurrentShift.ShouldNotBeNull();
-            var live = state.LiveReport;
+            var live = state.LiveReport.ShouldNotBeNull();
             live.ShiftId.ShouldBe(shiftId);
             live.OpeningCash.ShouldBe(1000m);
             live.SalesCount.ShouldBe(1);             // excludes preShiftRecId (999), includes postShiftRecId (500)

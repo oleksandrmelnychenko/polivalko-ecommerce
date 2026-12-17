@@ -7,7 +7,7 @@ public sealed record SearchOrderHitDto(string Number, string CustomerName, strin
 
 public sealed record SearchProductHitDto(Guid Id, string Name, string Sku, string? ImageUrl, MoneyDto Price, bool IsVisible);
 
-public sealed record SearchCustomerHitDto(string Phone, string Name, int Orders);
+public sealed record SearchCustomerHitDto(string Phone, string Name, int? Orders);
 
 public sealed record SearchCategoryHitDto(
     Guid Id,

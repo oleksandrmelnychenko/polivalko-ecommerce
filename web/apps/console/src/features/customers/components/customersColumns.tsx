@@ -4,7 +4,7 @@ import { Money, NumberValue } from '@/shared/ui/Money'
 import { SplitAvatar } from '@/shared/ui/split/SplitAvatar'
 import type { Customer } from '../api/customersApi'
 
-export function customersColumns(select: (row: Customer) => void, compact: boolean): DataTableColumn<Customer>[] {
+export function customersColumns(select: (row: Customer) => void, compact: boolean, showTotals: boolean): DataTableColumn<Customer>[] {
   const columns: DataTableColumn<Customer>[] = [
     {
       id: 'customer',
@@ -33,13 +33,13 @@ export function customersColumns(select: (row: Customer) => void, compact: boole
     {
       id: 'totalSpent',
       header: 'Сума покупок',
-      accessor: (row) => Number(row.totalSpent.value),
+      accessor: (row) => Number(row.totalSpent?.value),
       enableSorting: true,
       sortDescFirst: true,
       align: 'right',
       numeric: true,
       width: compact ? 116 : 140,
-      cell: (row) => <Money value={row.totalSpent} />,
+      cell: (row) => row.totalSpent && <Money value={row.totalSpent} />,
     },
     {
       id: 'orders',
@@ -50,7 +50,7 @@ export function customersColumns(select: (row: Customer) => void, compact: boole
       align: 'right',
       numeric: true,
       width: 120,
-      cell: (row) => <NumberValue value={row.orders} />,
+      cell: (row) => row.orders == null ? null : <NumberValue value={row.orders} />,
     },
     {
       id: 'lastOrder',
@@ -62,5 +62,6 @@ export function customersColumns(select: (row: Customer) => void, compact: boole
       cell: (row) => <span className="app-split-item-meta">{shortWhen(row.lastOrderAt)}</span>,
     },
   ]
+  if (!showTotals) return columns.filter(column => column.id === 'customer' || (!compact && (column.id === 'phone' || column.id === 'lastOrder')))
   return compact ? columns.filter((column) => column.id === 'customer' || column.id === 'totalSpent') : columns
 }

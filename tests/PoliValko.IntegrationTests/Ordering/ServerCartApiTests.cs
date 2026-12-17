@@ -31,14 +31,16 @@ public sealed class ServerCartApiTests(ApiFactory api)
         (await shopper.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         await api.WithDbAsync(db => db.Set<ProductStock>().Where(s => s.ProductId == product.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.Quantity, 3m), Ct));
-        var result = await manager.ReadAsync<PagedResponse<ConsoleOpenCart>>(path);
+        (await manager.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var admin = await Staff.AdminAsync(api);
+        var result = await admin.ReadAsync<PagedResponse<ConsoleOpenCart>>(path);
         var row = result.Items.Single(c => c.Id == cart.Id);
         row.IsGuest.ShouldBeTrue();
         row.Items.ShouldHaveSingleItem().InStock.ShouldBeTrue();
         row.Subtotal.ShouldBe(MoneyDto.Hryvnia(170m));
         var checkout = new CartCheckoutRequest(cart.Id, cart.Revision, CheckoutApiTests.Order(product.Id, 2, "170.00", CheckoutApiTests.UniquePhone()));
         var order = await (await shopper.PostJsonAsync("/api/v1/cart/checkout", checkout)).ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
-        (await manager.ReadAsync<PagedResponse<ConsoleOpenCart>>(path)).Items.Any(c => c.Id == cart.Id).ShouldBeFalse();
+        (await admin.ReadAsync<PagedResponse<ConsoleOpenCart>>(path)).Items.Any(c => c.Id == cart.Id).ShouldBeFalse();
         (await manager.GetAsync($"/api/v1/console/orders/{order.Number}", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

@@ -177,7 +177,9 @@ public sealed class ConsoleOrderApiTests(ApiFactory api)
         var created = await TestOrders.PlaceAsync(api, product.Id, 1, 899m, CheckoutApiTests.UniquePhone());
         var manager = await Staff.ManagerAsync(api);
 
-        var response = await manager.GetAsync($"/api/v1/console/orders/export?q={created.Number}&status=new", Ct);
+        (await manager.GetAsync("/api/v1/console/orders/export", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var admin = await Staff.AdminAsync(api);
+        var response = await admin.GetAsync($"/api/v1/console/orders/export?q={created.Number}&status=new", Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("text/csv");
@@ -193,7 +195,7 @@ public sealed class ConsoleOrderApiTests(ApiFactory api)
         row.ShouldContain(";Олена Тестова;");
         row.ShouldEndWith(";Нове;Оплата під час отримання;Післяплата;Нова пошта;1;899,00;0,00");
 
-        var invalid = await manager.GetAsync("/api/v1/console/orders/export?sort=random", Ct);
+        var invalid = await admin.GetAsync("/api/v1/console/orders/export?sort=random", Ct);
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 

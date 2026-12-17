@@ -20,6 +20,34 @@ runInThisContext(`(exports, require) => { ${js}\n }`)(model, fakeRequire)
 
 const { NAV_SECTIONS, findActive, isNavItemAllowed, matchesPath } = model
 
+test('old staff grants only expose operational sections, including on the shared mobile menu', () => {
+  const compile = (path) => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const keys = {}
+  const permissions = {}
+  runInThisContext(`(exports) => { ${compile('../../../shared/auth/permissionKeys.ts')}\n }`)(keys)
+  runInThisContext(`(exports, require) => { ${compile('../../../shared/auth/permissions.ts')}\n }`)(permissions, () => keys)
+  const actual = {}
+  runInThisContext(`(exports, require) => { ${js}\n }`)(actual, (id) =>
+    id === '@/shared/auth/permissionKeys' ? keys : fakeRequire(id),
+  )
+  const legacy = { isSuperuser: false, permissionKeys: keys.PERMISSION_KEYS }
+  const visible = (user) => actual.NAV_SECTIONS.flatMap((section) => section.items)
+    .filter((item) => actual.isNavItemAllowed(item, (key) => permissions.hasPermission(key, user)))
+    .map((item) => item.path)
+  const staff = visible(legacy)
+  const admin = visible({ isSuperuser: true, permissionKeys: [] })
+  for (const path of ['/sales/pos', '/sales/orders', '/catalog/products', '/sales/customers']) {
+    assert.ok(staff.includes(path), path)
+  }
+  for (const path of ['/', '/analytics/business', '/analytics/products', '/analytics/reports',
+    '/sales/activity', '/catalog/prices', '/warehouse/incoming', '/finance/accounts', '/finance/expenses']) {
+    assert.ok(admin.includes(path), path)
+    assert.ok(!staff.includes(path), path)
+  }
+})
+
 test('places partners section between warehouse and finance and renames warehouse suppliers to Закупівлі', () => {
   const ids = NAV_SECTIONS.map((s) => s.id)
   const warehouseIdx = ids.indexOf('warehouse')
@@ -95,7 +123,7 @@ test('exposes distinct sidebar entries for returns, warehouse operations, balanc
   assert.ok(returnsIdx >= 0)
   assert.equal(webReturnsIdx, returnsIdx + 1)
   assert.equal(sales.items[returnsIdx].label, 'Повернення покупців')
-  assert.equal(sales.items[returnsIdx].permissionKey, 'Accounting.View')
+  assert.equal(sales.items[returnsIdx].permissionKey, 'Finance.ViewAccounts')
   assert.equal(sales.items[returnsIdx].alsoAllowedBy, undefined)
   assert.equal(sales.items[webReturnsIdx].path, '/sales/web-returns')
   assert.equal(sales.items[webReturnsIdx].permissionKey, 'Orders.View')
@@ -227,10 +255,11 @@ test('places Звірка цін right under prices in catalog navigation with e
   assert.equal(benchIdx, pricesIdx + 1)
   const item = catalog.items[benchIdx]
   assert.equal(item.label, 'Звірка цін')
-  assert.equal(item.permissionKey, 'Catalog.RunImport')
-  assert.deepEqual(item.alsoAllowedBy, ['Catalog.EditProducts'])
-  assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.RunImport'), true)
-  assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.EditProducts'), true)
+  assert.equal(item.permissionKey, 'Analytics.ViewProducts')
+  assert.equal(item.alsoAllowedBy, undefined)
+  assert.equal(isNavItemAllowed(item, (key) => key === 'Analytics.ViewProducts'), true)
+  assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.RunImport'), false)
+  assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.EditProducts'), false)
   assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.ViewProducts'), false)
 
   const active = findActive(NAV_SECTIONS, '/catalog/price-benchmarks', '?workspace=abc')

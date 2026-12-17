@@ -23,22 +23,21 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
     [Fact]
     public async Task Dashboard_shows_every_kyiv_day_and_counts_a_confirmed_order_while_excluding_unconfirmed()
     {
-        var manager = await Staff.ManagerAsync(api);
         var admin = await Staff.AdminAsync(api);
-        var before = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
+        var before = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
         var product = await api.AddProductAsync("ruchnyi-instrument", "Мотика для зведення", 731m, stock: 5);
 
         var placed = await TestOrders.PlaceAsync(api, product.Id, 2, 731m, CheckoutApiTests.UniquePhone());
 
         // New (unconfirmed) order is shown in ByStatus but excluded from recognized Orders and Revenue.
-        var whileNew = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
+        var whileNew = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
         whileNew.Current.Orders.ShouldBe(before.Current.Orders);
         Amount(whileNew.Current.Revenue).ShouldBe(Amount(before.Current.Revenue));
         whileNew.ByStatus.ShouldContain(s => s.Status == OrderStatus.New);
 
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{placed.Number}/status", new { status = "confirmed" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var after = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
+        var after = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
         after.Days.ShouldBe(30);
         after.ByDay.Count.ShouldBe(30);
         after.ByDay[^1].Date.ShouldBe(KyivToday);
@@ -54,11 +53,11 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         after.LowStock.Count.ShouldBeLessThanOrEqualTo(8);
         after.LowStock.ShouldAllBe(p => p.Stock <= 3);
 
-        var week = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard?days=7");
+        var week = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard?days=7");
         week.ByDay.Count.ShouldBe(7);
         week.ByDay[^1].Date.ShouldBe(KyivToday);
 
-        var invalid = await manager.GetAsync("/api/v1/console/dashboard?days=5", Ct);
+        var invalid = await admin.GetAsync("/api/v1/console/dashboard?days=5", Ct);
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await invalid.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("days");
     }
@@ -66,16 +65,15 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
     [Fact]
     public async Task Cancelled_orders_are_reported_apart_from_orders_buyers_and_deliveries()
     {
-        var manager = await Staff.ManagerAsync(api);
         var admin = await Staff.AdminAsync(api);
-        var before = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
+        var before = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
         var product = await api.AddProductAsync("ruchnyi-instrument", "Сапа для скасування", 500m, stock: 9);
         var kept = await TestOrders.PlaceAsync(api, product.Id, 2, 500m, CheckoutApiTests.UniquePhone());
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{kept.Number}/status", new { status = "confirmed" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         var dropped = await TestOrders.PlaceAsync(api, product.Id, 1, 500m, CheckoutApiTests.UniquePhone());
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{dropped.Number}/status", new { status = "cancelled" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var after = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
+        var after = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard");
         after.Current.Orders.ShouldBe(before.Current.Orders + 1);
         after.Current.Cancelled.ShouldBe(before.Current.Cancelled + 1);
         after.Current.Customers.ShouldBe(before.Current.Customers + 1);
@@ -89,7 +87,7 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
     [Fact]
     public async Task Unpaid_orders_are_excluded_from_top_products_and_refunds_are_attributed_by_completed_date()
     {
-        var manager = await Staff.ManagerAsync(api);
+        var admin = await Staff.AdminAsync(api);
         var product = await api.AddProductAsync("ruchnyi-instrument", "Неоплачений товар дашборду", 1200m, stock: 9);
         var unpaidBody = CheckoutApiTests.Order(product.Id, 2, "2400.00", CheckoutApiTests.UniquePhone()) with
         {
@@ -101,7 +99,7 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
             KyivTime.StartOfDay(KyivToday.AddDays(-1)), KyivTime.StartOfDay(KyivToday.AddDays(1)), int.MaxValue, Ct));
         top.ShouldNotContain(p => p.ProductId == product.Id);
 
-        var before = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard?days=30");
+        var before = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard?days=30");
         var olderProduct = await api.AddProductAsync("ruchnyi-instrument", "Товар старого замовлення", 400m, stock: 5);
         var olderOrder = await TestOrders.PlaceAsync(api, olderProduct.Id, 1, 400m, CheckoutApiTests.UniquePhone());
         await api.WithDbAsync(async db =>
@@ -127,7 +125,7 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
             return await db.SaveChangesAsync(Ct);
         });
 
-        var after = await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard?days=30");
+        var after = await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard?days=30");
         Amount(after.Current.Revenue).ShouldBe(Amount(before.Current.Revenue) - 400m);
         Amount(after.ByDay[^1].Revenue).ShouldBe(Amount(before.ByDay[^1].Revenue) - 400m);
     }
@@ -135,7 +133,6 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
     [Fact]
     public async Task Top_products_show_sales_after_itemized_refunds()
     {
-        var manager = await Staff.ManagerAsync(api);
         var admin = await Staff.AdminAsync(api);
         var kept = await api.AddProductAsync("ruchnyi-instrument", "Мотоблок для рейтингу", 49000m, stock: 9);
         var returned = await api.AddProductAsync("ruchnyi-instrument", "Мотоблок повернений", 48000m, stock: 9);
@@ -164,13 +161,13 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         row.Revenue.ShouldBe(49000m);
         top.ShouldNotContain(p => p.ProductId == returned.Id);
         top.Select(p => p.Revenue).ShouldBeInOrder(SortDirection.Descending);
-        (await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard")).TopProducts.ShouldNotContain(p => p.ProductId == returned.Id);
+        (await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard")).TopProducts.ShouldNotContain(p => p.ProductId == returned.Id);
     }
 
     [Fact]
     public async Task Low_stock_lists_visible_products_with_a_few_units_left_after_reservations()
     {
-        var manager = await Staff.ManagerAsync(api);
+        var admin = await Staff.AdminAsync(api);
         var few = await api.AddProductAsync("hospodarchi-tovary", "Лійка, остання", 120m, stock: 1);
         var soldOut = await api.AddProductAsync("hospodarchi-tovary", "Лійка розпродана", 120m, stock: 0);
         var reserved = await api.AddProductAsync("hospodarchi-tovary", "Лійка в резерві", 120m, stock: 5);
@@ -183,28 +180,28 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         low.Single(p => p.Id == reserved.Id).Stock.ShouldBe(1);
         low.ShouldNotContain(p => p.Id == soldOut.Id);
         low.Select(p => p.Stock).ShouldBeInOrder();
-        (await manager.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard")).LowStock.ShouldAllBe(p => p.Stock > 0 && p.Stock <= 3);
+        (await admin.ReadAsync<ConsoleDashboardDto>("/api/v1/console/dashboard")).LowStock.ShouldAllBe(p => p.Stock > 0 && p.Stock <= 3);
 
-        (await ListProductsAsync(manager, reserved.Sku, "low")).ShouldHaveSingleItem().Id.ShouldBe(reserved.Id);
-        (await ListProductsAsync(manager, reserved.Sku, "in")).ShouldHaveSingleItem();
-        (await ListProductsAsync(manager, soldOut.Sku, "out")).ShouldHaveSingleItem().Id.ShouldBe(soldOut.Id);
-        (await ListProductsAsync(manager, soldOut.Sku, "low")).ShouldBeEmpty();
+        (await ListProductsAsync(admin, reserved.Sku, "low")).ShouldHaveSingleItem().Id.ShouldBe(reserved.Id);
+        (await ListProductsAsync(admin, reserved.Sku, "in")).ShouldHaveSingleItem();
+        (await ListProductsAsync(admin, soldOut.Sku, "out")).ShouldHaveSingleItem().Id.ShouldBe(soldOut.Id);
+        (await ListProductsAsync(admin, soldOut.Sku, "low")).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task Boundary_date_inputs_return_bad_request_instead_of_server_error()
     {
-        var manager = await Staff.ManagerAsync(api);
+        var admin = await Staff.AdminAsync(api);
 
-        var minDate = await manager.GetAsync("/api/v1/console/dashboard?from=0001-01-01&to=0001-01-01&compare=yoy", Ct);
+        var minDate = await admin.GetAsync("/api/v1/console/dashboard?from=0001-01-01&to=0001-01-01&compare=yoy", Ct);
         minDate.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await minDate.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("from");
 
-        var maxDate = await manager.GetAsync("/api/v1/console/dashboard?from=9999-12-31&to=9999-12-31", Ct);
+        var maxDate = await admin.GetAsync("/api/v1/console/dashboard?from=9999-12-31&to=9999-12-31", Ct);
         maxDate.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await maxDate.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("from");
 
-        var maxCompare = await manager.GetAsync("/api/v1/console/dashboard?from=2026-01-01&to=2026-01-07&compare=custom&compareFrom=9999-12-31&compareTo=9999-12-31", Ct);
+        var maxCompare = await admin.GetAsync("/api/v1/console/dashboard?from=2026-01-01&to=2026-01-07&compare=custom&compareFrom=9999-12-31&compareTo=9999-12-31", Ct);
         maxCompare.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await maxCompare.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("compareFrom");
     }

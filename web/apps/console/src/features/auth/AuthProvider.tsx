@@ -42,12 +42,17 @@ async function fetchSession(): Promise<Fetched> {
   }
 }
 
+function accessKey(me: StaffMe, permissions: MyPermissions) {
+  return JSON.stringify([me.id, permissions.roleId, permissions.isSuperuser, permissions.permissionKeys])
+}
+
 export function AuthProvider({ children }: PropsWithChildren) {
   const location = useLocation()
   const [session, setSession] = useState<Session>(LOADING)
   const [attempt, setAttempt] = useState<number | null>(0)
   const lastRefresh = useRef(0)
   const generation = useRef(0)
+  const currentAccess = useRef<string | null>(null)
 
   const loadSession = useCallback(async () => {
     generation.current += 1
@@ -66,6 +71,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
       clearApiCache()
       setSession(ANONYMOUS)
       return
+    }
+    const access = accessKey(next.me, next.permissions)
+    if (currentAccess.current !== access) {
+      clearApiCache()
+      forgetCsrf()
+      currentAccess.current = access
     }
     setSession({ status: 'authenticated', me: next.me, permissions: next.permissions, reconnecting: false })
   }, [])
@@ -122,6 +133,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       if (permissions) {
         lastRefresh.current = Date.now()
         setAttempt(null)
+        currentAccess.current = accessKey(data, permissions)
         setSession({ status: 'authenticated', me: data, permissions, reconnecting: false })
       } else {
         setSession(RECONNECTING)
@@ -167,5 +179,5 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [hasPermission, loadSession, login, logout, permissions, session.me, session.reconnecting, session.status],
   )
 
-  return <AuthContext value={value}>{children}</AuthContext>
+  return <AuthContext key={session.me && permissions ? accessKey(session.me, permissions) : undefined} value={value}>{children}</AuthContext>
 }

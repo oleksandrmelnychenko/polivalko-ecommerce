@@ -99,7 +99,7 @@ export function AccountDetailPane({ id, canManage, canViewOrders, pending, setPe
           </div>
         </div>
 
-        <dl className="app-split-stats">
+        {data.ordersCount != null && <dl className="app-split-stats">
           <div>
             <dt>Замовлень</dt>
             <dd>{data.ordersCount}</dd>
@@ -112,7 +112,7 @@ export function AccountDetailPane({ id, canManage, canViewOrders, pending, setPe
             <dt>Адрес</dt>
             <dd>{data.addresses.length}</dd>
           </div>
-        </dl>
+        </dl>}
 
         {canManage ? (
           <div className="app-split-bar">

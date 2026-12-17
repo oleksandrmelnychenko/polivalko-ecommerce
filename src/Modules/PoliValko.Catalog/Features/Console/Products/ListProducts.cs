@@ -5,6 +5,7 @@ using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Text.Search;
 using PoliValko.SharedKernel;
 
@@ -15,10 +16,12 @@ internal static class ListProducts
     public static async Task<Results<Ok<PagedResponse<ConsoleProductListItemDto>>, ValidationProblem>> HandleAsync(
         [AsParameters] ConsoleProductQuery query,
         PoliValkoDbContext db,
+        HttpContext http,
         CatalogSearchIndex searchIndex,
         TimeProvider time,
         CancellationToken ct)
     {
+        var showCost = await http.IsStaffAdminAsync(ct);
         var now = time.GetUtcNow();
         var archived = query.Archived == true;
         var hasQuery = !string.IsNullOrWhiteSpace(query.Q);
@@ -72,7 +75,7 @@ internal static class ListProducts
             case "sale":
                 products = products.Where(p => p.Price.Amount > 0m && p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount);
                 break;
-            case "below_cost":
+            case "below_cost" when showCost:
             {
                 var belowCostIds = db.Database.SqlQuery<Guid>($"""
                     SELECT pp.product_id AS "Value"
@@ -225,7 +228,7 @@ internal static class ListProducts
         if (sort == ConsoleProductSort.Relevance && rankedIds is not null)
         {
             var pageIds = rankedIds.Skip(page.Skip).Take(page.PageSize).ToList();
-            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, rankedIds.Count, page, now, ct));
+            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, rankedIds.Count, page, now, showCost, ct));
         }
 
         if (sort is ConsoleProductSort.CodeAsc or ConsoleProductSort.CodeDesc
@@ -239,7 +242,7 @@ internal static class ListProducts
                 ? keys.ThenByDescending(k => k.Value, UkrainianSort.NaturalIgnoreCase)
                 : keys.ThenBy(k => k.Value, UkrainianSort.NaturalIgnoreCase);
             var pageIds = ordered.ThenBy(k => k.Id).Skip(page.Skip).Take(page.PageSize).Select(k => k.Id).ToList();
-            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, identifiers.Count, page, now, ct));
+            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, identifiers.Count, page, now, showCost, ct));
         }
 
         // Ukrainian natural collation sorts (Name, Category, Visible)
@@ -292,7 +295,7 @@ internal static class ListProducts
             };
 
             var pageIds = orderedIds.Skip(page.Skip).Take(page.PageSize).ToList();
-            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, keys.Count, page, now, ct));
+            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, keys.Count, page, now, showCost, ct));
         }
 
         // Database numeric / timestamp sorts — all with deterministic Id tie-breaker
@@ -320,7 +323,7 @@ internal static class ListProducts
         };
 
         var sqlPageIds = await orderedQuery.Skip(page.Skip).Take(page.PageSize).Select(p => p.Id).ToListAsync(ct);
-        return TypedResults.Ok(await LoadOrderedPageAsync(db, sqlPageIds, total, page, now, ct));
+        return TypedResults.Ok(await LoadOrderedPageAsync(db, sqlPageIds, total, page, now, showCost, ct));
     }
 
     private static async Task<PagedResponse<ConsoleProductListItemDto>> LoadOrderedPageAsync(
@@ -329,6 +332,7 @@ internal static class ListProducts
         int total,
         PageRequest page,
         DateTimeOffset now,
+        bool showCost,
         CancellationToken ct)
     {
         if (pageIds.Count == 0)
@@ -340,7 +344,7 @@ internal static class ListProducts
             db,
             db.Set<Product>().AsNoTracking().Where(p => pageIds.Contains(p.Id)),
             now,
-            ct);
+            ct, showCost);
         var byId = projected.ToDictionary(item => item.Id);
         var orderedItems = pageIds.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
         return PagedResponse<ConsoleProductListItemDto>.Create(orderedItems, page, total);

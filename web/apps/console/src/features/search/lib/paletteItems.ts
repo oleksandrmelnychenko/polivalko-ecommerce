@@ -167,7 +167,7 @@ export function paletteGroups(
           icon: IconUser,
           title: customer.name,
           sub: customer.phone,
-          side: `${customer.orders} замовл.`,
+          side: customer.orders == null ? undefined : `${customer.orders} замовл.`,
         })),
       })
     }

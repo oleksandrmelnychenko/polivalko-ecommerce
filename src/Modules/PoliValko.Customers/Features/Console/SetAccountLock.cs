@@ -1,3 +1,4 @@
+using PoliValko.Infrastructure.Security.Permissions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ internal static class SetAccountLock
         Guid id,
         SetAccountLockRequest request,
         PoliValkoDbContext db,
+        HttpContext http,
         ICustomerOrderHistory orders,
         IAuditLog audit,
         TimeProvider time,
@@ -42,7 +44,7 @@ internal static class SetAccountLock
 
         audit.Record(locked ? "customer.locked" : "customer.unlocked", "Customer", customer.Id.ToString(), new { customer.Email });
         await db.SaveChangesAsync(ct);
-        var counts = await orders.CountOrdersAsync([id], ct);
-        return TypedResults.Ok(ConsoleAccountMapping.ToDto(customer, counts.GetValueOrDefault(id), now));
+        var counts = await http.IsStaffAdminAsync(ct) ? await orders.CountOrdersAsync([id], ct) : null;
+        return TypedResults.Ok(ConsoleAccountMapping.ToDto(customer, counts?.GetValueOrDefault(id), now));
     }
 }

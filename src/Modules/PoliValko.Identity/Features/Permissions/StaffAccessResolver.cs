@@ -54,6 +54,6 @@ internal sealed class StaffAccessResolver(
         IEnumerable<string> keys = role.IsSuperuser
             ? PermissionCatalog.AllKeys
             : await db.RolePermissions.AsNoTracking().Where(p => p.RoleId == role.Id).Select(p => p.Key).ToListAsync(ct);
-        return new StaffAccess(role.Id, role.DisplayName, role.IsSuperuser, keys.Where(PermissionCatalog.Contains).ToHashSet(StringComparer.Ordinal));
+        return new StaffAccess(role.Id, role.DisplayName, role.IsSuperuser, keys.Where(key => PermissionCatalog.Contains(key) && (role.IsSuperuser || !PermissionCatalog.IsAdminOnly(key))).ToHashSet(StringComparer.Ordinal));
     }
 }

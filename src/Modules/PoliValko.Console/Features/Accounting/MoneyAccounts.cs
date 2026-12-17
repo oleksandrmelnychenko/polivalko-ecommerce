@@ -103,13 +103,17 @@ internal sealed record DeletableTx(Guid Id, Guid AccountId, DateOnly Day, string
 
 internal static class MoneyAccounts
 {
+    internal static void MapOptions(RouteGroupBuilder group)
+    {
+        group.MapGet("/accounts/options", ListAccountOptions).WithName("ConsoleListMoneyAccountOptions")
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.FinanceAccountsView)
+            .Produces<List<MoneyAccountOptionRow>>();
+    }
+
     internal static void Map(RouteGroupBuilder group)
     {
         group.MapGet("/accounts", ListAccounts).WithName("ConsoleListMoneyAccounts")
             .RequirePermission(PermissionKeys.FinanceAccountsView).Produces<List<MoneyAccountRow>>();
-        group.MapGet("/accounts/options", ListAccountOptions).WithName("ConsoleListMoneyAccountOptions")
-            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.FinanceAccountsView)
-            .Produces<List<MoneyAccountOptionRow>>();
         group.MapGet("/unallocated-money", UnallocatedMoney).WithName("ConsoleUnallocatedMoney")
             .RequirePermission(PermissionKeys.FinanceAccountsView).Produces<UnallocatedMoneyPage>();
         group.MapPost("/unallocated-money/{kind}/{id:guid}/allocate", AllocateMoney).WithName("ConsoleAllocateMoney")

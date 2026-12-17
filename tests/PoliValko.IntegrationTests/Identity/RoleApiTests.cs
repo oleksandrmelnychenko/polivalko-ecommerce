@@ -45,6 +45,12 @@ public sealed class RoleApiTests(ApiFactory api)
         role.IsSystem.ShouldBeFalse();
         role.PermissionCount.ShouldBe(0);
 
+        var protectedGrant = await admin.PutAsJsonAsync(
+            $"/api/v1/console/roles/{role.Id}/permissions",
+            new UpdateRolePermissionsRequest(0, [PermissionKeys.OrdersView, PermissionKeys.DashboardView]), Ct);
+        protectedGrant.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await protectedGrant.ProblemCodeAsync()).ShouldBe("roles.admin_only");
+
         var granted = await (await admin.PutAsJsonAsync(
                 $"/api/v1/console/roles/{role.Id}/permissions",
                 new UpdateRolePermissionsRequest(0, [PermissionKeys.OrdersView]),
@@ -84,6 +90,44 @@ public sealed class RoleApiTests(ApiFactory api)
             Ct);
         unknown.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await unknown.ProblemCodeAsync()).ShouldBe("roles.unknown_permissions");
+    }
+
+    [Fact]
+    public async Task Legacy_grants_and_copied_roles_cannot_expose_admin_figures()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var legacy = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionCatalog.AllKeys.ToArray());
+        var mine = await legacy.ReadAsync<MyPermissionsDto>("/api/v1/console/permissions/me");
+        mine.IsSuperuser.ShouldBeFalse();
+        mine.PermissionKeys.ShouldBe(PermissionCatalog.AssignableKeys);
+
+        var adminId = await Staff.RoleIdAsync(admin, "Адміністратор");
+        var copy = await (await admin.PostAsJsonAsync("/api/v1/console/roles",
+            new SaveStaffRoleRequest($"Копія {Guid.NewGuid():N}"[..20], null, adminId), Ct))
+            .ReadAsync<StaffRoleDto>(HttpStatusCode.Created);
+        var copied = await admin.ReadAsync<RolePermissionsDto>($"/api/v1/console/roles/{copy.Id}/permissions");
+        copied.PermissionKeys.ShouldBe(PermissionCatalog.AssignableKeys);
+        using var manager = await Staff.ManagerAsync(api);
+        foreach (var staff in new[] { manager, legacy })
+        {
+            await AssertOperationalAccessAsync(staff);
+        }
+    }
+
+    private static async Task AssertOperationalAccessAsync(HttpClient staff)
+    {
+        string[] hidden = ["dashboard", "summary", "reports/sales", "product-analytics", "business-analytics/report",
+            "accounting/accounts", "accounting/expenses/report", "price-benchmarks/sites", "orders/export",
+            "orders/activity", "orders/open-carts", "pos/x-report", "pos/cash-operations"];
+        foreach (var route in hidden)
+        {
+            (await staff.GetAsync("/api/v1/console/" + route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden, route);
+        }
+
+        foreach (var route in new[] { "orders", "catalog/products", "customers", "accounting/accounts/options" })
+        {
+            (await staff.GetAsync("/api/v1/console/" + route, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK, route);
+        }
     }
 
     [Fact]
@@ -180,6 +224,7 @@ public sealed class RoleApiTests(ApiFactory api)
             new CreateStaffUserRequest(cashierEmail, $"Касир {Guid.NewGuid():N}"[..16], cashierRole.Id, ApiFactory.TestPassword), Ct))
             .ReadAsync<StaffUserDto>(HttpStatusCode.Created);
         using var cashier = await Staff.LoginAsync(api, cashierEmail);
+        await AssertOperationalAccessAsync(cashier);
 
         var warehouseEmail = $"warehouse-{Guid.NewGuid():N}@tests.polivalko.local";
         await (await admin.PostAsJsonAsync("/api/v1/console/users",
@@ -223,11 +268,11 @@ public sealed class RoleApiTests(ApiFactory api)
         (await warehouse.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await warehouse.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // Manager: operational finance + PRRO switch + analytics, NO org requisites edit or PRRO key secrets
-        (await manager.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Manager keeps operational account options and register selection.
+        (await manager.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await manager.GetAsync("/api/v1/console/accounting/accounts/options", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await manager.GetAsync($"/api/v1/console/accounting/accounts/{accountId}/payout-statements", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await manager.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync($"/api/v1/console/accounting/accounts/{accountId}/payout-statements", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await manager.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await manager.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }

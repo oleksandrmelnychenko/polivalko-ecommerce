@@ -414,12 +414,12 @@ public sealed class PriceBenchmarksApiTests(ApiFactory api)
             new UpsertPriceBenchmarkSiteRequest("Forbidden", "https://example.com"),
             Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // Staff user with ProductsEdit can GET benchmarks but cannot mutate (requires CatalogImportRun)
+        // Product editing does not grant access to price analytics.
         var editor = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductsEdit);
         (await editor.GetAsync("/api/v1/console/price-benchmarks/sites", Ct))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await editor.GetAsync("/api/v1/console/price-benchmarks/workspaces", Ct))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         var forbidden = await editor.PostAsJsonAsync(
             "/api/v1/console/price-benchmarks/sites",

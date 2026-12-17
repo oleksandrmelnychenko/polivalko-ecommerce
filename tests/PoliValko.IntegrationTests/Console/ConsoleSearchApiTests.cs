@@ -63,7 +63,7 @@ public sealed class ConsoleSearchApiTests(ApiFactory api)
         found.IsVisible.ShouldBeTrue();
 
         var byPhone = await manager.ReadAsync<ConsoleSearchDto>($"/api/v1/console/search?q={Uri.EscapeDataString(phone)}");
-        byPhone.Customers.ShouldHaveSingleItem().ShouldBe(new SearchCustomerHitDto(phone, "Олена Тестова", 1));
+        byPhone.Customers.ShouldHaveSingleItem().ShouldBe(new SearchCustomerHitDto(phone, "Олена Тестова", null));
 
         var tooShort = await manager.ReadAsync<ConsoleSearchDto>("/api/v1/console/search?q=%20P%20");
         tooShort.Orders.ShouldBeEmpty();

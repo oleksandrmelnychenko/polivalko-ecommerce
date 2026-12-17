@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
 import { DEFAULT_PAGE_SIZE } from '@/shared/ui/paginator/pageSize'
 import { readProductsState, type ParamKey } from './productFilters'
 
@@ -9,7 +10,11 @@ const DEFAULTS: Partial<Record<ParamKey, string>> = { page: '1', pageSize: Strin
 
 export function useProductsState() {
   const [params, setParams] = useSearchParams()
-  const state = useMemo(() => readProductsState(params), [params])
+  const { isSuperuser } = usePermissions()
+  const state = useMemo(() => {
+    const filters = readProductsState(params)
+    return !isSuperuser && filters.price === 'below_cost' ? { ...filters, price: '' } : filters
+  }, [params, isSuperuser])
 
   const update = useCallback(
     (patch: ProductsPatch) => {

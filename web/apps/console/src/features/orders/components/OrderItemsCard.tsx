@@ -49,8 +49,8 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
   const refunded = Number(order.refundedAmount.value) > 0
   const canEdit = Boolean(onChange && order.canEditItems && can(PermissionKeys.Orders.ChangeStatus))
   const canChangeOrder = can(PermissionKeys.Orders.ChangeStatus)
-  const canViewAccounting = can(PermissionKeys.Accounting.View)
-  const canEditAccounting = can(PermissionKeys.Accounting.Edit)
+  const canViewAccounting = can(PermissionKeys.Finance.ViewAccounts)
+  const canEditAccounting = canViewAccounting && can(PermissionKeys.Accounting.Edit)
 
   const activeOrder = order.status !== 'cancelled' && order.status !== 'shipped' && order.status !== 'completed'
   const totalShortage = order.shortageQuantity ?? order.items.reduce((sum, i) => sum + (i.shortageQuantity ?? 0), 0)

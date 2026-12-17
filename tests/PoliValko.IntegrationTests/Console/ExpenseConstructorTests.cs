@@ -148,12 +148,9 @@ public sealed class ExpenseConstructorTests(ApiFactory api)
         using var accountingOps = await TestRoles.LoginWithPermissionsAsync(
             api, admin,
             PermissionKeys.AccountingView, PermissionKeys.AccountingEdit, PermissionKeys.AccountingPost, PermissionKeys.AccountingPay);
-        using var expensesViewer = await TestRoles.LoginWithPermissionsAsync(
+        using var expensesViewer = await TestRoles.LoginWithLegacyPermissionsAsync(
             api, admin,
             PermissionKeys.AccountingView, PermissionKeys.FinanceExpensesView);
-        using var expensesManager = await TestRoles.LoginWithPermissionsAsync(
-            api, admin,
-            PermissionKeys.AccountingView, PermissionKeys.FinanceExpensesView, PermissionKeys.FinanceExpensesManage);
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var createCat = new UpsertExpenseCategoryRequest("Права витрат " + suffix, "Операційні", false, false, 1000m, null, 50);
@@ -165,24 +162,24 @@ public sealed class ExpenseConstructorTests(ApiFactory api)
         (await accountingOps.PutAsJsonAsync(Root + "/expenses/month-plan/2028-11", new UpsertExpenseMonthPlanRequest(1000m, null, null), ct))
             .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // FinanceExpensesView can read report & categories, but cannot mutate.
-        (await expensesViewer.GetAsync(Root + "/expense-categories", ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await expensesViewer.GetAsync(Root + "/expenses/report", ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Previously assigned finance rights no longer allow access.
+        (await expensesViewer.GetAsync(Root + "/expense-categories", ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await expensesViewer.GetAsync(Root + "/expenses/report", ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await expensesViewer.PostAsJsonAsync(Root + "/expense-categories", createCat, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await expensesViewer.PutAsJsonAsync(Root + "/expenses/month-plan/2028-11", new UpsertExpenseMonthPlanRequest(1000m, null, null), ct))
             .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // FinanceExpensesManage can create/update/delete categories, direct expenses, and month plan.
-        var created = await (await expensesManager.PostAsJsonAsync(Root + "/expense-categories", createCat, ct))
+        // An administrator can create/update/delete categories, direct expenses, and month plan.
+        var created = await (await admin.PostAsJsonAsync(Root + "/expense-categories", createCat, ct))
             .ReadAsync<ExpenseCategoryRow>();
         var directId = Guid.NewGuid();
-        (await expensesManager.PostAsJsonAsync(Root + "/expenses/direct",
+        (await admin.PostAsJsonAsync(Root + "/expenses/direct",
             new CreateDirectExpenseRequest(directId, new DateOnly(2028, 11, 5), 250m, created.Id, null, "Тест", null), ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
         (await expensesViewer.DeleteAsync($"{Root}/expenses/direct/{directId}", ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await expensesManager.DeleteAsync($"{Root}/expenses/direct/{directId}", ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await expensesManager.PutAsJsonAsync(Root + "/expenses/month-plan/2028-11", new UpsertExpenseMonthPlanRequest(1500m, null, null), ct))
+        (await admin.DeleteAsync($"{Root}/expenses/direct/{directId}", ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PutAsJsonAsync(Root + "/expenses/month-plan/2028-11", new UpsertExpenseMonthPlanRequest(1500m, null, null), ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await expensesManager.DeleteAsync($"{Root}/expense-categories/{created.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.DeleteAsync($"{Root}/expense-categories/{created.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 }

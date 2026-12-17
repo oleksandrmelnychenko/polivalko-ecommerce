@@ -71,11 +71,11 @@ test('allows Settings.ManagePayments on /settings/payments route', () => {
   assert.deepEqual(route.alsoAllowedBy, ['Settings.ManagePayments'])
 })
 
-test('restricts /catalog/price-benchmarks to Catalog.RunImport and Catalog.EditProducts', () => {
+test('restricts /catalog/price-benchmarks to administrator analytics access', () => {
   const route = consoleRoutes.find((r) => r.path === '/catalog/price-benchmarks')
   assert.ok(route)
-  assert.equal(route.permissionKey, 'Catalog.RunImport')
-  assert.deepEqual(route.alsoAllowedBy, ['Catalog.EditProducts'])
+  assert.equal(route.permissionKey, 'Analytics.ViewProducts')
+  assert.equal(route.alsoAllowedBy, undefined)
 })
 
 test('keeps every sidebar nav item backed by a registered route with aligned titles', () => {

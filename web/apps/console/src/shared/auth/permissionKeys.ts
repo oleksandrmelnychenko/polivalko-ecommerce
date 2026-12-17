@@ -1,4 +1,4 @@
-export const PERMISSION_CATALOG_VERSION = '2026-12-04.1'
+export const PERMISSION_CATALOG_VERSION = '2026-12-17.1'
 
 export const PermissionKeys = {
   Accounting: {
@@ -139,6 +139,29 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
 }
 
 export const PERMISSION_KEYS = Object.freeze(Object.keys(PERMISSION_LABELS) as PermissionKey[])
+
+const adminOnly = new Set<string>([
+  PermissionKeys.Dashboard.View,
+  PermissionKeys.Analytics.ViewProducts,
+  PermissionKeys.Finance.ViewAccounts,
+  PermissionKeys.Finance.ViewExpenses,
+  PermissionKeys.Finance.ManageExpenses,
+  PermissionKeys.Accounting.Opening,
+  PermissionKeys.Accounting.BalanceOpening,
+  PermissionKeys.Accounting.ManageOrganizations,
+  PermissionKeys.Orders.Export,
+  PermissionKeys.DnTradeArchive.View,
+  PermissionKeys.DnTradeArchive.Import,
+  PermissionKeys.DnTradeArchive.Original,
+  PermissionKeys.Audit.View,
+  PermissionKeys.Settings.ManagePayments,
+  PermissionKeys.Integration.ViewStatus,
+  PermissionKeys.Integration.ManageOutbox,
+])
+
+export function isAdminOnlyPermission(key: string) {
+  return adminOnly.has(key)
+}
 
 const known = new Set<string>(PERMISSION_KEYS)
 

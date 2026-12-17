@@ -470,7 +470,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
         <ProductSupplierStockCard
           productId={product.id}
           unit={currentUnit}
-          enabled={can(PermissionKeys.Accounting.View)}
+          enabled={can(PermissionKeys.Analytics.ViewProducts)}
           canEdit={can(PermissionKeys.Accounting.Edit) && !product.isArchived}
         />
         <div className="product-related-links">
@@ -525,7 +525,7 @@ const ProductSupplierStockCard = memo(function ProductSupplierStockCard({
   canEdit: boolean
 }) {
   const { can } = usePermissions()
-  const canViewAccounting = can(PermissionKeys.Accounting.View)
+  const canViewAccounting = can(PermissionKeys.Analytics.ViewProducts)
   const location = useLocation()
   const query = useRegister<ProductSupplierStockItem[]>(`products/supplier-stock?ids=${productId}`, enabled)
   const [editingOffer, setEditingOffer] = useState<ProductSupplierOfferItem | 'new' | null>(null)

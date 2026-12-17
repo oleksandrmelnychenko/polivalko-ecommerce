@@ -1,3 +1,4 @@
+using PoliValko.Infrastructure.Security.Permissions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,7 @@ internal static class GetAccount
     public static async Task<Results<Ok<ConsoleAccountDetailsDto>, ProblemHttpResult>> HandleAsync(
         Guid id,
         PoliValkoDbContext db,
+        HttpContext http,
         ICustomerOrderHistory orders,
         ICustomerFavoritesCounter favorites,
         TimeProvider time,
@@ -33,9 +35,9 @@ internal static class GetAccount
             .OrderByDescending(a => a.IsDefault)
             .ThenBy(a => a.CreatedAt)
             .ToListAsync(ct);
-        var counts = await orders.CountOrdersAsync([id], ct);
+        var counts = await http.IsStaffAdminAsync(ct) ? await orders.CountOrdersAsync([id], ct) : null;
         var recent = await orders.ListOrdersAsync(id, OrdersShown, ct);
-        var row = ConsoleAccountMapping.ToDto(customer, counts.GetValueOrDefault(id), time.GetUtcNow());
+        var row = ConsoleAccountMapping.ToDto(customer, counts?.GetValueOrDefault(id), time.GetUtcNow());
         return TypedResults.Ok(new ConsoleAccountDetailsDto(
             row.Id,
             row.Email,

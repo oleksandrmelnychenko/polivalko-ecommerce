@@ -11,7 +11,7 @@ import { adjustProductStock, type Product } from '../api/catalogApi'
 
 export function ProductStockDialog({ product, onClose, onReload }: { product: Product; onClose: () => void; onReload: () => void }) {
   const { can } = usePermissions()
-  const canViewAccounting = can(PermissionKeys.Accounting.View)
+  const canViewAccounting = can(PermissionKeys.Finance.ViewAccounts)
   const [before] = useState(product.navkolo)
   const [value, setValue] = useState<number | string>(before.stock)
   const [busy, setBusy] = useState(false)

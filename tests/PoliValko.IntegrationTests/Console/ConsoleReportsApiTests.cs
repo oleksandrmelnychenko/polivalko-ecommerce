@@ -24,33 +24,25 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
     private static DateOnly KyivToday => KyivTime.Today(TimeProvider.System);
 
     [Fact]
-    public async Task Reports_require_dashboard_view_and_gate_accounting_channels_by_accounting_view()
+    public async Task Reports_are_reserved_for_admins_even_with_legacy_dashboard_access()
     {
         using var admin = await Staff.AdminAsync(api);
 
         using var ordersOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.OrdersView);
         (await ordersOnly.GetAsync(ReportsUrl, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        using var dashboardOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.DashboardView);
-        var allResp = await dashboardOnly.GetAsync($"{ReportsUrl}?preset=today&channel=all", Ct);
+        using var dashboardOnly = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.DashboardView);
+        foreach (var channel in new[] { "all", "online", "pos", "wholesale" })
+        {
+            (await dashboardOnly.GetAsync($"{ReportsUrl}?preset=today&channel={channel}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        var allResp = await admin.GetAsync($"{ReportsUrl}?preset=today&channel=all", Ct);
         allResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         allResp.Headers.CacheControl?.NoStore.ShouldBeTrue();
         var allDto = await allResp.ReadAsync<SalesReportDto>();
-        allDto.IncludesAccounting.ShouldBeFalse();
-        allDto.ByChannel.ShouldAllBe(c => c.Channel == "online");
-
-        var onlineDto = await dashboardOnly.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&channel=online");
-        onlineDto.IncludesAccounting.ShouldBeFalse();
-
-        (await dashboardOnly.GetAsync($"{ReportsUrl}?preset=today&channel=pos", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await dashboardOnly.GetAsync($"{ReportsUrl}?preset=today&channel=wholesale", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-
-        using var withAccounting = await TestRoles.LoginWithPermissionsAsync(
-            api,
-            admin,
-            PermissionKeys.DashboardView,
-            PermissionKeys.AccountingView);
-        var accountingDto = await withAccounting.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&channel=pos");
+        allDto.IncludesAccounting.ShouldBeTrue();
+        var accountingDto = await admin.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&channel=pos");
         accountingDto.IncludesAccounting.ShouldBeTrue();
         accountingDto.Channel.ShouldBe("pos");
     }
@@ -58,29 +50,29 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
     [Fact]
     public async Task Reports_validate_query_parameters()
     {
-        using var manager = await Staff.ManagerAsync(api);
+        using var reportReader = await Staff.AdminAsync(api);
 
-        var badPreset = await manager.GetAsync($"{ReportsUrl}?preset=century", Ct);
+        var badPreset = await reportReader.GetAsync($"{ReportsUrl}?preset=century", Ct);
         badPreset.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await badPreset.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("preset");
 
-        var badCompare = await manager.GetAsync($"{ReportsUrl}?preset=today&compare=last_decade", Ct);
+        var badCompare = await reportReader.GetAsync($"{ReportsUrl}?preset=today&compare=last_decade", Ct);
         badCompare.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await badCompare.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("compare");
 
-        var badChannel = await manager.GetAsync($"{ReportsUrl}?preset=today&channel=marketplace", Ct);
+        var badChannel = await reportReader.GetAsync($"{ReportsUrl}?preset=today&channel=marketplace", Ct);
         badChannel.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await badChannel.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("channel");
 
-        var missingDate = await manager.GetAsync($"{ReportsUrl}?preset=day", Ct);
+        var missingDate = await reportReader.GetAsync($"{ReportsUrl}?preset=day", Ct);
         missingDate.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await missingDate.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("date");
 
-        var invertedCustom = await manager.GetAsync($"{ReportsUrl}?preset=custom&from=2026-05-10&to=2026-05-01", Ct);
+        var invertedCustom = await reportReader.GetAsync($"{ReportsUrl}?preset=custom&from=2026-05-10&to=2026-05-01", Ct);
         invertedCustom.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await invertedCustom.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("to");
 
-        var tooLong = await manager.GetAsync($"{ReportsUrl}?preset=custom&from=2024-01-01&to=2026-01-01", Ct);
+        var tooLong = await reportReader.GetAsync($"{ReportsUrl}?preset=custom&from=2024-01-01&to=2026-01-01", Ct);
         tooLong.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await tooLong.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("to");
     }
@@ -89,11 +81,11 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
     public async Task Reports_aggregate_online_pos_returns_and_deduplicate_pickup_pos_sales()
     {
         using var admin = await Staff.AdminAsync(api);
-        using var manager = await Staff.ManagerAsync(api);
+        using var reportReader = await Staff.AdminAsync(api);
 
-        var beforeAll = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=previous_period&channel=all");
-        var beforeOnline = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=online");
-        var beforePos = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=pos");
+        var beforeAll = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=previous_period&channel=all");
+        var beforeOnline = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=online");
+        var beforePos = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=pos");
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var orgRef = await (await admin.PostAsJsonAsync(
@@ -183,9 +175,9 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         (await admin.PostAsJsonAsync($"{PosRoot}/sales/{directPosSaleId}/return", posReturnReq, Ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var afterAll = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=previous_period&channel=all");
-        var afterOnline = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=online");
-        var afterPos = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=pos");
+        var afterAll = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=previous_period&channel=all");
+        var afterOnline = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=online");
+        var afterPos = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&compare=none&channel=pos");
 
         // Online delta: +1 order (pickupOrder excluded because handed off to POS!), +600 UAH, +2 items
         (afterOnline.Current.Orders - beforeOnline.Current.Orders).ShouldBe(1);
@@ -237,7 +229,7 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
     public async Task Reports_support_day_custom_week_and_comparison_modes()
     {
         using var admin = await Staff.AdminAsync(api);
-        using var manager = await Staff.ManagerAsync(api);
+        using var reportReader = await Staff.AdminAsync(api);
 
         // Use isolated historical dates with zero cross-test interference:
         // Target day: 2024-06-12 (Wednesday), Previous day: 2024-06-11 (Tuesday), Previous week: 2024-06-05 (Wednesday)
@@ -265,7 +257,7 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         });
 
         // 1. Implicit day preset (date without preset) + previous_period
-        var dayPrev = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?date=2024-06-12&compare=previous_period");
+        var dayPrev = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?date=2024-06-12&compare=previous_period");
         dayPrev.Preset.ShouldBe("day");
         dayPrev.From.ShouldBe(targetDay);
         dayPrev.To.ShouldBe(targetDay);
@@ -281,14 +273,14 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         Amount(dayPrev.ByHour[11].CompareNetRevenue!).ShouldBe(1000m);
 
         // 2. Same day with compare=previous_week
-        var dayPrevWeek = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-06-12&compare=previous_week");
+        var dayPrevWeek = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-06-12&compare=previous_week");
         dayPrevWeek.CompareFrom.ShouldBe(prevWeekDay);
         dayPrevWeek.CompareTo.ShouldBe(prevWeekDay);
         Amount(dayPrevWeek.Previous!.NetRevenue).ShouldBe(3000m);
         Amount(dayPrevWeek.ByHour[14].CompareNetRevenue!).ShouldBe(3000m);
 
         // 3. Multi-day custom period (2024-06-10..2024-06-12) -> ByHour is empty, ByDay has 3 rows
-        var multiDay = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=custom&from=2024-06-10&to=2024-06-12&compare=previous_week");
+        var multiDay = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=custom&from=2024-06-10&to=2024-06-12&compare=previous_week");
         multiDay.Days.ShouldBe(3);
         multiDay.ByHour.ShouldBeEmpty();
         multiDay.ByDay.Count.ShouldBe(3);
@@ -300,13 +292,13 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         Amount(multiDay.ByDay[2].CompareNetRevenue!).ShouldBe(3000m);
 
         // 4. Week & last_week presets return valid Monday-anchored ranges
-        var week = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=week&compare=previous_week");
+        var week = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=week&compare=previous_week");
         week.From.DayOfWeek.ShouldBe(DayOfWeek.Monday);
         week.To.ShouldBe(KyivToday);
         week.CompareFrom.ShouldBe(week.From.AddDays(-7));
         week.CompareTo.ShouldBe(KyivToday.AddDays(-7));
 
-        var lastWeek = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=last_week&compare=none");
+        var lastWeek = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=last_week&compare=none");
         lastWeek.Days.ShouldBe(7);
         lastWeek.From.DayOfWeek.ShouldBe(DayOfWeek.Monday);
         lastWeek.To.DayOfWeek.ShouldBe(DayOfWeek.Sunday);
@@ -317,7 +309,7 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
     [Fact]
     public async Task Reports_include_pulled_accounting_invoices_receipts_and_returns_without_double_counting()
     {
-        using var manager = await Staff.ManagerAsync(api);
+        using var reportReader = await Staff.AdminAsync(api);
 
         var targetDay = new DateOnly(2024, 7, 15);
         var prevDay = targetDay.AddDays(-1);
@@ -517,7 +509,7 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
             return true;
         });
 
-        var report = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=previous_period&channel=all");
+        var report = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=previous_period&channel=all");
 
         // KPIs: Gross 2050 (1200 wholesale + 850 pos), Refunds 250, Net 1800, Orders 2, Items 3 (2+2-1), Customers 2
         Amount(report.Current.GrossRevenue).ShouldBe(2050m);
@@ -575,11 +567,11 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         Amount(topProduct.CompareRevenue!).ShouldBe(400m);
 
         // Channel-filtered queries return isolated slices
-        var posOnly = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=none&channel=pos");
+        var posOnly = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=none&channel=pos");
         Amount(posOnly.Current.NetRevenue).ShouldBe(600m);
         posOnly.Current.Orders.ShouldBe(1);
 
-        var wholesaleOnly = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=none&channel=wholesale");
+        var wholesaleOnly = await reportReader.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=none&channel=wholesale");
         Amount(wholesaleOnly.Current.NetRevenue).ShouldBe(1200m);
         wholesaleOnly.Current.Orders.ShouldBe(1);
 
@@ -595,12 +587,7 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
     public async Task Reports_expose_unconfirmed_online_orders_and_gate_draft_diagnostics_by_accounting_permission()
     {
         using var admin = await Staff.AdminAsync(api);
-        using var dashboardOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.DashboardView);
-        using var withAccounting = await TestRoles.LoginWithPermissionsAsync(
-            api,
-            admin,
-            PermissionKeys.DashboardView,
-            PermissionKeys.AccountingView);
+        using var dashboardOnly = await TestRoles.LoginWithLegacyPermissionsAsync(api, admin, PermissionKeys.DashboardView);
 
         var targetDay = new DateOnly(2024, 8, 20);
         var suffix = Guid.NewGuid().ToString("N")[..8];
@@ -625,15 +612,13 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
             return true;
         });
 
-        var accountingReport = await withAccounting.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-08-20&compare=none&channel=all");
+        var accountingReport = await admin.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-08-20&compare=none&channel=all");
         accountingReport.Current.Orders.ShouldBe(0);
         accountingReport.UnconfirmedOnlineOrders.ShouldBeGreaterThanOrEqualTo(1);
         accountingReport.DraftOutgoingInvoices.ShouldBeGreaterThanOrEqualTo(1);
 
-        var onlineOnlyReport = await dashboardOnly.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-08-20&compare=none&channel=all");
-        onlineOnlyReport.IncludesAccounting.ShouldBeFalse();
-        onlineOnlyReport.UnconfirmedOnlineOrders.ShouldBeGreaterThanOrEqualTo(1);
-        onlineOnlyReport.DraftOutgoingInvoices.ShouldBe(0);
+        (await dashboardOnly.GetAsync($"{ReportsUrl}?preset=day&date=2024-08-20&compare=none&channel=all", Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     private static decimal Amount(MoneyDto money) => decimal.Parse(money.Value, CultureInfo.InvariantCulture);

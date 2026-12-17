@@ -60,6 +60,12 @@ internal static class UpdateRolePermissions
                 [new("unknownKeys", unknown)]);
         }
 
+        if (requested.Any(PermissionCatalog.IsAdminOnly))
+        {
+            return Problems.Create(StatusCodes.Status400BadRequest, "roles.admin_only",
+                "Права адміністратора", "Ці права доступні тільки адміністратору.");
+        }
+
         if (request.ExpectedVersion != role.PermissionsVersion)
         {
             return VersionConflict(role.PermissionsVersion);
@@ -68,7 +74,7 @@ internal static class UpdateRolePermissions
         var current = role.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
         var desired = requested.ToHashSet(StringComparer.Ordinal);
         var actor = await access.GetStaffAccessAsync(me, null, ct);
-        if (RoleRules.Escalation(actor, current.Union(desired)) is { } denied)
+        if (RoleRules.Escalation(actor, current.Union(desired).Where(key => !PermissionCatalog.IsAdminOnly(key))) is { } denied)
         {
             return denied;
         }

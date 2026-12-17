@@ -32,7 +32,7 @@ internal static class IdentitySeeder
         var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentitySeeder));
 
         await EnsureSystemRoleAsync(roles, StaffRoles.Admin, "Адміністратор", "Усі права, зокрема на працівників, ролі й налаштування. Роль не можна змінити.", superuser: true);
-        var manager = await EnsureSystemRoleAsync(roles, StaffRoles.Manager, "Менеджер", "Замовлення, покупці, заявки, товари, облік, каси, витрати, аналітика й перемикання ПРРО.", superuser: false);
+        var manager = await EnsureSystemRoleAsync(roles, StaffRoles.Manager, "Менеджер", "Замовлення, покупці, заявки, товари, робота на касі й перемикання ПРРО.", superuser: false);
         await ReconcileDefaultsAsync(db, manager, PermissionCatalog.ManagerDefaults, ct);
 
         var cashier = await EnsureDefaultRoleAsync(
@@ -52,7 +52,7 @@ internal static class IdentitySeeder
             db,
             "Warehouse",
             "Комірник / Контент",
-            "Прибуткові накладні, оприбуткування, переоблік, списання, штрихкоди й картки товарів — без доступу до кас і фінансів.",
+            "Штрихкоди, залишки та картки товарів.",
             ct);
         if (warehouse is not null)
         {

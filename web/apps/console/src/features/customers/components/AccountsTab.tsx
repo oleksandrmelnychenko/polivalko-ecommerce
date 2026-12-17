@@ -24,7 +24,7 @@ const getRowId = (row: AccountRow) => row.id
 const countFormat = new Intl.NumberFormat('uk-UA')
 
 export function AccountsTab() {
-  const { can } = usePermissions()
+  const { can, isSuperuser } = usePermissions()
   const canManage = can(PermissionKeys.Customers.ManageAccounts)
   const canViewOrders = can(PermissionKeys.Orders.View)
   const { state, update } = useAccountsState()
@@ -47,7 +47,7 @@ export function AccountsTab() {
   const selected = id
   const detail = selected ?? closing
   const select = useCallback((row: AccountRow) => setId(row.id), [setId])
-  const columns = useMemo(() => accountsColumns(select, compact === true), [select, compact])
+  const columns = useMemo(() => accountsColumns(select, compact === true, isSuperuser), [select, compact, isSuperuser])
 
   function close() {
     if (pending) return

@@ -31,7 +31,7 @@ internal static class ConsoleProductQueries
                 .OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
                 .Select(a => a.Value).FirstOrDefault())).ToListAsync(ct);
 
-    public static async Task<List<ConsoleProductListItemDto>> ProjectListItemsAsync(PoliValkoDbContext db, IQueryable<Product> products, DateTimeOffset now, CancellationToken ct)
+    public static async Task<List<ConsoleProductListItemDto>> ProjectListItemsAsync(PoliValkoDbContext db, IQueryable<Product> products, DateTimeOffset now, CancellationToken ct, bool showCost = false)
     {
         var rows = await products
             .Join(db.Set<Category>(), p => p.CategoryId, c => c.Id, (p, c) => new ListRow(
@@ -67,7 +67,7 @@ internal static class ConsoleProductQueries
 
         var productIds = rows.Select(r => r.Id).ToList();
         var labels = await ProductLabelSet.LoadAsync(db, productIds, now, ct);
-        var enrichments = await LoadListEnrichmentAsync(db, productIds, ct);
+        var enrichments = await LoadListEnrichmentAsync(db, productIds, showCost, ct);
         return rows.Select(r =>
         {
             enrichments.TryGetValue(r.Id, out var extra);
@@ -168,7 +168,7 @@ internal static class ConsoleProductQueries
         p.EditedAt,
         p.EditedBy);
 
-    private static async Task<Dictionary<Guid, ListEnrichmentRow>> LoadListEnrichmentAsync(PoliValkoDbContext db, IReadOnlyList<Guid> productIds, CancellationToken ct)
+    private static async Task<Dictionary<Guid, ListEnrichmentRow>> LoadListEnrichmentAsync(PoliValkoDbContext db, IReadOnlyList<Guid> productIds, bool showCost, CancellationToken ct)
     {
         if (productIds.Count == 0)
         {
@@ -187,7 +187,7 @@ internal static class ConsoleProductQueries
             FROM catalog.products p
             LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
             LEFT JOIN accounting.references st ON st.id = ps.warehouse_store_id AND st.kind = 'store'
-            LEFT JOIN accounting.product_last_costs lc ON lc.product_id = p.id
+            LEFT JOIN accounting.product_last_costs lc ON {showCost} AND lc.product_id = p.id
             WHERE p.id = ANY({ids})
             """).ToListAsync(ct);
         return rows.ToDictionary(r => r.ProductId);

@@ -72,7 +72,7 @@ public static class ConsoleModule
 
     public static RouteGroupBuilder MapConsoleSummaryEndpoints(this RouteGroupBuilder console)
     {
-        console.MapGroup("/summary").WithTags("Console").RequireStaff()
+        console.MapGroup("/summary").WithTags("Console").RequireStaff(PermissionKeys.DashboardView)
             .MapGet(string.Empty, GetConsoleSummary.HandleAsync)
             .WithName("ConsoleSummary")
             .WithSummary("Нові замовлення, очікують оплати чи підтвердження, заявки, повернення, збої інтеграцій");

@@ -13,7 +13,7 @@ public sealed record ConsoleAccountDto(
     bool EmailConfirmed,
     bool LockedOut,
     DateTimeOffset CreatedAt,
-    int OrdersCount);
+    int? OrdersCount);
 
 public sealed record ConsoleAccountOrderDto(string Number, DateTimeOffset CreatedAt, string Status, MoneyDto Total);
 
@@ -25,7 +25,7 @@ public sealed record ConsoleAccountDetailsDto(
     bool EmailConfirmed,
     bool LockedOut,
     DateTimeOffset CreatedAt,
-    int OrdersCount,
+    int? OrdersCount,
     bool Blocked,
     IReadOnlyList<CustomerAddressDto> Addresses,
     int FavoritesCount,

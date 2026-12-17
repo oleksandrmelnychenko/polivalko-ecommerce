@@ -106,6 +106,12 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
             """, Ct));
 
         var query = $"q={product.Sku}&price=below_cost";
+        using var manager = await Staff.ManagerAsync(api);
+        var hidden = (await ListAsync(manager, $"q={product.Sku}")).Items.ShouldHaveSingleItem();
+        hidden.LastPurchasePrice.ShouldBeNull();
+        hidden.LastPurchaseDay.ShouldBeNull();
+        (await manager.GetAsync($"{Products}?{query}", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ListAsync(admin, query)).Items.ShouldHaveSingleItem().LastPurchasePrice.ShouldBe(MoneyDto.Hryvnia(90m));
         (await ListAsync(admin, $"{query}&fill=missing-description")).Items.ShouldHaveSingleItem().Id.ShouldBe(product.Id);
         (await ListAsync(admin, $"{query}&fill=short-description")).Items.ShouldBeEmpty();
         (await ListAsync(admin, $"{query}&priceMin=81")).Items.ShouldBeEmpty();

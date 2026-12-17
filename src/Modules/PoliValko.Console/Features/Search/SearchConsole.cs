@@ -54,7 +54,7 @@ internal static class SearchConsole
             : [];
         IReadOnlyList<SearchPartnerHitDto> partners = [];
         IReadOnlyList<SearchDocumentHitDto> documents = [];
-        if (mine?.Has(PermissionKeys.AccountingView) == true)
+        if (mine?.IsSuperuser == true)
         {
             var terms = SqlSearch.Build(term, AccountingSearchOptions);
             var words = SqlSearch.FuzzyNameWords(term);
@@ -65,7 +65,7 @@ internal static class SearchConsole
         return TypedResults.Ok(new ConsoleSearchDto(
             orderHits.Select(o => new SearchOrderHitDto(o.Number, o.CustomerName, o.CustomerPhone, o.Status, MoneyDto.Hryvnia(o.Total), o.CreatedAt)).ToList(),
             catalogHits.Products.Select(p => new SearchProductHitDto(p.Id, p.Name, p.Sku, p.ImageUrl, MoneyDto.Hryvnia(p.Price), p.IsVisible)).ToList(),
-            customers.Select(c => new SearchCustomerHitDto(c.Phone, c.Name, c.Orders)).ToList(),
+            customers.Select(c => new SearchCustomerHitDto(c.Phone, c.Name, mine?.IsSuperuser == true ? c.Orders : null)).ToList(),
             catalogHits.Categories.Select(c => new SearchCategoryHitDto(c.Id, c.Slug, c.Name, c.Path, c.ParentName, c.ProductCount, c.IsVisible)).ToList(),
             partners,
             documents));

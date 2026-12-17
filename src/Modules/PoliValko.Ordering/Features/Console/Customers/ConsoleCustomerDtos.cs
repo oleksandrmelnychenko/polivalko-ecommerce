@@ -7,8 +7,8 @@ public sealed record ConsoleCustomerDto(
     string Phone,
     string Name,
     string? Email,
-    int Orders,
-    MoneyDto TotalSpent,
+    int? Orders,
+    MoneyDto? TotalSpent,
     DateTimeOffset FirstOrderAt,
     DateTimeOffset LastOrderAt,
     string LastOrderNumber);

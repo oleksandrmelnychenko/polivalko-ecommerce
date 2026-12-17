@@ -10,7 +10,7 @@ function AccountState({ row }: { row: AccountRow }) {
   return row.emailConfirmed ? <TableChip dot tone="success" value="Пошта підтверджена" /> : <TableChip dot tone="warning" value="Пошта не підтверджена" />
 }
 
-export function accountsColumns(select: (row: AccountRow) => void, compact: boolean): DataTableColumn<AccountRow>[] {
+export function accountsColumns(select: (row: AccountRow) => void, compact: boolean, showTotals: boolean): DataTableColumn<AccountRow>[] {
   const columns: DataTableColumn<AccountRow>[] = [
     {
       id: 'account',
@@ -52,7 +52,7 @@ export function accountsColumns(select: (row: AccountRow) => void, compact: bool
       align: 'right',
       numeric: true,
       width: 110,
-      cell: (row) => <NumberValue value={row.ordersCount} />,
+      cell: (row) => row.ordersCount == null ? null : <NumberValue value={row.ordersCount} />,
     },
     {
       id: 'createdAt',
@@ -64,5 +64,5 @@ export function accountsColumns(select: (row: AccountRow) => void, compact: bool
       cell: (row) => <span className="app-split-item-meta">{shortWhen(row.createdAt)}</span>,
     },
   ]
-  return compact ? columns.filter((column) => column.id === 'account' || column.id === 'state') : columns
+  return compact ? columns.filter((column) => column.id === 'account' || column.id === 'state') : columns.filter(column => showTotals || column.id !== 'ordersCount')
 }

@@ -7,6 +7,7 @@ import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { isAdminOnlyPermission } from '@/shared/auth/permissionKeys'
 import { getPermissionCatalog, getRolePermissions, getRoles, updateRolePermissions, type StaffRole } from '@/shared/auth/permissionsApi'
 import { notifyPermissionsChanged } from '@/shared/lib/events'
 import { useLeaveGuard } from '@/shared/lib/useLeaveGuard'
@@ -67,7 +68,10 @@ export function RolesPage() {
   const selectedId = selectedRole?.id ?? ''
   const rolePermissions = useApiQuery(`role-permissions:${selectedId}`, () => getRolePermissions(selectedId), { enabled: selectedId !== '' })
   const loaded = rolePermissions.data?.roleId === selectedId ? rolePermissions.data : undefined
-  const catalogPermissions = useMemo(() => catalog.data?.permissions ?? [], [catalog.data])
+  const catalogPermissions = useMemo(() => {
+    const items = catalog.data?.permissions ?? []
+    return selectedRole?.isSuperuser ? items : items.filter(item => !isAdminOnlyPermission(item.key))
+  }, [catalog.data, selectedRole?.isSuperuser])
 
   const baseline = useMemo<ReadonlySet<string>>(() => (loaded ? new Set(loaded.permissionKeys) : EMPTY_KEYS), [loaded])
   const draftKey = loaded ? `${loaded.roleId}:${loaded.version}` : ''

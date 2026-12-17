@@ -1091,6 +1091,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/organizations/requisites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleGetOrganizationRequisites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/requisites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleSaveOrganizationRequisites"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/accounts/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListMoneyAccountOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/partners": {
         parameters: {
             query?: never;
@@ -1987,22 +2035,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/console/accounting/accounts/options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ConsoleListMoneyAccountOptions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/console/accounting/unallocated-money": {
         parameters: {
             query?: never;
@@ -2253,38 +2285,6 @@ export interface paths {
         get: operations["ConsolePayoutHistory"];
         put?: never;
         post: operations["ConsoleImportPayoutStatements"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/console/accounting/organizations/requisites": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ConsoleGetOrganizationRequisites"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/console/accounting/organizations/{orgId}/requisites": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["ConsoleSaveOrganizationRequisites"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6821,7 +6821,7 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             /** Format: int32 */
-            ordersCount: number;
+            ordersCount: null | number;
             blocked: boolean;
             addresses: components["schemas"]["CustomerAddressDto"][];
             /** Format: int32 */
@@ -6839,7 +6839,7 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             /** Format: int32 */
-            ordersCount: number;
+            ordersCount: null | number;
         };
         ConsoleAccountOrderDto: {
             number: string;
@@ -6897,8 +6897,8 @@ export interface components {
             name: string;
             email: null | string;
             /** Format: int32 */
-            orders: number;
-            totalSpent: components["schemas"]["MoneyDto"];
+            orders: null | number;
+            totalSpent: null | components["schemas"]["MoneyDto"];
             /** Format: date-time */
             firstOrderAt: string;
             /** Format: date-time */
@@ -9973,7 +9973,7 @@ export interface components {
             openedAt: string;
             openedBy: string;
             /** Format: double */
-            openingCash: number;
+            openingCash: null | number;
             openingNote: null | string;
             /** Format: date-time */
             closedAt: null | string;
@@ -9990,10 +9990,12 @@ export interface components {
             closingReport: null | components["schemas"]["PosXReportDto"];
         };
         PosStoreShiftStateDto: {
+            /** Format: uuid */
+            orgId: string;
             currentShift: null | components["schemas"]["PosStoreShiftDto"];
-            liveReport: components["schemas"]["PosXReportDto"];
+            liveReport: null | components["schemas"]["PosXReportDto"];
             /** Format: double */
-            suggestedOpeningCash: number;
+            suggestedOpeningCash: null | number;
             /** Format: double */
             cashAccountCurrentBalance: null | number;
             recentClosedShifts: components["schemas"]["PosStoreShiftDto"][];
@@ -11278,7 +11280,7 @@ export interface components {
             phone: string;
             name: string;
             /** Format: int32 */
-            orders: number;
+            orders: null | number;
         };
         SearchDocumentHitDto: {
             /** Format: uuid */
@@ -14940,6 +14942,129 @@ export interface operations {
             };
         };
     };
+    ConsoleGetOrganizationRequisites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRequisitesDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveOrganizationRequisites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveOrganizationRequisitesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRequisitesDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListMoneyAccountOptions: {
+        parameters: {
+            query?: {
+                org?: string;
+                kind?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountOptionRow"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleAccountingPartners: {
         parameters: {
             query?: {
@@ -17675,47 +17800,6 @@ export interface operations {
             };
         };
     };
-    ConsoleListMoneyAccountOptions: {
-        parameters: {
-            query?: {
-                org?: string;
-                kind?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MoneyAccountOptionRow"][];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
     ConsoleUnallocatedMoney: {
         parameters: {
             query?: {
@@ -18561,88 +18645,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayoutResult"][];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    ConsoleGetOrganizationRequisites: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationRequisitesDto"][];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    ConsoleSaveOrganizationRequisites: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                orgId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SaveOrganizationRequisitesRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationRequisitesDto"];
                 };
             };
             /** @description Unauthorized */

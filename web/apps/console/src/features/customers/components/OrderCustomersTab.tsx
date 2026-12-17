@@ -26,7 +26,7 @@ const getRowId = (row: Customer) => row.phone
 const countFormat = new Intl.NumberFormat('uk-UA')
 
 export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: AccountListItem) => void }) {
-  const { can } = usePermissions()
+  const { can, isSuperuser } = usePermissions()
   const canViewOrders = can(PermissionKeys.Orders.View)
   const { state, update } = useCustomersState()
   const query = useMemo(() => toCustomersQuery(state), [state])
@@ -44,7 +44,7 @@ export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: 
   const selected = rows.find((row) => row.phone === id) ?? null
   const detail = selected ?? closing
   const select = useCallback((row: Customer) => setId(row.phone), [setId])
-  const columns = useMemo(() => customersColumns(select, compact === true), [select, compact])
+  const columns = useMemo(() => customersColumns(select, compact === true, isSuperuser), [select, compact, isSuperuser])
 
   function close() {
     setClosing(selected)

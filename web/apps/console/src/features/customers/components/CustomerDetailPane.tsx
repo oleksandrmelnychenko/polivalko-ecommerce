@@ -35,7 +35,7 @@ export function CustomerDetailPane({ customer, canViewOrders, onOpenAccount }: C
 
   const account = phoneMatch ?? (byEmail.isFetching || !email ? [] : (byEmail.data?.items ?? [])).find((item) => item.email.toLowerCase() === email.toLowerCase()) ?? null
   const accountLoading = byPhone.isFetching || byEmail.isFetching
-  const average = customer.orders > 0 ? Number(customer.totalSpent.value) / customer.orders : 0
+  const average = customer.orders && customer.totalSpent ? Number(customer.totalSpent.value) / customer.orders : 0
   const refundItems = refunds.isFetching ? [] : (refunds.data?.items ?? [])
   const orderItems = orders.isFetching ? [] : (orders.data?.items ?? [])
 
@@ -46,7 +46,7 @@ export function CustomerDetailPane({ customer, canViewOrders, onOpenAccount }: C
           <div className="app-split-head">
             <SplitAvatar name={customer.name} size="lg" />
             <div className="app-split-hero-main">
-              <p className="app-split-hero-kicker">{customer.orders > 1 ? 'Постійний покупець' : 'Покупець'}</p>
+              <p className="app-split-hero-kicker">{(customer.orders ?? 0) > 1 ? 'Постійний покупець' : 'Покупець'}</p>
               <h2 id="customer-detail-title">{customer.name}</h2>
               <p className="app-split-hero-aliases">
                 <a href={`tel:${customer.phone}`}>{customer.phone}</a>
@@ -62,7 +62,7 @@ export function CustomerDetailPane({ customer, canViewOrders, onOpenAccount }: C
           </div>
         </div>
 
-        <dl className="app-split-stats">
+        {customer.totalSpent && <dl className="app-split-stats">
           <div>
             <dt>Замовлень</dt>
             <dd>{customer.orders}</dd>
@@ -77,7 +77,7 @@ export function CustomerDetailPane({ customer, canViewOrders, onOpenAccount }: C
             <dt>Середній чек</dt>
             <dd>{formatPrice(Math.round(average * 100) / 100)}</dd>
           </div>
-        </dl>
+        </dl>}
       </header>
 
       <section className="app-split-card" aria-labelledby="customer-orders-title">
@@ -149,9 +149,9 @@ export function CustomerDetailPane({ customer, canViewOrders, onOpenAccount }: C
               <dt>Зареєстровано</dt>
               <dd>
                 {formatDateTime(account.createdAt)}
-                <span className="app-split-dot">
+                {account.ordersCount != null && <span className="app-split-dot">
                   {account.ordersCount} {plural(account.ordersCount, 'замовлення', 'замовлення', 'замовлень')} через кабінет
-                </span>
+                </span>}
               </dd>
             </div>
           </dl>

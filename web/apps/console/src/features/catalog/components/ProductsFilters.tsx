@@ -6,6 +6,7 @@ import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import '@/shared/ui/filter-bar.css'
 import { PRODUCT_AVAILABILITY_MODE_OPTIONS, type ProductCounts } from '../api/catalogApi'
 import type { CategoryOption } from '../lib/categoryTree'
+import { usePermissions } from '@/features/auth'
 import { EDITED_OPTIONS, FILL_OPTIONS, NEW_PRODUCT_DAYS, PRICE_OPTIONS, PRODUCT_SORT_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState, type ProductsTab } from '../lib/productFilters'
 import type { ProductsPatch } from '../lib/useProductsState'
 
@@ -46,6 +47,7 @@ function findLabel(options: readonly Option[] | null | undefined, value: string,
 const CATEGORY_FIELDS_MIN_WIDTH = 575
 
 export function ProductsFilters({ state, tab, counts, onTabChange, categories, categoryMeta, brands, labels, filtered, update, reset, actions }: ProductsFiltersProps) {
+  const { isSuperuser } = usePermissions()
   const [moreOpen, setMoreOpen] = useState(false)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const actionsRef = useRef<HTMLDivElement | null>(null)
@@ -342,7 +344,7 @@ export function ProductsFilters({ state, tab, counts, onTabChange, categories, c
                 <Select
                   label="Ціна"
                   placeholder="Будь-яка"
-                  data={PRICE_OPTIONS}
+                  data={isSuperuser ? PRICE_OPTIONS : PRICE_OPTIONS.filter((option) => option.value !== 'below_cost')}
                   value={state.price || null}
                   clearable
                   comboboxProps={{ withinPortal: false }}

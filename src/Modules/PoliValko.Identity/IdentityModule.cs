@@ -59,6 +59,9 @@ public static class IdentityModule
         });
 
         services.AddAuthorizationBuilder()
+            .AddPolicy(StaffPolicies.Admin, policy => policy.AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(async context => context.Resource is HttpContext http && await http.IsStaffAdminAsync(http.RequestAborted)))
             .AddPolicy(StaffPolicies.Staff, policy => policy.AddAuthenticationSchemes(IdentityConstants.ApplicationScheme).RequireAuthenticatedUser());
         services.AddHttpContextAccessor();
         services.AddMemoryCache();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, type PropsWithChildren } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { onConsoleEvent } from '@/shared/lib/events'
 import { getSummary } from './api/summaryApi'
 import { NavigationBadgeContext, NavigationContext, type NavigationContextValue } from './NavigationContext'
@@ -12,11 +13,12 @@ const SUMMARY_REFRESH_MS = 60_000
 export function NavigationProvider({ children }: PropsWithChildren) {
   const { hasPermission, isAuthenticated } = useAuth()
   const { pathname, search } = useLocation()
-  const summaryQuery = useApiQuery('console-summary', getSummary, { enabled: isAuthenticated, staleTime: 30_000 })
+  const showSummary = isAuthenticated && hasPermission(PermissionKeys.Dashboard.View)
+  const summaryQuery = useApiQuery('console-summary', getSummary, { enabled: showSummary, staleTime: 30_000 })
   const reloadSummary = summaryQuery.reload
 
   useEffect(() => {
-    if (!isAuthenticated) return undefined
+    if (!showSummary) return undefined
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') reloadSummary()
     }, SUMMARY_REFRESH_MS)
@@ -25,7 +27,7 @@ export function NavigationProvider({ children }: PropsWithChildren) {
       window.clearInterval(timer)
       off()
     }
-  }, [isAuthenticated, reloadSummary])
+  }, [showSummary, reloadSummary])
 
   const sections = useMemo<NavSection[]>(
     () =>
@@ -35,11 +37,11 @@ export function NavigationProvider({ children }: PropsWithChildren) {
     [hasPermission],
   )
 
-  const summary = summaryQuery.data
+  const summary = showSummary ? summaryQuery.data : null
   const badgeOf = useCallback((item: NavItem) => (summary && item.badge ? Math.max(0, item.badge(summary)) : 0), [summary])
 
   const value = useMemo<NavigationContextValue>(() => {
-    const active = findActive(NAV_SECTIONS, pathname, search)
+    const active = findActive(sections, pathname, search)
     const visibleSection = active ? sections.find((section) => section.id === active.section.id) ?? null : null
     return {
       sections,
