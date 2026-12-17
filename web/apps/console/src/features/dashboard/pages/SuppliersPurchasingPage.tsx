@@ -27,7 +27,6 @@ import {
   type SupplierStockProduct,
   type SupplierStockSummary,
 } from '../api/dashboardApi'
-import { PurchaseInvoice } from '../components/PurchaseInvoices'
 import { SeasonIndicator, SupplierBasket, useSupplierBasket } from '../components/SupplierBasket'
 import { SupplierOrders } from '../components/SupplierOrders'
 import { DEFAULT_PERIOD, PERIODS, numberFormat, readPeriod, supplierBasketAccountKey } from '../lib/insights'
@@ -202,8 +201,8 @@ function SuppliersWorkspace({ account }: { account: string }) {
               aria-label="Режим прогнозу"
               value={seasonal ? 'season' : 'rate'}
               data={[
-                { value: 'season', label: 'За сезоном' },
-                { value: 'rate', label: 'За темпом' },
+                { value: 'season', label: 'Сезон' },
+                { value: 'rate', label: 'Темп' },
               ]}
               onChange={(v) => {
                 search.flush()
@@ -230,29 +229,37 @@ function SuppliersWorkspace({ account }: { account: string }) {
             на кінець періоду продажів. Ціну закупівлі звірено зі складом та організацією товару.
           </div>
           <div className="sup-kpis">
-            <div className="metric-tile">
+            <div className="sup-kpi-card">
               <MetricLabel icon={IconTruckDelivery}>Постачальники</MetricLabel>
-              <strong>{numberFormat.format(report.summary.supplierCount)}</strong>
-              <span className="sup-kpi-sub">{numberFormat.format(report.summary.totalProducts)} поз.</span>
+              <div className="sup-kpi-row">
+                <strong>{numberFormat.format(report.summary.supplierCount)}</strong>
+                <span className="sup-kpi-sub">{numberFormat.format(report.summary.totalProducts)} поз.</span>
+              </div>
             </div>
-            <div className="metric-tile">
+            <div className="sup-kpi-card">
               <MetricLabel icon={IconSparkles}>Рекомендовано докупити</MetricLabel>
-              <strong>{formatPrice(report.summary.buyAmount)}</strong>
-              <span className="sup-kpi-sub">
-                {numberFormat.format(report.summary.buyCount)} поз.
-                {report.summary.seasonReviewCount > 0 && ` · перед сезоном ${numberFormat.format(report.summary.seasonReviewCount)}`}
-              </span>
+              <div className="sup-kpi-row">
+                <strong>{formatPrice(report.summary.buyAmount)}</strong>
+                <span className="sup-kpi-sub">
+                  {numberFormat.format(report.summary.buyCount)} поз.
+                  {report.summary.seasonReviewCount > 0 && ` · сезон ${numberFormat.format(report.summary.seasonReviewCount)}`}
+                </span>
+              </div>
             </div>
-            <div className="metric-tile">
+            <div className="sup-kpi-card">
               <MetricLabel icon={IconPackage}>Немає / закінчуються</MetricLabel>
-              <strong>{numberFormat.format(report.summary.outCount + report.summary.lowCount)}</strong>
-              <span className="sup-kpi-sub">
-                Немає · {numberFormat.format(report.summary.outCount)} · Мало · {numberFormat.format(report.summary.lowCount)}
-              </span>
+              <div className="sup-kpi-row">
+                <strong>{numberFormat.format(report.summary.outCount + report.summary.lowCount)}</strong>
+                <span className="sup-kpi-sub">
+                  Немає {numberFormat.format(report.summary.outCount)} · Мало {numberFormat.format(report.summary.lowCount)}
+                </span>
+              </div>
             </div>
-            <div className="metric-tile">
+            <div className="sup-kpi-card">
               <MetricLabel icon={IconBuildingWarehouse}>У наявності (&gt;{report.threshold} од.)</MetricLabel>
-              <strong>{numberFormat.format(report.summary.inStockCount)}</strong>
+              <div className="sup-kpi-row">
+                <strong>{numberFormat.format(report.summary.inStockCount)}</strong>
+              </div>
             </div>
           </div>
 
@@ -271,7 +278,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
           )}
 
           <div className="sup-layout">
-            <aside className="ledger-card sup-list-panel" aria-label="Список постачальників">
+            <aside className="sup-list-panel" aria-label="Список постачальників">
               <div className="sup-panel-head">
                 <TextInput
                   size="sm"
@@ -295,32 +302,34 @@ function SuppliersWorkspace({ account }: { account: string }) {
                 <ul className="sup-list">
                   {report.suppliers.map((item) => {
                     const active = item.id === report.selectedSupplier
+                    const titleText = item.name || 'Без постачальника'
+                    const tooltip = [
+                      titleText,
+                      `Товарів: ${numberFormat.format(item.productCount)} (у наявності ${numberFormat.format(item.inStockCount)})`,
+                      item.lastReceiptDay ? `Остання поставка: ${dateLabel(item.lastReceiptDay)}` : null,
+                    ].filter(Boolean).join(' · ')
                     return (
                       <li key={item.id}>
                         <button
                           type="button"
                           className={`sup-item${active ? ' is-active' : ''}`}
                           aria-current={active ? 'true' : undefined}
+                          title={tooltip}
                           onClick={() => update({ supplier: item.id, page: null })}
                         >
                           <div className="sup-item-head">
-                            <strong>{item.name || 'Без постачальника'}</strong>
-                            {item.buyCount > 0 && (
-                              <TableChip
-                                tone="success"
-                                value={`Докупити ${numberFormat.format(item.buyCount)} поз. · ${formatPrice(item.buyAmount)}`}
-                              />
-                            )}
+                            <strong>{titleText}</strong>
+                            <span className="sup-item-sales">{formatPrice(item.periodNet)}</span>
                           </div>
                           <div className="sup-item-meta">
-                            <span>Товарів · {numberFormat.format(item.productCount)}</span>
-                            <span>У наявності · {numberFormat.format(item.inStockCount)}</span>
-                            {item.lowCount > 0 && <span>Мало · {numberFormat.format(item.lowCount)}</span>}
-                            {item.outCount > 0 && <span>Немає · {numberFormat.format(item.outCount)}</span>}
-                          </div>
-                          <div className="sup-item-foot">
-                            <span>Продажі клієнтам ({days} дн.) · <b>{formatPrice(item.periodNet)}</b></span>
-                            {item.lastReceiptDay && <small>Остання поставка · {dateLabel(item.lastReceiptDay)}</small>}
+                            <span>{numberFormat.format(item.productCount)} тов.</span>
+                            {item.lowCount > 0 && <span className="is-warn">Мало {numberFormat.format(item.lowCount)}</span>}
+                            {item.outCount > 0 && <span className="is-danger">Немає {numberFormat.format(item.outCount)}</span>}
+                            {item.buyCount > 0 && (
+                              <span className="sup-item-buy">
+                                <TableChip tone="success" value={`+${numberFormat.format(item.buyCount)} · ${formatPrice(item.buyAmount)}`} />
+                              </span>
+                            )}
                           </div>
                         </button>
                       </li>
@@ -332,7 +341,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
               )}
             </aside>
 
-            <section className="ledger-card sup-detail-panel" aria-label="Товари вибраного постачальника">
+            <section className="sup-detail-panel" aria-label="Товари вибраного постачальника">
               {activeSupplier ? (
                 <>
                   <header className="sup-detail-head">
@@ -416,10 +425,14 @@ function SuppliersWorkspace({ account }: { account: string }) {
                         <table className="dash-compact-table sup-products-table">
                           <thead>
                             <tr>
+                              <th>Артикул</th>
                               <th>Товар</th>
-                              <th className="is-num">Сума / Ціна ({days} дн.)</th>
+                              <th className="is-num">Закупівля</th>
+                              <th className="is-num">Оборот</th>
+                              <th className="is-num">Прод.</th>
                               <th className="is-num">Залишок</th>
-                              <th>Рекомендовано ({report.coverDays} дн.)</th>
+                              <th>Стан</th>
+                              <th>Рекомендовано</th>
                               <th className="is-num is-tight">Дії</th>
                             </tr>
                           </thead>
@@ -433,78 +446,84 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                 pickedRow !== undefined &&
                                 pickedRow.supplier === source.group.id &&
                                 pickedRow.unit === item.unit
+                              const note = statusNotes[item.purchaseStatus] ?? ''
                               return (
                                 <tr key={item.id}>
-                                  <td>
-                                    <Link className="sup-product-name" to={'/catalog/products/' + encodeURIComponent(item.id)}>
+                                  <td className="sup-col-sku">
+                                    <span className="sup-sku-text">
+                                      <ProductCode id={item.id} />
+                                      {item.sku || '—'}
+                                    </span>
+                                  </td>
+
+                                  <td className="sup-col-name">
+                                    <Link className="sup-product-name" to={'/catalog/products/' + encodeURIComponent(item.id)} title={item.name}>
                                       {item.name}
                                     </Link>
-                                    <div className="sup-product-meta">
-                                      <ProductCode id={item.id} />{item.sku && <span>Арт. {item.sku}</span>}
-                                      {item.lastPurchase?.documentId && (
-                                        <PurchaseInvoice
-                                          id={item.lastPurchase.documentId}
-                                          number={item.lastPurchase.number}
-                                          day={item.lastPurchase.day}
-                                        />
-                                      )}
-                                    </div>
                                     <SupplierOrders supply={item.supply} unit={item.unit} />
                                   </td>
 
                                   <td className="is-num">
-                                    <div className="sup-cell-stack is-end">
-                                      <span className="app-money">{item.net != null ? formatPrice(item.net) : '—'}</span>
-                                      <span className="sup-cell-sub">
-                                        {item.soldQty != null ? `${numberFormat.format(item.soldQty)} ${unit}` : 'Без продажів'}
-                                        {item.margin != null && ` · ${Math.round(item.margin * 100)}%`}
+                                    {item.lastPurchase?.unitPrice != null ? (
+                                      <span className="app-money" title={item.lastPurchase.number ? `Накладна ${item.lastPurchase.number} (${item.lastPurchase.day ?? ''})` : undefined}>
+                                        {priceFormat.format(item.lastPurchase.unitPrice)} ₴
                                       </span>
-                                      {item.lastPurchase?.unitPrice != null && (
-                                        <span className="sup-cell-sub">
-                                          Закуп. {priceFormat.format(item.lastPurchase.unitPrice)} ₴/{item.lastPurchase.unit || unit}
-                                        </span>
-                                      )}
-                                    </div>
+                                    ) : (
+                                      <span className="sup-cell-sub">—</span>
+                                    )}
                                   </td>
 
                                   <td className="is-num">
-                                    <div className="sup-cell-stack is-end">
-                                      <span className="app-number">
-                                        {numberFormat.format(item.available)} {unit}
+                                    {item.net != null ? (
+                                      <span className="app-money" title={item.margin != null ? `Маржа ${Math.round(item.margin * 100)}%` : undefined}>
+                                        {formatPrice(item.net)}
                                       </span>
-                                      <span className="sup-cell-sub">
-                                        Склад {numberFormat.format(item.onHand)} · рез. {numberFormat.format(item.reserved)}
-                                      </span>
-                                      {stockBadge(item)}
-                                    </div>
+                                    ) : (
+                                      <span className="sup-cell-sub">—</span>
+                                    )}
                                   </td>
 
-                                  <td>
-                                    <div className="sup-cell-stack">
-                                      {item.purchaseStatus === 'buy' ? (
-                                        <>
-                                          <span className="dash-compact-val">
-                                            Докупити {numberFormat.format(item.buyQuantity)} {unit}
-                                          </span>
-                                          <span className="sup-cell-sub">
-                                            {item.lastPurchase?.amount != null
-                                              ? `Оцінка ${formatPrice(item.lastPurchase.amount)}`
-                                              : 'Ціну уточнити'}
-                                            {item.priorityProfit > 0 && ` · приб. ${formatPrice(item.priorityProfit)}`}
-                                          </span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <span className="sup-status-note">{statusNotes[item.purchaseStatus] ?? 'Потребує перевірки'}</span>
-                                          {item.historicalDemand != null && (
-                                            <span className="sup-cell-sub">
-                                              Торік (~{item.historicalSeasons ?? 2} р.) · {numberFormat.format(item.historicalDemand)} {unit}
-                                            </span>
-                                          )}
-                                        </>
-                                      )}
-                                      {seasonal && item.season && <SeasonIndicator season={item.season} />}
-                                    </div>
+                                  <td className="is-num">
+                                    {item.soldQty != null ? (
+                                      <span className="app-number">
+                                        {numberFormat.format(item.soldQty)} {unit}
+                                      </span>
+                                    ) : (
+                                      <span className="sup-cell-sub">—</span>
+                                    )}
+                                  </td>
+
+                                  <td className="is-num">
+                                    <span
+                                      className="app-number"
+                                      title={`Склад: ${numberFormat.format(item.onHand)} · Резерв: ${numberFormat.format(item.reserved)}`}
+                                    >
+                                      {numberFormat.format(item.available)} {unit}
+                                    </span>
+                                  </td>
+
+                                  <td>{stockBadge(item)}</td>
+
+                                  <td className="sup-col-rec">
+                                    {item.purchaseStatus === 'buy' ? (
+                                      <span
+                                        className="dash-compact-val"
+                                        title={item.priorityProfit > 0 ? `Очік. прибуток: ${formatPrice(item.priorityProfit)}` : undefined}
+                                      >
+                                        Докупити {numberFormat.format(item.buyQuantity)} {unit}
+                                        {item.lastPurchase?.amount != null ? ` · ${formatPrice(item.lastPurchase.amount)}` : ''}
+                                      </span>
+                                    ) : seasonal && item.season ? (
+                                      <SeasonIndicator season={item.season} />
+                                    ) : item.historicalDemand != null ? (
+                                      <span className="sup-cell-sub" title={note || undefined}>
+                                        Торік · {numberFormat.format(item.historicalDemand)} {unit}
+                                      </span>
+                                    ) : (
+                                      <span className="sup-cell-sub" title={note || undefined}>
+                                        —
+                                      </span>
+                                    )}
                                   </td>
 
                                   <td className="is-num is-tight">
