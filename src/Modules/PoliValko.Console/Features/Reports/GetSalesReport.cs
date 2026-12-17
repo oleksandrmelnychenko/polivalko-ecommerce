@@ -294,9 +294,7 @@ internal static partial class GetSalesReport
         }
 
         var productIds = string.IsNullOrWhiteSpace(supplier)
-            ? null : await suppliers.SupplierProductsAsync(supplier, query.To, ct);
-        // Unmatched accounting rows have Guid.Empty. A SKU alone is not proof of a receipt.
-        if (supplier == UnassignedSupplier) productIds!.Add(Guid.Empty);
+            ? null : await suppliers.SupplierScopeAsync(supplier, query.To, ct);
         WindowMetrics current;
         WindowMetrics? previous;
         if (query.CompareFrom is { } cmpFrom && query.CompareTo is { } cmpTo && cmpTo.AddDays(1) == query.From)
@@ -370,7 +368,7 @@ internal static partial class GetSalesReport
         PoliValkoDbContext db,
         IOrderReporting ordering,
         ICatalogReporting catalog,
-        HashSet<Guid>? productIds,
+        BusinessAnalyticsClient.SupplierScope? productIds,
         CancellationToken ct)
     {
         var includeOnline = channel is ReportChannels.All or ReportChannels.Online;
@@ -493,11 +491,11 @@ internal static partial class GetSalesReport
         List<ParsedAccountingDoc>? parsedDocs,
         Dictionary<Guid, (decimal Cash, decimal Bank, decimal Card)>? wholesalePayments,
         ExternalCatalogResolution? catalogMatches,
-        HashSet<Guid>? productIds)
+        BusinessAnalyticsClient.SupplierScope? productIds)
     {
         if (productIds is not null)
         {
-            if (orderData is not null) orderData = FilterOrders(orderData, productIds);
+            if (orderData is not null) orderData = FilterOrders(orderData, productIds.Ids);
             if (parsedDocs is not null && catalogMatches is not null && wholesalePayments is not null)
                 parsedDocs = FilterDocuments(parsedDocs, catalogMatches, wholesalePayments, productIds);
         }
@@ -710,7 +708,7 @@ internal static partial class GetSalesReport
         PoliValkoDbContext db,
         IOrderReporting ordering,
         ICatalogReporting catalog,
-        HashSet<Guid>? productIds,
+        BusinessAnalyticsClient.SupplierScope? productIds,
         CancellationToken ct)
     {
         var includeOnline = channel is ReportChannels.All or ReportChannels.Online;

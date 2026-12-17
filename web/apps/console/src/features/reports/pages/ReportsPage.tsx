@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { IconCalendarEvent, IconInfoCircle, IconRefresh } from '@tabler/icons-react'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
@@ -24,6 +24,7 @@ import {
   type ReportChannel,
   type ReportQueryState,
 } from '../lib/reportPeriod'
+import { SupplierLinks } from '../components/SupplierLinks'
 import './reports.css'
 
 const TITLE = 'Звіти'
@@ -31,6 +32,7 @@ const TITLE = 'Звіти'
 export function ReportsPage() {
   const [params, setParams] = useSearchParams()
   const { can } = usePermissions()
+  const [linkRevision, setLinkRevision] = useState(0)
   const canAccounting = can(PermissionKeys.Accounting.View)
   const canOrders = can(PermissionKeys.Orders.View)
   const canCatalog = can(PermissionKeys.Catalog.ViewProducts)
@@ -116,6 +118,12 @@ export function ReportsPage() {
         title={TITLE}
         actions={
           <div className="rep-header-actions">
+            {canAccounting && can(PermissionKeys.Accounting.Edit) && can(PermissionKeys.Analytics.ViewProducts) && report && (
+              <SupplierLinks from={report.from} to={report.to} disabled={query.isFetching} onChanged={() => {
+                setLinkRevision(revision => revision + 1)
+                query.reload()
+              }} />
+            )}
             <Tooltip label={updatedTime ? `Оновити звіт (оновлено о ${updatedTime})` : 'Оновити звіт'}>
               <ActionIcon
                 variant="default"
@@ -133,6 +141,7 @@ export function ReportsPage() {
 
       <div className="rep-body">
         <ReportFilters
+          key={linkRevision}
           state={requestState}
           report={report}
           canAccounting={canAccounting}

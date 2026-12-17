@@ -7,6 +7,7 @@ from time import monotonic
 
 from .register import identifier, sale_line
 from .search_utils import uk_sort_key
+from .supplier_links import apply_links, read_links
 from .source import has_purchase_lines, production
 from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, receipt_supplier, supplier_labels
 
@@ -19,6 +20,7 @@ class SupplierProducts:
     external: frozenset
     excluded_external: frozenset | None = None
     excluded_ids: frozenset | None = None
+    archive: frozenset = frozenset()
 
     def matches(self, account, ref, code):
         if account == "polivalko-native":
@@ -53,15 +55,18 @@ class SupplierProducts:
         def contains(row):
             product = row.get("product") or ""
             # The register retains unmatched document lines with a synthetic product key.
-            return product in self.ids or (unassigned and "/product/" in product)
+            if "/product/" in product:
+                account, _, ref = product.partition("/product/")
+                return unassigned != (account == "valko-dntrade" and identifier(ref) in self.archive)
+            return product in self.ids
 
         changes = {key: [r for r in source[key] if contains(r)]
                    for key in ("facts", "stocks", "models") if key in source}
-        return dict(source, **changes, supplierProducts=(id(source["facts"]), self.ids, unassigned),
+        return dict(source, **changes, supplierProducts=(id(source["facts"]), self.ids, unassigned, self.archive),
                     sourceYears={row["day"][:4] for row in source["facts"]})
 
 
-def build_index(catalog, receipts):
+def build_index(catalog, receipts, links=()):
     products = {row["id"]: row for row in catalog}
     external = defaultdict(set)
     for row in products.values():
@@ -76,8 +81,21 @@ def build_index(catalog, receipts):
         if r.get("merged_key") and r.get("partner"):
             old = r["account"] + ":" + identifier(r["partner"])
             previous[r["merged_key"]].add(old)
-    for product, entries in index_receipts(receipts, products, external).items():
-        key, name = receipt_supplier(entries)
+    history = index_receipts(receipts, products, external)
+    assignments = {pid: receipt_supplier(entries) for pid, entries in history.items()}
+    apply_links(assignments, history, links, products)
+    archive = defaultdict(set)
+    for row in links:
+        if row["product"] is not None:
+            continue
+        ref, code = row["ref"], "dntrade-code:" + row["code"]
+        if ref in external or code in external:
+            continue  # A restored catalog entry must follow its own purchase history.
+        key = row["supplier_key"]
+        archive[key].update((ref, code))
+        groups.setdefault(key, set())
+        names[key] = row["supplier"]
+    for product, (key, name) in assignments.items():
         if key:
             groups[key].add(product)
             names[key] = name
@@ -86,13 +104,16 @@ def build_index(catalog, receipts):
                for k in sorted(names, key=lambda k: (uk_sort_key(labels[k]), k))]
     options.insert(0, {"value": UNASSIGNED, "label": "Без постачальника"})
     aliases = {next(iter(ids)): key for key, ids in external.items() if len(ids) == 1}
-    result = {key: SupplierProducts(frozenset(ids), frozenset(aliases[i] for i in ids if i in aliases))
+    result = {key: SupplierProducts(frozenset(ids),
+                                    frozenset(aliases[i] for i in ids if i in aliases) | archive[key],
+                                    archive=frozenset(archive[key]))
               for key, ids in groups.items()}
+    all_archive = frozenset().union(*archive.values())
     assigned = {pid for ids in groups.values() for pid in ids}
     missing = products.keys() - assigned
     result[UNASSIGNED] = SupplierProducts(
         frozenset(missing), frozenset(aliases[i] for i in missing if i in aliases),
-        frozenset(aliases[i] for i in assigned if i in aliases), frozenset(assigned))
+        frozenset(aliases[i] for i in assigned if i in aliases) | all_archive, frozenset(assigned), all_archive)
     return options, result
 
 
@@ -113,17 +134,19 @@ def supplier_index(through, refresh=False):
 
 
 def _index_for_day(through, refresh):
-    with _lock:
-        cached = _cache.get(through)
-        if not refresh and cached and cached[0] > monotonic():
-            _cache.move_to_end(through)
-            return cached[1]
     with production() as conn:
+        # Recheck small manual history across workers even when the receipt index is warm.
+        links = read_links(conn, through)
+        with _lock:
+            cached = _cache.get(through)
+            if not refresh and cached and cached[0] > monotonic() and cached[2] == links:
+                _cache.move_to_end(through)
+                return cached[1]
         catalog = conn.execute("SELECT id::text AS id, navkolo_id FROM catalog.products").fetchall()
         query = RECEIPT_PRICES_PROJECTED if has_purchase_lines(conn) else RECEIPT_PRICES
-        result = build_index(catalog, conn.execute(query, (through,)))
+        result = build_index(catalog, conn.execute(query, (through,)), links)
     with _lock:
-        _cache[through] = (monotonic() + 300, result)
+        _cache[through] = (monotonic() + 300, result, links)
         _cache.move_to_end(through)
         while len(_cache) > 16:
             _cache.popitem(last=False)

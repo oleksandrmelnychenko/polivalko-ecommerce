@@ -75,6 +75,7 @@ public static partial class AccountingRegisters
         TaxIncomeRegister.Map(group);
         SettlementOffsets.Map(group);
         SupplierOffers.Map(group);
+        SupplierLinks.Map(group);
         DropshipWorkflow.Map(group);
         CrossdockWorkflow.Map(group);
         PaymentBills.Map(group);

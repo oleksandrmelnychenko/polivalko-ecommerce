@@ -77,7 +77,30 @@ class SupplierReportsTests(TestCase):
             self.assertFalse(suppliers.selected_products("valko-dntrade:first", late).ids)
             self.assertEqual(suppliers.selected_products("valko-dntrade:next", late).ids, {"p"})
             self.assertEqual(suppliers.selected_products("valko-dntrade:first", early).ids, {"p"})
-            self.assertEqual(db.call_count, 2)
+            # Each read checks manual assignments across instances. The two receipt indexes stay hot.
+            self.assertEqual(db.call_count, 4)
+            self.assertEqual(conn.fetchall.call_count, 2)
+
+    def test_manual_assignment_is_invalidated_by_receipt_at_or_after_its_day(self):
+        link = dict(product="p", day=DAY, supplier_key="manual", supplier="Постачальник")
+        for day, expected in ((date(2024, 1, 1), "manual"), (DAY, "valko-dntrade:auto"),
+                              (date(2030, 1, 1), "valko-dntrade:auto")):
+            rows = [receipt(ref="", code="9", partner="auto", day=day)]
+            _, groups = suppliers.build_index([PRODUCT], rows, [link])
+            self.assertEqual(groups[expected].ids, {"p"})
+            self.assertNotIn("p", groups["__none__"].ids)
+
+    def test_orphan_links_match_only_the_correct_archive_identity(self):
+        link = dict(product=None, ref="xyz", code="8751", day=DAY,
+                    supplier_key="manual", supplier="Постачальник")
+        _, groups = suppliers.build_index([PRODUCT], [], [link])
+        for selected, expected in (("manual", True), ("__none__", False)):
+            scope = groups[selected]
+            self.assertEqual(scope.matches("valko-dntrade", "XYZ", "8751"), expected)
+            self.assertEqual(scope.matches("valko-dntrade", "", "8751"), expected)
+            self.assertEqual(scope.matches("valko-dntrade", "other", "123"), not expected)
+            facts = [{"day": "2026-10-15", "product": "valko-dntrade/product/xyz"}]
+            self.assertEqual(bool(scope.snapshot({"facts": facts})["facts"]), expected)
 
     def test_mixed_documents_include_only_matching_lines_even_for_returns(self):
         scope = suppliers.SupplierProducts(frozenset({"p"}), frozenset({"dntrade-code:9"}))

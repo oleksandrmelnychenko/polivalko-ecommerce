@@ -568,11 +568,15 @@ def dispatch(env):
                     year, source, "matched" if turnover == totals["documentNet"] else "differences")
         return 200, {"year": year, "status": result}
     if route == ("GET", "/supplier-products"):
-        args = _parse_query(env, max_fields=2)
-        if set(args) != {"supplier", "to"}:
+        args = _parse_query(env, max_fields=3)
+        if set(args) - {"supplier", "to", "archive"} or not {"supplier", "to"} <= set(args):
             raise ValueError("Виберіть дату та постачальника")
         through = min(date.fromisoformat(args["to"]), now().date())
-        return 200, sorted(suppliers.selected_products(args["supplier"], through).ids)
+        scope = suppliers.selected_products(args["supplier"], through)
+        if args.get("archive") == "1":
+            return 200, dict(ids=sorted(scope.ids), archive=sorted(scope.archive),
+                             unassigned=scope.excluded_ids is not None)
+        return 200, sorted(scope.ids)
     if route == ("GET", "/status"):
         return 200, dict(service.status, policiesWritable=not hosted())
     if route == ("POST", "/refresh"):

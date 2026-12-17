@@ -51,6 +51,22 @@ internal sealed class BusinessAnalyticsClient(HttpClient http, PoliValko.Orderin
         }
     }
 
+    internal sealed record SupplierScope(HashSet<Guid> Ids, HashSet<string> Archive, bool Unassigned)
+    {
+        public bool IncludesArchive(string? reference) =>
+            Unassigned != (reference is not null && Archive.Contains(reference.ToLowerInvariant()));
+
+        public bool IncludesSalesRow(Guid? id, string key) => id.HasValue ? Ids.Contains(id.Value)
+            : IncludesArchive(key.StartsWith("dntrade:", StringComparison.OrdinalIgnoreCase) ? key[8..] : null);
+    }
+
+    internal async Task<SupplierScope> SupplierScopeAsync(string supplier, DateOnly through, CancellationToken ct)
+    {
+        var url = $"supplier-products?supplier={Uri.EscapeDataString(supplier.Trim())}&to={through:yyyy-MM-dd}&archive=1";
+        return await http.GetFromJsonAsync<SupplierScope>(url, ct)
+            ?? throw new HttpRequestException("Supplier membership is unavailable");
+    }
+
     internal async Task<HashSet<Guid>> SupplierProductsAsync(string supplier, DateOnly through, CancellationToken ct)
     {
         var url = $"supplier-products?supplier={Uri.EscapeDataString(supplier.Trim())}&to={through:yyyy-MM-dd}";

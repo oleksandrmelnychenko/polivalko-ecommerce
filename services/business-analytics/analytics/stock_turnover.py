@@ -11,6 +11,7 @@ from .purchase_season import history, profiles
 from .register import identifier
 from .search_utils import build_category_tree, expand_category_filter, prepare_query, score_record, uk_sort_key
 from .source import INVENTORY_UNITS, has_purchase_lines, production
+from .supplier_links import apply_links, read_links
 from .supplier_orders import DOCUMENTS, REGISTER, incoming_by_product, register_entries, schedule, unit_label
 from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, latest_purchase, receipt_supplier, supplier_budget, supplier_labels
 
@@ -168,7 +169,7 @@ def purchase_plan(sales, known, stock_unit, available, days, cover_days, arrival
 
 
 def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_docs=(), register=None, receipt_prices=(), season_profiles=None,
-                      today=None):
+                      today=None, links=()):
     catalog = list(catalog)
     by_id = {}
     by_external = defaultdict(set)
@@ -215,6 +216,7 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
     history = index_receipts(receipt_prices, by_id, by_external,
                              respect_binding=False)
     assigned = {pid: receipt_supplier(entries) for pid, entries in history.items()}
+    manual = apply_links(assigned, history, links, by_id)
     labels = supplier_labels({key: name for key, name in assigned.values() if key})
     seasons = season_profiles(by_id, by_external) if season_profiles else {}
 
@@ -282,9 +284,9 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
         purchase = latest_purchase(receipts.get(p["id"]), plan["unit"], plan["buyQuantity"])
         key, _ = assigned.get(p["id"], (None, None))
         if key or purchase:
-            if not purchase or purchase.get("supplierId") != key:
+            if p["id"] in manual or not purchase or purchase.get("supplierId") != key:
                 # Never budget one supplier's order using a different supplier's price.
-                last = max(r["day"] for r, _ in history[p["id"]])
+                last = manual.get(p["id"]) or max(r["day"] for r, _ in history[p["id"]])
                 purchase = dict(day=str(last), documentId=None, number=None, unit=None, unitPrice=None,
                                 amount=None, issue="price")
             purchase.update(supplierId=key, supplier=labels.get(key))
@@ -425,12 +427,13 @@ def _compute_stock(through, days, cover_days, seasonal, refresh, report=None):
             return season_data
 
         catalog_rows, supplier_docs, prices = _load_base_datasets(conn, through, refresh)
+        links = read_links(conn, sold_through)
         if report is None:
             warm = None if refresh else cached_dashboard(sold_through, days)
             report = warm if warm is not None else dashboard(sold_through, days, refresh=refresh, conn=conn, catalog=catalog_rows)
         result, all_rows = _evaluate_catalog(report, catalog_rows, cover_days, supplier_docs,
                                              {}, prices,
-                                             load_seasons if seasonal else None, today=through)
+                                             load_seasons if seasonal else None, today=through, links=links)
     now_mono = monotonic()
     with _lock:
         old_entry = _cache.get(cache_key)
@@ -442,7 +445,7 @@ def _compute_stock(through, days, cover_days, seasonal, refresh, report=None):
         if old_all is not None:
             _cat_tree_cache.pop(id(old_all), None)
             _supplier_group_cache.pop(id(old_all), None)
-        _cache[cache_key] = report, now_mono + FRESH_TTL, result
+        _cache[cache_key] = report, now_mono + FRESH_TTL, result, links
         _catalog_cache[cache_key] = all_rows
         _stale_until[cache_key] = now_mono + STALE_TTL
     return result, all_rows
@@ -479,10 +482,16 @@ def _cached_stock(through, days, cover_days, seasonal, refresh):
             if cached is not None and cached[0] is report and cached[1] > monotonic():
                 return cached[2], _catalog_cache.get(cache_key, cached[2]["rows"])
             return _compute_stock(through, days, cover_days, seasonal, refresh, report=report)
+    links = None
+    with _lock:
+        check_links = not refresh and cache_key in _cache
+    if check_links:
+        with production() as conn:
+            links = read_links(conn, sold_through)
     now_mono = monotonic()
     with _lock:
         cached = None if refresh else _cache.get(cache_key)
-        if cached is not None and cached[2].get("asOf") == str(through):
+        if cached is not None and cached[2].get("asOf") == str(through) and cached[3] == links:
             if cached[1] > now_mono:
                 return cached[2], _catalog_cache.get(cache_key, cached[2]["rows"])
             if _stale_until.get(cache_key, 0) > now_mono:
@@ -496,7 +505,7 @@ def _cached_stock(through, days, cover_days, seasonal, refresh):
         if not refresh:
             with _lock:
                 cached = _cache.get(cache_key)
-                if cached is not None and cached[2].get("asOf") == str(through) and cached[1] > monotonic():
+                if cached is not None and cached[2].get("asOf") == str(through) and cached[3] == links and cached[1] > monotonic():
                     return cached[2], _catalog_cache.get(cache_key, cached[2]["rows"])
         return _compute_stock(through, days, cover_days, seasonal, refresh)
 

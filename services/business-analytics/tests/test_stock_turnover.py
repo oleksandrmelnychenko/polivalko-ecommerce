@@ -24,6 +24,13 @@ def report(*sales, net=200, missing=0):
 
 
 class StockTurnoverTests(TestCase):
+    def test_manual_supplier_does_not_fabricate_a_purchase_price(self):
+        links = [dict(product="p", day=TODAY, supplier_key="manual", supplier="Постачальник")]
+        _, rows = _evaluate_catalog(report(), [item("p", "dntrade-code:7")], links=links)
+        self.assertEqual(rows[0]["lastPurchase"]["supplierId"], "manual")
+        self.assertIsNone(rows[0]["lastPurchase"]["unitPrice"])
+        self.assertIsNone(rows[0]["lastPurchase"]["amount"])
+
     def test_reservations_returns_and_identity_determine_scope_and_revenue(self):
         sales = report(sale("valko-dntrade","A","external",120),sale("polivalko-native",None,"a",-20),
                        sale("valko-dntrade","B","old-b",-8), sale("unrelated","A","x",10),sale("valko-dntrade","H","old-h",98))

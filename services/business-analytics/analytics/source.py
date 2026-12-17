@@ -71,6 +71,12 @@ _target_cache: tuple | None = None
 _TARGET_CACHE_TTL = 60.0
 _purchase_lines_lock = Lock()
 _purchase_lines_conns: set[int] = set()
+_supplier_link_conns: set[int] = set()
+
+
+def has_supplier_links(conn) -> bool:
+    with _purchase_lines_lock:
+        return id(conn) in _supplier_link_conns
 
 
 def has_purchase_lines(conn) -> bool:
@@ -207,12 +213,14 @@ def production():
                 "SELECT set_config('statement_timeout', '120s', true), "
                 "set_config('lock_timeout', '3s', true), "
                 "current_database() AS db, current_setting('transaction_read_only') AS ro, "
-                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
+                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl, "
+                "(to_regclass('accounting.product_supplier_links') IS NOT NULL) AS has_links"
             ).fetchone()
         else:
             check = conn.execute(
                 "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro, "
-                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
+                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl, "
+                "(to_regclass('accounting.product_supplier_links') IS NOT NULL) AS has_links"
             ).fetchone()
         if check["db"] != database or check["ro"] != "on":
             raise RuntimeError("Не вдалося підтвердити основне підключення")
@@ -224,15 +232,17 @@ def production():
                 raise RuntimeError("Ідентифікатор основного кластера не збігається")
         has_pl = bool(check.get("has_pl"))
         conn_id = id(conn)
-        if has_pl:
-            with _purchase_lines_lock:
+        with _purchase_lines_lock:
+            if has_pl:
                 _purchase_lines_conns.add(conn_id)
+            if check.get("has_links"):
+                _supplier_link_conns.add(conn_id)
         try:
             yield conn
         finally:
-            if has_pl:
-                with _purchase_lines_lock:
-                    _purchase_lines_conns.discard(conn_id)
+            with _purchase_lines_lock:
+                _purchase_lines_conns.discard(conn_id)
+                _supplier_link_conns.discard(conn_id)
 
 
 def archived_rows(conn, query, params, *, limit=128):

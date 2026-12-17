@@ -1,3 +1,4 @@
+using PoliValko.Console.Features.Analytics;
 using PoliValko.Ordering.Contracts;
 
 namespace PoliValko.Console.Features.Reports;
@@ -28,12 +29,17 @@ internal static partial class GetSalesReport
 
     private static List<ParsedAccountingDoc> FilterDocuments(
         List<ParsedAccountingDoc> documents, ExternalCatalogResolution catalog,
-        Dictionary<Guid, (decimal Cash, decimal Bank, decimal Card)> payments, HashSet<Guid> products)
+        Dictionary<Guid, (decimal Cash, decimal Bank, decimal Card)> payments, BusinessAnalyticsClient.SupplierScope products)
     {
         var result = new List<ParsedAccountingDoc>();
         foreach (var doc in documents)
         {
-            var lines = doc.Lines.Where(l => products.Contains(ResolveProduct(doc, l, catalog, allowSkuFallback: false).Id)).ToList();
+            var lines = doc.Lines.Where(l =>
+            {
+                var id = ResolveProduct(doc, l, catalog, allowSkuFallback: false).Id;
+                return id != Guid.Empty ? products.Ids.Contains(id) :
+                    products.IncludesArchive(doc.SourceAccount == "valko-dntrade" ? l.ExternalId : null);
+            }).ToList();
             if (lines.Count == 0) continue;
             var total = lines.Sum(l => l.Total);
             // Tender and discount amounts belong to the check. Keep only the selected portion.
