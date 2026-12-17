@@ -1,6 +1,7 @@
 import { SupplierFilter } from '@/shared/ui/SupplierFilter'
-import { Button, CloseButton, Loader, Menu, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
+import { Button, CloseButton, Loader, Menu, Popover, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import {
+  IconAdjustmentsHorizontal,
   IconAlertTriangle,
   IconChevronDown,
   IconChevronsDown,
@@ -11,7 +12,7 @@ import {
   IconSearch,
   IconTrendingUp,
 } from '@tabler/icons-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { kyivDay } from '@/shared/lib/kyivTime'
@@ -221,8 +222,10 @@ const YoySearchInput = memo(function YoySearchInput({
 
 export function YoyDynamicsTab({
   refreshNonce = 0,
+  sectionSelect,
 }: {
   refreshNonce?: number
+  sectionSelect?: ReactNode
 }) {
   const [params, setParams] = useSearchParams()
   const [fullCsvLoading, setFullCsvLoading] = useState(false)
@@ -237,6 +240,7 @@ export function YoyDynamicsTab({
   const rawToMonth = sanitizeMonthParam(params.get('toMonth'), String(Math.max(Number(rawFromMonth), 5)))
   const fromMonth = Number(rawFromMonth) <= Number(rawToMonth) ? rawFromMonth : rawToMonth
   const toMonth = Number(rawFromMonth) <= Number(rawToMonth) ? rawToMonth : rawFromMonth
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const org = params.get('org') ?? ''
   const store = params.get('store') ?? ''
   const brand = params.get('brand') ?? ''
@@ -1098,7 +1102,9 @@ export function YoyDynamicsTab({
 
   if (!treeData) {
     return (
-      <section className="pa-card ba-report-feedback">
+      <div className="yoy-workspace">
+        {sectionSelect ? <div className="ba-toolbar">{sectionSelect}</div> : null}
+        <section className="pa-card ba-report-feedback">
         <div role={treeQuery.isFetching ? 'status' : 'alert'}>
           {treeQuery.isFetching ? (
             <>
@@ -1123,7 +1129,8 @@ export function YoyDynamicsTab({
             </Button>
           </div>
         ) : null}
-      </section>
+        </section>
+      </div>
     )
   }
 
@@ -1135,49 +1142,33 @@ export function YoyDynamicsTab({
   const through = closingDate.toISOString().slice(0, 10)
   const brandOptions = treeData.options.brand ?? []
   const originOptions = treeData.options.origin ?? []
+  const activePopoverFilters =
+    (windowMode !== 'ytd' ? 1 : 0) +
+    (groupBy === 'brand' ? 1 : 0) +
+    (org ? 1 : 0) +
+    (store ? 1 : 0) +
+    (supplier ? 1 : 0) +
+    (brand ? 1 : 0) +
+    (origin ? 1 : 0) +
+    (trend !== 'all' ? 1 : 0) +
+    (stockoutOnly ? 1 : 0) +
+    (priceUpQtyDownOnly ? 1 : 0)
 
   return (
     <div className="yoy-workspace" aria-busy={treeQuery.isFetching || undefined}>
-      {/* Compact filter & control panel */}
+      {/* Compact 1-row toolbar + Filters popover */}
       <section className="pa-card yoy-toolbar">
-        <div className="yoy-toolbar-row">
-          <div className="yoy-field-group">
-            <span className="yoy-field-label">Період у межах року</span>
-            <SegmentedControl
-              size="xs"
-              value={windowMode}
-              data={[
-                { value: 'ytd', label: 'Зіставні дати' },
-                { value: 'full', label: 'Повний рік' },
-                { value: 'quarter', label: 'Квартал' },
-                { value: 'months', label: 'Місяці' },
-              ]}
-              onChange={(v) => {
-                if (v === 'ytd') updateParams({ window: '', quarter: '', fromMonth: '', toMonth: '' })
-                else if (v === 'full') updateParams({ window: 'full', quarter: '', fromMonth: '', toMonth: '' })
-                else if (v === 'quarter') updateParams({ window: 'quarter', quarter, fromMonth: '', toMonth: '' })
-                else if (v === 'months') updateParams({ window: 'months', fromMonth, toMonth, quarter: '' })
-              }}
-            />
-          </div>
-
-          {windowMode === 'quarter' ? (
-            <Select
-              size="xs"
-              className="yoy-select-compact"
-              label="Квартал"
-              value={quarter}
-              data={[...YOY_QUARTER_OPTIONS]}
-              onChange={(v) => v && updateParams({ quarter: v })}
-            />
-          ) : null}
+        <div className="yoy-toolbar-compact">
+          {sectionSelect}
+          <YoySearchInput key={searchResetNonce} value={searchParam} onCommit={handleSearchCommit} />
 
           {years.length >= 2 ? (
-            <div className="yoy-years-pair">
+            <div className="yoy-years-pair yoy-years-pair--inline">
               <Select
                 size="xs"
+                radius="xl"
                 className="yoy-select-year"
-                label="Базовий рік"
+                aria-label="Базовий рік"
                 placeholder="Немає"
                 value={baseYear}
                 data={baseYearOptions}
@@ -1187,8 +1178,9 @@ export function YoyDynamicsTab({
               <span className="yoy-years-arrow" aria-hidden="true">→</span>
               <Select
                 size="xs"
+                radius="xl"
                 className="yoy-select-year"
-                label="Порівнюваний рік"
+                aria-label="Порівнюваний рік"
                 value={compareYear}
                 data={yearOptions}
                 onChange={(v) => {
@@ -1200,127 +1192,262 @@ export function YoyDynamicsTab({
             </div>
           ) : null}
 
-          <div className="yoy-field-group">
-            <span className="yoy-field-label">Показник</span>
-            <SegmentedControl
-              size="xs"
-              value={metric}
-              data={[
-                { value: 'net', label: 'Оборот, ₴' },
-                { value: 'qty', label: 'Кількість' },
-                { value: 'profit', label: 'Прибуток, ₴' },
-              ]}
-              onChange={(v) => updateParams({ metric: v })}
-            />
-          </div>
-
-          <div className="yoy-field-group">
-            <span className="yoy-field-label">Групування</span>
-            <SegmentedControl
-              size="xs"
-              value={groupBy}
-              data={[
-                { value: 'category', label: 'За категоріями' },
-                { value: 'brand', label: 'За брендами' },
-              ]}
-              onChange={(v) => updateParams({ groupBy: v === 'brand' ? 'brand' : '' })}
-            />
-          </div>
-        </div>
-
-        <YoyMonthStrip
-          windowMode={windowMode}
-          fromMonth={Number(fromMonth)}
-          toMonth={Number(toMonth)}
-          quarter={Number(quarter)}
-          asOfMonth={asOfMonth}
-          latestYear={years.length > 0 ? years[years.length - 1] : null}
-          onAction={handleMonthStripAction}
-        />
-
-        <div className="yoy-toolbar-row yoy-toolbar-row--secondary">
-          <YoySearchInput key={searchResetNonce} value={searchParam} onCommit={handleSearchCommit} />
-
-          <Select
-            className="yoy-select-dim"
+          <SegmentedControl
             size="xs"
-            radius="xl"
-            searchable
-            clearable
-            filter={smartOptionsFilter}
-            aria-label="Організація"
-            placeholder="Усі організації"
-            nothingFoundMessage="Нічого не знайдено"
-            value={org || null}
-            data={treeData.options.org}
-            onChange={(v) => updateParams({ org: v ?? '' })}
+            aria-label="Показник"
+            value={metric}
+            data={[
+              { value: 'net', label: 'Оборот, ₴' },
+              { value: 'qty', label: 'Кількість' },
+              { value: 'profit', label: 'Прибуток, ₴' },
+            ]}
+            onChange={(v) => updateParams({ metric: v })}
           />
 
-          <Select
-            className="yoy-select-dim"
-            size="xs"
-            radius="xl"
-            searchable
-            clearable
-            filter={smartOptionsFilter}
-            aria-label="Склад"
-            placeholder="Усі склади"
-            nothingFoundMessage="Нічого не знайдено"
-            value={store || null}
-            data={treeData.options.store}
-            onChange={(v) => updateParams({ store: v ?? '' })}
-          />
-
-          <SupplierFilter compact through={through < asOf ? through : asOf} />
-
-          {brandOptions.length > 0 ? (
-            <Select
-              className="yoy-select-dim yoy-select-dim--sm"
-              size="xs"
-              radius="xl"
-              searchable
-              clearable
-              filter={smartOptionsFilter}
-              aria-label="Бренд"
-              placeholder="Усі бренди"
-              nothingFoundMessage="Нічого не знайдено"
-              value={brand || null}
-              data={brandOptions}
-              onChange={(v) => updateParams({ brand: v ?? '' })}
-            />
-          ) : null}
-
-          {originOptions.length > 1 ? (
-            <Select
-              className="yoy-select-dim yoy-select-dim--xs"
-              size="xs"
-              radius="xl"
-              clearable
-              aria-label="Канал продажів"
-              placeholder="Усі канали"
-              value={origin || null}
-              data={originOptions}
-              onChange={(v) => updateParams({ origin: v ?? '' })}
-            />
-          ) : null}
-
-          <div className="yoy-trend-pills" role="group" aria-label="Фільтр за динамікою">
-            {TREND_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                className="yoy-trend-pill"
-                aria-pressed={trend === opt.value}
-                data-active={trend === opt.value || undefined}
-                data-tone={opt.value}
-                onClick={() => updateParams({ trend: opt.value === 'all' ? '' : opt.value })}
+          <Popover
+            opened={filtersOpen}
+            onChange={setFiltersOpen}
+            width={520}
+            position="bottom-start"
+            shadow="md"
+            withinPortal
+            trapFocus={false}
+            closeOnClickOutside
+            middlewares={{ shift: { crossAxis: true, padding: 8 } }}
+          >
+            <Popover.Target>
+              <Button
+                className="app-filter-popover-btn"
+                size="xs"
+                radius="xl"
+                variant={filtersOpen || activePopoverFilters > 0 ? 'filled' : 'default'}
+                aria-expanded={filtersOpen}
+                leftSection={<IconAdjustmentsHorizontal size={14} stroke={1.7} />}
+                rightSection={activePopoverFilters > 0 ? <span className="app-filter-toggle-count">{activePopoverFilters}</span> : null}
+                onClick={() => setFiltersOpen((v) => !v)}
               >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+                Фільтри
+              </Button>
+            </Popover.Target>
+            <Popover.Dropdown className="app-filter-popover-dropdown yoy-filters-popover">
+              <div className="yoy-filters-popover-head">
+                <span className="yoy-filters-popover-title">Фільтри звіту · {treeData.windowLabel}</span>
+                {hasFilters ? (
+                  <Button size="compact-xs" variant="subtle" onClick={resetAllFilters}>
+                    Очистити
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="yoy-filters-popover-body">
+                <div className="yoy-filters-popover-row">
+                  <div className="yoy-field-group">
+                    <span className="yoy-field-label">Період у межах року</span>
+                    <SegmentedControl
+                      size="xs"
+                      value={windowMode}
+                      data={[
+                        { value: 'ytd', label: 'Зіставні дати' },
+                        { value: 'full', label: 'Повний рік' },
+                        { value: 'quarter', label: 'Квартал' },
+                        { value: 'months', label: 'Місяці' },
+                      ]}
+                      onChange={(v) => {
+                        if (v === 'ytd') updateParams({ window: '', quarter: '', fromMonth: '', toMonth: '' })
+                        else if (v === 'full') updateParams({ window: 'full', quarter: '', fromMonth: '', toMonth: '' })
+                        else if (v === 'quarter') updateParams({ window: 'quarter', quarter, fromMonth: '', toMonth: '' })
+                        else if (v === 'months') updateParams({ window: 'months', fromMonth, toMonth, quarter: '' })
+                      }}
+                    />
+                  </div>
+
+                  {windowMode === 'quarter' ? (
+                    <Select
+                      size="xs"
+                      radius="xl"
+                      className="yoy-select-compact"
+                      label="Квартал"
+                      comboboxProps={{ withinPortal: false }}
+                      value={quarter}
+                      data={[...YOY_QUARTER_OPTIONS]}
+                      onChange={(v) => v && updateParams({ quarter: v })}
+                    />
+                  ) : null}
+
+                  <div className="yoy-field-group">
+                    <span className="yoy-field-label">Групування</span>
+                    <SegmentedControl
+                      size="xs"
+                      value={groupBy}
+                      data={[
+                        { value: 'category', label: 'Категорії' },
+                        { value: 'brand', label: 'Бренди' },
+                      ]}
+                      onChange={(v) => updateParams({ groupBy: v === 'brand' ? 'brand' : '' })}
+                    />
+                  </div>
+                </div>
+
+                <YoyMonthStrip
+                  windowMode={windowMode}
+                  fromMonth={Number(fromMonth)}
+                  toMonth={Number(toMonth)}
+                  quarter={Number(quarter)}
+                  asOfMonth={asOfMonth}
+                  latestYear={years.length > 0 ? years[years.length - 1] : null}
+                  onAction={handleMonthStripAction}
+                />
+
+                <div className="yoy-filters-popover-grid">
+                  <Select
+                    size="xs"
+                    radius="xl"
+                    searchable
+                    clearable
+                    filter={smartOptionsFilter}
+                    comboboxProps={{ withinPortal: false }}
+                    label="Організація"
+                    placeholder="Усі"
+                    nothingFoundMessage="Нічого не знайдено"
+                    value={org || null}
+                    data={treeData.options.org}
+                    onChange={(v) => updateParams({ org: v ?? '' })}
+                  />
+
+                  <Select
+                    size="xs"
+                    radius="xl"
+                    searchable
+                    clearable
+                    filter={smartOptionsFilter}
+                    comboboxProps={{ withinPortal: false }}
+                    label="Склад"
+                    placeholder="Усі"
+                    nothingFoundMessage="Нічого не знайдено"
+                    value={store || null}
+                    data={treeData.options.store}
+                    onChange={(v) => updateParams({ store: v ?? '' })}
+                  />
+
+                  <SupplierFilter withinPortal={false} through={through < asOf ? through : asOf} />
+
+                  {brandOptions.length > 0 ? (
+                    <Select
+                      size="xs"
+                      radius="xl"
+                      searchable
+                      clearable
+                      filter={smartOptionsFilter}
+                      comboboxProps={{ withinPortal: false }}
+                      label="Бренд"
+                      placeholder="Усі"
+                      nothingFoundMessage="Нічого не знайдено"
+                      value={brand || null}
+                      data={brandOptions}
+                      onChange={(v) => updateParams({ brand: v ?? '' })}
+                    />
+                  ) : null}
+
+                  {originOptions.length > 1 ? (
+                    <Select
+                      size="xs"
+                      radius="xl"
+                      clearable
+                      comboboxProps={{ withinPortal: false }}
+                      label="Канал продажів"
+                      placeholder="Усі"
+                      value={origin || null}
+                      data={originOptions}
+                      onChange={(v) => updateParams({ origin: v ?? '' })}
+                    />
+                  ) : null}
+                </div>
+
+                <div className="yoy-field-group">
+                  <span className="yoy-field-label">Динаміка</span>
+                  <div className="yoy-trend-pills" role="group" aria-label="Фільтр за динамікою">
+                    {TREND_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className="yoy-trend-pill"
+                        aria-pressed={trend === opt.value}
+                        data-active={trend === opt.value || undefined}
+                        data-tone={opt.value}
+                        onClick={() => updateParams({ trend: opt.value === 'all' ? '' : opt.value })}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {baseYear && compareYear ? (
+                  <div className="yoy-field-group">
+                    <span className="yoy-field-label">Швидкі фільтри</span>
+                    <div className="yoy-presets-row" role="group" aria-label="Швидкі фільтри">
+                      <button
+                        type="button"
+                        className="yoy-preset-chip"
+                        aria-pressed={activePreset === 'top_growth'}
+                        data-active={activePreset === 'top_growth' || undefined}
+                        onClick={() => applyPreset('top_growth')}
+                      >
+                        Найбільший приріст
+                      </button>
+                      <button
+                        type="button"
+                        className="yoy-preset-chip"
+                        aria-pressed={activePreset === 'top_decline'}
+                        data-active={activePreset === 'top_decline' || undefined}
+                        onClick={() => applyPreset('top_decline')}
+                      >
+                        Найбільше падіння
+                      </button>
+                      <button
+                        type="button"
+                        className="yoy-preset-chip yoy-preset-chip--warn"
+                        aria-pressed={activePreset === 'stockout'}
+                        data-active={activePreset === 'stockout' || undefined}
+                        title="Позиції зі зниженням продажів, яких зараз немає на складі (залишок = 0)"
+                        onClick={() => applyPreset('stockout')}
+                      >
+                        <IconAlertTriangle size={12} aria-hidden="true" />
+                        <span>Падіння без залишку{liveStockoutFalling > 0 ? ` (${liveStockoutFalling})` : ''}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="yoy-preset-chip"
+                        aria-pressed={activePreset === 'price_up_qty_down'}
+                        data-active={activePreset === 'price_up_qty_down' || undefined}
+                        title="Позиції, де середня ціна зросла понад 1%, а продана кількість зменшилась"
+                        onClick={() => applyPreset('price_up_qty_down')}
+                      >
+                        <span>Ціна зросла, кількість зменшилась{livePriceUpQtyDown > 0 ? ` (${livePriceUpQtyDown})` : ''}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="yoy-preset-chip"
+                        aria-pressed={activePreset === 'lost_top'}
+                        data-active={activePreset === 'lost_top' || undefined}
+                        title="Позиції, які продавались у базовому році, але не продавались у порівнюваному"
+                        onClick={() => applyPreset('lost_top')}
+                      >
+                        <span>Без продажів у {compareYear}{liveLostCount > 0 ? ` (${liveLostCount})` : ''}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </Popover.Dropdown>
+          </Popover>
 
           <div className="yoy-toolbar-actions">
+            {treeQuery.isFetching ? (
+              <span className="yoy-inline-loader" role="status">
+                <Loader size={12} />
+              </span>
+            ) : null}
             <Tooltip label="Показати в таблиці колонки «Валова маржа» та «Ціна і кількість»" openDelay={250}>
               <button
                 type="button"
@@ -1367,7 +1494,7 @@ export function YoyDynamicsTab({
                   leftSection={<IconDownload size={13} />}
                   rightSection={<IconChevronDown size={12} />}
                 >
-                  Експорт (CSV)
+                  Експорт
                 </Button>
               </Menu.Target>
               <Menu.Dropdown>
@@ -1387,90 +1514,13 @@ export function YoyDynamicsTab({
             ) : null}
           </div>
         </div>
-
-        {baseYear && compareYear ? (
-          <div className="yoy-presets-row" role="group" aria-label="Швидкі фільтри">
-            <span className="yoy-preset-label">Швидкі фільтри:</span>
-            <button
-              type="button"
-              className="yoy-preset-chip"
-              aria-pressed={activePreset === 'top_growth'}
-              data-active={activePreset === 'top_growth' || undefined}
-              onClick={() => applyPreset('top_growth')}
-            >
-              Найбільший приріст
-            </button>
-            <button
-              type="button"
-              className="yoy-preset-chip"
-              aria-pressed={activePreset === 'top_decline'}
-              data-active={activePreset === 'top_decline' || undefined}
-              onClick={() => applyPreset('top_decline')}
-            >
-              Найбільше падіння
-            </button>
-            <button
-              type="button"
-              className="yoy-preset-chip yoy-preset-chip--warn"
-              aria-pressed={activePreset === 'stockout'}
-              data-active={activePreset === 'stockout' || undefined}
-              title="Позиції зі зниженням продажів, яких зараз немає на складі (залишок = 0)"
-              onClick={() => applyPreset('stockout')}
-            >
-              <IconAlertTriangle size={12} aria-hidden="true" />
-              <span>Падіння без залишку{liveStockoutFalling > 0 ? ` (${liveStockoutFalling})` : ''}</span>
-            </button>
-            <button
-              type="button"
-              className="yoy-preset-chip"
-              aria-pressed={activePreset === 'price_up_qty_down'}
-              data-active={activePreset === 'price_up_qty_down' || undefined}
-              title="Позиції, де середня ціна зросла понад 1%, а продана кількість зменшилась"
-              onClick={() => applyPreset('price_up_qty_down')}
-            >
-              <span>Ціна зросла, кількість зменшилась{livePriceUpQtyDown > 0 ? ` (${livePriceUpQtyDown})` : ''}</span>
-            </button>
-            <button
-              type="button"
-              className="yoy-preset-chip"
-              aria-pressed={activePreset === 'lost_top'}
-              data-active={activePreset === 'lost_top' || undefined}
-              title="Позиції, які продавались у базовому році, але не продавались у порівнюваному"
-              onClick={() => applyPreset('lost_top')}
-            >
-              <span>Без продажів у {compareYear} році{liveLostCount > 0 ? ` (${liveLostCount})` : ''}</span>
-            </button>
-          </div>
-        ) : null}
-
-        <div className="yoy-toolbar-meta">
-          <span>
-            Період: <b>{treeData.windowLabel}</b>
-            {treeData.unstartedYear ? (
-              <span className="yoy-period-note">
-                {' '}
-                · {treeData.unstartedYear} ще не розпочався у вибраному періоді
-                {compareYear && compareYear !== treeData.unstartedYear ? ` (порівнюємо ${compareYear})` : ''}
-              </span>
-            ) : treeData.partialYear && treeData.partialYear === compareYear ? (
-              <span className="yoy-period-note">
-                {' '}
-                · * {treeData.partialYear} — неповний період
-              </span>
-            ) : null}
-          </span>
-          {treeQuery.isFetching ? (
-            <span className="yoy-inline-loader" role="status">
-              <Loader size={12} />
-              Оновлюємо…
-            </span>
-          ) : null}
-          {csvError ? (
+        {csvError ? (
+          <div className="yoy-toolbar-meta">
             <span className="yoy-csv-error" role="alert">
               {csvError}
             </span>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Top 4 KPI summary cards */}

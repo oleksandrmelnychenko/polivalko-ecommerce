@@ -16,7 +16,101 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 11px;
+  padding: 6px 10px;
+}
+
+.yoy-toolbar-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.yoy-toolbar-compact .ba-section-select {
+  width: 195px;
+  flex: 0 0 auto;
+}
+
+.yoy-toolbar-compact .ba-section-select .mantine-Select-input {
+  height: 30px;
+  min-height: 30px;
+  font-size: 12.5px;
+}
+
+.yoy-toolbar-compact .yoy-search-input {
+  flex: 1 1 180px;
+  max-width: 220px;
+}
+
+.yoy-years-pair--inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.yoy-years-pair--inline .yoy-years-arrow {
+  padding-bottom: 0;
+  line-height: 1;
+}
+
+.yoy-filters-popover {
+  padding: 10px 12px;
+  max-width: calc(100vw - 24px);
+}
+
+.yoy-filters-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--app-line);
+}
+
+.yoy-filters-popover-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+
+.yoy-filters-popover-body {
+  display: grid;
+  gap: 10px;
+}
+
+.yoy-filters-popover-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 10px;
+}
+
+.yoy-filters-popover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.yoy-filters-popover-grid .supplier-filter {
+  width: 100%;
+  min-width: 0;
+}
+
+.yoy-filters-popover-grid .supplier-filter .mantine-Select-input {
+  height: 30px;
+  min-height: 30px;
+  font-size: 12px;
+}
+
+.yoy-filters-popover-body .yoy-month-strip {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.yoy-filters-popover-body .yoy-presets-row {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .yoy-toolbar-row {
