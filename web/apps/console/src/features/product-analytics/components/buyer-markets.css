@@ -2,8 +2,8 @@
 .buyer-markets .pa-card { min-width: 0; box-shadow: var(--app-card-shadow); }
 .buyer-markets :is(h2, p) { margin: 0; }
 .market-header, .market-header-actions, .market-controls, .market-pages, .market-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.market-header { padding: 12px 16px; justify-content: space-between; border-bottom: 1px dashed var(--app-line); }
-.market-body { padding: 14px 16px; }
+.market-header { padding: 8px 14px; justify-content: space-between; border-bottom: 1px solid var(--app-line); }
+.market-body { padding: 10px 14px; }
 .market-controls { align-items: flex-end; }
 .market-controls label, .market-year { display: grid; gap: 5px; font-size: 13px; font-weight: 550; }
 .market-year { display: flex; align-items: center; gap: 8px; }
@@ -32,8 +32,8 @@
 .ba-map-legend { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; font-size: 11px; }
 .ba-map-legend i { width: 12px; height: 7px; border-radius: 6px; }
 .buyer-markets .ba-table { min-width: 0; max-height: 365px; margin: 0; overscroll-behavior: contain; }
-.buyer-markets th, .buyer-markets td { padding: 5px 10px; font-size: 13px; }
-.buyer-markets thead th { background: #fafafa; z-index: 1; font-size: 11.5px; }
+.buyer-markets th, .buyer-markets td { padding: 4px 8px; font-size: 12.5px; line-height: 1.25; }
+.buyer-markets thead th { background: #fafafa; z-index: 1; height: 28px; font-size: 11.5px; }
 .buyer-markets tbody th { position: static; font-weight: 550; }
 .buyer-markets tbody :is(td,th) { border-bottom-style: solid; }
 .buyer-markets .ba-table :is(th,td):not(:first-child) { text-align: end; white-space: nowrap; }

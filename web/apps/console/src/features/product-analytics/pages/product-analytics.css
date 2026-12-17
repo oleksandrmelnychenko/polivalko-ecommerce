@@ -501,9 +501,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pa-page :focus-visible {
+.pa-page :focus-visible:not(.mantine-Input-input) {
   outline: 2px solid var(--app-focus-border);
   outline-offset: 2px;
+}
+
+.pa-page .mantine-Input-input:focus-visible {
+  outline: none;
+  border-color: var(--app-focus-border);
 }
 
 @media (max-width: 960px) {
