@@ -7,128 +7,141 @@ namespace PoliValko.Navkolo.Features.CatalogImport;
 
 internal static class CatalogFileParser
 {
-    public static async Task<List<NavkoloProductRecord>> ParseAsync(Stream stream, string fileName, CancellationToken ct) =>
-        fileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)
-            ? await ParseCsvAsync(stream, ct)
-            : await JsonSerializer.DeserializeAsync<List<NavkoloProductRecord>>(stream, JsonSerializerOptions.Web, ct) ?? [];
+    internal const int MaxRows = 20000;
+    internal const int MaxColumns = 128;
 
-    public static async Task<List<NavkoloProductRecord>> ParseCsvAsync(Stream stream, CancellationToken ct)
+    public static async Task<List<CatalogFileRow>> ParseAsync(Stream stream, string fileName, CancellationToken ct)
     {
-        using var reader = new StreamReader(stream, new UTF8Encoding(false, throwOnInvalidBytes: true), detectEncodingFromByteOrderMarks: true);
-        string text;
+        var rows = Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".csv" => await ParseCsvAsync(stream, ct),
+            ".xlsx" => ParseTable(CatalogWorkbook.Read(stream, ct), true),
+            ".json" => await ParseJsonAsync(stream, ct),
+            _ => throw new FormatException("Виберіть файл XLSX, CSV або JSON."),
+        };
+        if (rows.Count == 0) throw new FormatException("У файлі немає товарів.");
+        return rows;
+    }
+
+    private static async Task<List<CatalogFileRow>> ParseJsonAsync(Stream stream, CancellationToken ct)
+    {
+        using var doc = await JsonDocument.ParseAsync(stream, new JsonDocumentOptions { AllowDuplicateProperties = false }, ct);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new FormatException("Потрібен масив товарів.");
+        if (doc.RootElement.GetArrayLength() > MaxRows) throw new FormatException("До 20 000 товарів за один імпорт.");
+        var result = new List<CatalogFileRow>();
+        foreach (var obj in doc.RootElement.EnumerateArray())
+        {
+            var line = result.Count + 1;
+            if (obj.ValueKind != JsonValueKind.Object || obj.EnumerateObject().Select(p => p.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count() != obj.EnumerateObject().Count())
+                throw new FormatException($"Перевірте об’єкт №{line} та повтори назв полів.");
+            var product = obj.Deserialize<NavkoloProductRecord>(JsonSerializerOptions.Web)!;
+            result.Add(new(line, product));
+        }
+        return result;
+    }
+
+    private static async Task<List<CatalogFileRow>> ParseCsvAsync(Stream stream, CancellationToken ct)
+    {
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
         try
         {
-            text = await reader.ReadToEndAsync(ct);
+            return ParseTable(ParseCsv(await reader.ReadToEndAsync(ct)), false);
         }
         catch (DecoderFallbackException)
         {
-            throw new FormatException("Файл CSV має бути в кодуванні UTF-8. Збережіть його як «CSV UTF-8» і завантажте знову.");
+            throw new FormatException("Збережіть файл у форматі CSV UTF-8.");
         }
-        var rows = ParseCsv(text);
-        if (rows.Count == 0)
-        {
-            return [];
-        }
-
-        var header = rows[0].Select(h => h.Trim().ToLowerInvariant()).ToList();
-        string? Cell(List<string> row, string name)
-        {
-            var index = header.IndexOf(name);
-            return index >= 0 && index < row.Count && !string.IsNullOrWhiteSpace(row[index]) ? row[index].Trim() : null;
-        }
-
-        decimal? Number(List<string> row, string name, int line)
-        {
-            var value = Cell(row, name)?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace(',', '.');
-            if (value is null)
-            {
-                return null;
-            }
-
-            return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
-                ? number
-                : throw new FormatException($"рядок {line}: значення в колонці «{name}» не є числом");
-        }
-
-        if (!header.Contains("navkoloid") && !header.Contains("navkolo_id"))
-        {
-            throw new FormatException("відсутня обов'язкова колонка «navkolo_id»");
-        }
-
-        var idColumn = header.Contains("navkolo_id") ? "navkolo_id" : "navkoloid";
-        return rows.Skip(1)
-            .Where(r => r.Any(c => !string.IsNullOrWhiteSpace(c)))
-            .Select((row, i) => new NavkoloProductRecord(
-                Cell(row, idColumn),
-                Cell(row, "sku") ?? Cell(row, "code"),
-                Cell(row, "name"),
-                Cell(row, "group"),
-                Number(row, "price", i + 2),
-                Number(row, "old_price", i + 2),
-                Number(row, "stock", i + 2),
-                Cell(row, "brand"),
-                Cell(row, "variant_group"),
-                Cell(row, "variant_label"),
-                Cell(row, "description"), SourceCode: Cell(row, "code")))
-            .ToList();
     }
 
-    public static List<List<string>> ParseCsv(string text)
+    private static List<CatalogFileRow> ParseTable(IEnumerable<(int Line, List<string> Cells)> rows, bool excel)
     {
-        var firstLine = text.Split('\n', 2)[0];
-        var separator = firstLine.Count(c => c == ';') >= firstLine.Count(c => c == ',') ? ';' : ',';
-        var rows = new List<List<string>>();
-        var row = new List<string>();
-        var cell = new StringBuilder();
-        var quoted = false;
-
-        for (var i = 0; i < text.Length; i++)
+        var result = new List<CatalogFileRow>();
+        Dictionary<string, int> header = new(StringComparer.Ordinal);
+        foreach (var (line, cells) in rows)
         {
-            var c = text[i];
+            if (cells.All(string.IsNullOrWhiteSpace)) continue;
+            if (header.Count == 0)
+            {
+                for (var i = 0; i < cells.Count; i++)
+                {
+                    var key = cells[i].Trim().ToLowerInvariant() switch
+                    {
+                        "navkoloid" => "navkolo_id",
+                        "sourcecode" => "code",
+                        "groupref" => "group",
+                        "oldprice" => "old_price",
+                        "variantgroup" => "variant_group",
+                        "variantlabel" => "variant_label",
+                        var name when SearchBarcode(name) => "barcode",
+                        var name => name,
+                    };
+                    if (key.Length == 0 || !header.TryAdd(key, i))
+                        throw new FormatException($"Порожня або повторна назва колонки №{i + 1}.");
+                }
+                if (!header.ContainsKey("navkolo_id") && !header.ContainsKey("code"))
+                    throw new FormatException("Додайте колонку code або navkolo_id.");
+                continue;
+            }
+            if (cells.Count > header.Count || (!excel && cells.Count < header.Count))
+                throw new FormatException($"Рядок {line}. Очікується {header.Count} колонок, отримано {cells.Count}.");
+            if (result.Count >= MaxRows) throw new FormatException("До 20 000 товарів за один імпорт.");
+            string? Cell(string key) => header.TryGetValue(key, out var index) && index < cells.Count
+                && !string.IsNullOrWhiteSpace(cells[index]) ? cells[index].Trim() : null;
+            decimal? Number(string key)
+            {
+                var value = Cell(key)?.Replace(',', '.');
+                if (value is null) return null;
+                return decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture, out var number) ? number
+                    : throw new FormatException($"Рядок {line}. Перевірте число в колонці «{key}».");
+            }
+
+            result.Add(new(line, new NavkoloProductRecord(Cell("navkolo_id"), Cell("sku"), Cell("name"),
+                Cell("group"), Number("price"), Number("old_price"), Number("stock"), Cell("brand"),
+                Cell("variant_group"), Cell("variant_label"), Cell("description"), SourceCode: Cell("code"),
+                Barcode: Cell("barcode"))));
+        }
+        return result;
+    }
+
+    internal static bool SearchBarcode(string name) =>
+        Infrastructure.Text.Search.SearchBarcodeParser.BarcodeAttributeNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<(int Line, List<string> Cells)> ParseCsv(string text)
+    {
+        var first = text.TrimStart('\r', '\n').Split('\n', 2)[0];
+        var separator = first.Count(c => c == ';') >= first.Count(c => c == ',') ? ';' : ',';
+        var cells = new List<string>();
+        var value = new StringBuilder();
+        var quoted = false;
+        var closed = false;
+        int line = 1, start = 1;
+        for (var i = 0; i <= text.Length; i++)
+        {
+            var ch = i == text.Length ? '\n' : text[i];
             if (quoted)
             {
-                if (c == '"' && i + 1 < text.Length && text[i + 1] == '"')
-                {
-                    cell.Append('"');
-                    i++;
-                }
-                else if (c == '"')
-                {
-                    quoted = false;
-                }
-                else
-                {
-                    cell.Append(c);
-                }
+                if (ch == '"' && i + 1 < text.Length && text[i + 1] == '"') { value.Append('"'); i++; }
+                else if (ch == '"') { quoted = false; closed = true; }
+                else { value.Append(ch); if (ch == '\n') line++; }
             }
-            else if (c == '"')
+            else if (ch == separator || ch is '\r' or '\n')
             {
-                quoted = true;
+                if (cells.Count >= MaxColumns) throw new FormatException("Забагато колонок.");
+                cells.Add(value.ToString());
+                value.Clear();
+                closed = false;
+                if (ch == separator) continue;
+                if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                yield return (start, cells);
+                cells = [];
+                start = ++line;
             }
-            else if (c == separator)
-            {
-                row.Add(cell.ToString());
-                cell.Clear();
-            }
-            else if (c == '\n')
-            {
-                row.Add(cell.ToString().TrimEnd('\r'));
-                cell.Clear();
-                rows.Add(row);
-                row = [];
-            }
-            else
-            {
-                cell.Append(c);
-            }
+            else if (ch == '"' && value.Length == 0 && !closed) quoted = true;
+            else if (ch == '"' || closed) throw new FormatException($"Рядок {start}. Перевірте лапки CSV.");
+            else value.Append(ch);
         }
-
-        if (cell.Length > 0 || row.Count > 0)
-        {
-            row.Add(cell.ToString().TrimEnd('\r'));
-            rows.Add(row);
-        }
-
-        return rows;
+        if (quoted) throw new FormatException($"Рядок {start}. Не закрито лапки CSV.");
     }
 }

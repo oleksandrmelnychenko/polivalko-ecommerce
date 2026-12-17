@@ -205,3 +205,41 @@
   padding: 8px clamp(14px, 1.4vw, 22px);
   white-space: normal;
 }
+
+.import-page, .file-import, .file-review { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.import-page > .mantine-SegmentedControl-root { justify-self: start; max-width: 100%; }
+.import-page .file-import, .import-page .file-review { display: grid; gap: 16px; }
+.file-fields, .file-supplier {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+}
+.file-fields {
+  margin-top: 12px;
+  padding-block: 14px;
+  border-block: 1px solid var(--app-line);
+}
+.file-supplier { align-items: start; }
+.file-supplier > *, .file-review .mantine-InputWrapper-root { min-width: 0; max-width: 100%; }
+.file-review-row {
+  display: grid;
+  grid-template-columns: 58px minmax(130px, 1fr) 92px minmax(180px, 2fr);
+  gap: 12px;
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--app-line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.file-review-head, .file-review-row small, .file-review-row > :first-child { font-size: 12px; color: var(--mantine-color-gray-7); }
+.file-review-row small { display: block; margin-top: 3px; }
+.file-review-row[data-action="error"] > :nth-child(n + 3) { color: var(--mantine-color-red-9); }
+.file-review-head { background: var(--app-ground); border-radius: 6px 6px 0 0; }
+@media (max-width: 760px) {
+  .file-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .file-fields .mantine-Checkbox-root:last-child { grid-column: 1 / -1; }
+  .file-fields .mantine-Checkbox-label { overflow-wrap: anywhere; padding-inline-start: 6px; }
+  .file-review-row { grid-template-columns: 1fr auto; padding-inline: 0; gap: 5px; }
+  .file-review-head { display: none; }
+  .file-review-row > :nth-child(3) { grid-area: 1 / 2; }
+  .file-review-row > :nth-child(even) { grid-column: 1 / -1; }
+}

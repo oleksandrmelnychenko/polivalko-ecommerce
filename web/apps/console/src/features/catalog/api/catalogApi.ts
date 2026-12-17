@@ -254,6 +254,16 @@ export function uploadProductImage(id: string, data: FormData) {
   return postForm<Product>(`/api/v1/console/catalog/products/${encodeURIComponent(id)}/images`, data)
 }
 
-export function importCatalog(data: FormData) {
-  return postForm<ImportRun>('/api/v1/console/integration/navkolo/import', data)
+export type CatalogFilePreview = components['schemas']['CatalogFilePreview']
+
+export function getImportSuppliers() {
+  return api.GET('/api/v1/console/integration/navkolo/import/suppliers')
+}
+
+export function previewCatalog(data: FormData) {
+  return postForm<CatalogFilePreview>('/api/v1/console/integration/navkolo/import/preview', data)
+}
+
+export function confirmCatalog(data: FormData) {
+  return postForm<ImportRun>('/api/v1/console/integration/navkolo/import/confirm', data)
 }

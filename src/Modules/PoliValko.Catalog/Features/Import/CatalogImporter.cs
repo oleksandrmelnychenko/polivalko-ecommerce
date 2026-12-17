@@ -12,7 +12,7 @@ using PoliValko.Infrastructure.Text;
 
 namespace PoliValko.Catalog.Features.Import;
 
-internal sealed class CatalogImporter(
+internal sealed partial class CatalogImporter(
     PoliValkoDbContext db,
     IOptions<CatalogOptions> options,
     IRichTextSanitizer sanitizer,
