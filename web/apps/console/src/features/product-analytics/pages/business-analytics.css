@@ -118,7 +118,7 @@
   gap: 6px 8px;
   padding: 6px 10px;
   background: white;
-  border: 1px solid rgb(25 25 32 / 7%);
+  border: 1px solid var(--app-line);
   border-radius: var(--app-panel-radius);
   box-shadow: var(--app-card-shadow);
 }
@@ -130,15 +130,17 @@
   max-width: 240px;
 }
 .ba-section-select {
-  width: 220px;
+  width: 215px;
+  flex: 0 0 auto;
   max-width: 100%;
 }
-.ba-toolbar .mantine-Select-input {
+.ba-toolbar .mantine-Select-input,
+.yoy-toolbar-compact .ba-section-select .mantine-Select-input {
   height: 30px;
   min-height: 30px;
   font-size: 12.5px;
   background: white;
-  border-color: rgb(25 25 32 / 11%);
+  border-color: var(--app-line);
   box-shadow: none;
 }
 .ba-section-select .mantine-Select-input {

@@ -17,6 +17,8 @@
   flex-direction: column;
   gap: 6px;
   padding: 6px 10px;
+  border: 1px solid var(--app-line);
+  box-shadow: var(--app-card-shadow);
 }
 
 .yoy-toolbar-compact {
@@ -24,17 +26,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-}
-
-.yoy-toolbar-compact .ba-section-select {
-  width: 195px;
-  flex: 0 0 auto;
-}
-
-.yoy-toolbar-compact .ba-section-select .mantine-Select-input {
-  height: 30px;
-  min-height: 30px;
-  font-size: 12.5px;
 }
 
 .yoy-toolbar-compact .yoy-search-input {

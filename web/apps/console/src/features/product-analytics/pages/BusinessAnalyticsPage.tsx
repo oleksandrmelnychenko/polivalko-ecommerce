@@ -366,13 +366,20 @@ export function BusinessAnalyticsPage() {
       setMessage(e instanceof Error ? e.message : 'Помилка оновлення')
     }
   }
+  const oldestYear = r?.options.years.at(-1)
   const yearValue =
     r &&
-    r.start.endsWith('-01-01') &&
-    (r.end.endsWith('-12-31') || r.end === r.asOf) &&
-    r.start.slice(0, 4) === r.end.slice(0, 4)
-      ? r.start.slice(0, 4)
-      : ''
+    oldestYear != null &&
+    r.options.years.length > 1 &&
+    r.start === `${oldestYear}-01-01` &&
+    r.end === r.asOf
+      ? 'all'
+      : r &&
+          r.start.endsWith('-01-01') &&
+          (r.end.endsWith('-12-31') || r.end === r.asOf) &&
+          r.start.slice(0, 4) === r.end.slice(0, 4)
+        ? r.start.slice(0, 4)
+        : 'custom'
   const runStateLabel = status.data?.state ? runLabel[status.data.state] : undefined
   const runUpdatedDate = status.data?.updated ? new Date(status.data.updated) : null
   const runUpdatedFull =
@@ -506,14 +513,14 @@ export function BusinessAnalyticsPage() {
                           comboboxProps={{ withinPortal: false }}
                           value={yearValue}
                           data={[
-                            { value: '', label: 'Довільний період' },
-                            ...(r.options.years.length > 0 ? [{ value: 'all', label: 'Уся історія' }] : []),
+                            { value: 'custom', label: 'Довільний період' },
+                            ...(r.options.years.length > 1 ? [{ value: 'all', label: 'Уся історія' }] : []),
                             ...r.options.years.map((y) => ({ value: String(y), label: String(y) })),
                           ]}
                           onChange={(y) => {
+                            if (!y || y === 'custom') return
                             if (y === 'all') update({ from: r.options.years.at(-1) + '-01-01', to: r.asOf })
-                            else if (y)
-                              update({ from: y + '-01-01', to: y === r.asOf.slice(0, 4) ? r.asOf : y + '-12-31' })
+                            else update({ from: y + '-01-01', to: y === r.asOf.slice(0, 4) ? r.asOf : y + '-12-31' })
                           }}
                         />
                         <div className="ba-filters-popover-dates">
