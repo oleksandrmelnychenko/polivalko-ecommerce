@@ -1,13 +1,14 @@
 import { Alert, Button, Checkbox, Group, Text, Textarea, TextInput } from '@mantine/core'
 import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconRefresh } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { CatalogFilePreview } from '../api/catalogApi'
+import { restoreImportRow, type Corrections, type OriginalRows } from '../lib/importCorrections'
 import { CatalogEditorModal } from './CatalogEditorModal'
 
-export type Corrections = Record<number, { skip: boolean; values: Record<string, string> }>
 type Props = {
   preview: CatalogFilePreview
   corrections: Corrections
+  originals: OriginalRows
   busy: boolean
   onClose: () => void
   onReview: (next: Corrections) => void
@@ -21,21 +22,29 @@ const labels: Record<string, string> = {
 const basics = ['code', 'navkolo_id', 'sku', 'barcode', 'price', 'stock', 'name', 'group']
 const pageSize = 8
 
-export function ImportIssues({ preview, corrections, busy, onClose, onReview }: Props) {
+export function ImportIssues({ preview, corrections, originals, busy, onClose, onReview }: Props) {
   const [draft, setDraft] = useState(corrections)
   const [current, setCurrent] = useState(0)
-  const rows = useMemo(() => [
+  const [rows, setRows] = useState(() => [
     ...preview.rows.filter(r => r.action === 'error'),
     ...preview.rows.filter(r => r.action !== 'error' && corrections[r.line]),
-  ], [preview, corrections])
+  ])
   const row = rows[current]
   if (!row) return null
   const edit = draft[row.line] ?? { skip: false, values: {} }
+  const restored = row === originals[row.line]
+  const checkedValues = restored ? undefined : corrections[row.line]?.values
   const from = Math.floor(current / pageSize) * pageSize
   const problems = row.problems ?? {}
   const primary = [...new Set([...Object.keys(problems).filter(k => k in labels), ...basics])]
   const extra = Object.keys(labels).filter(k => !primary.includes(k))
-  const changed = draft !== corrections
+  const changed = draft !== corrections && rows.some(r => draft[r.line] !== corrections[r.line])
+
+  function restore() {
+    const next = restoreImportRow(rows, current, originals, draft)
+    setDraft(next.draft)
+    setRows(next.rows)
+  }
 
   function update(key: string, value: string) {
     setDraft({ ...draft, [row.line]: { ...edit, values: { ...edit.values, [key]: value } } })
@@ -44,7 +53,7 @@ export function ImportIssues({ preview, corrections, busy, onClose, onReview }: 
   function field(key: string) {
     const props = {
       label: labels[key], size: 'sm', disabled: busy || edit.skip,
-      error: edit.values[key] !== corrections[row.line]?.values[key] ? undefined : problems[key],
+      error: edit.values[key] !== checkedValues?.[key] ? undefined : problems[key],
       value: edit.values[key] ?? row.values?.[key] ?? '',
     }
     return (
@@ -95,8 +104,8 @@ export function ImportIssues({ preview, corrections, busy, onClose, onReview }: 
         </div>
         <div className="issue-editor" key={row.line}>
           <Text size="sm" fw={600}>Рядок #{row.line} · {row.name || row.code || 'Без назви'}</Text>
-          {corrections[row.line] && !draft[row.line] && (
-            <Text size="sm">Під час наступної перевірки значення будуть зчитані з оригінального файлу.</Text>
+          {restored && !draft[row.line] && (
+            <Text size="sm">Відновлено значення з файлу. Перевірте рядок знову.</Text>
           )}
           {row.action === 'error' && <Alert color="orange" role="alert">{row.details.join(' ')}</Alert>}
           <Checkbox label="Пропустити цей рядок" checked={edit.skip} disabled={busy}
@@ -112,7 +121,7 @@ export function ImportIssues({ preview, corrections, busy, onClose, onReview }: 
             </>
           )}
           {draft[row.line] && <Button variant="subtle" color="gray" size="compact-xs" disabled={busy}
-            onClick={() => { const next = { ...draft }; delete next[row.line]; setDraft(next) }}>
+            onClick={restore}>
             Повернути рядок із файлу
           </Button>}
         </div>

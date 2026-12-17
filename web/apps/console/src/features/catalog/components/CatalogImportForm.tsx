@@ -6,8 +6,9 @@ import { invalidateApiCache, useApiQuery } from '@/shared/api/useApiQuery'
 import { kyivDay } from '@/shared/lib/kyivTime'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { confirmCatalog, getImportSuppliers, previewCatalog, type CatalogFilePreview, type ImportRun } from '../api/catalogApi'
+import { rememberOriginals, type Corrections, type OriginalRows } from '../lib/importCorrections'
 import { ImportFilePicker } from './ImportFilePicker'
-import { ImportIssues, type Corrections } from './ImportIssues'
+import { ImportIssues } from './ImportIssues'
 import { CatalogEditorModal } from './CatalogEditorModal'
 
 const fields = [
@@ -92,6 +93,7 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
   const [busy, setBusy] = useState<'preview' | 'confirm' | null>(null)
   const [help, setHelp] = useState(false)
   const [corrections, setCorrections] = useState<Corrections>({})
+  const [originals, setOriginals] = useState<OriginalRows>({})
   const [issuesOpen, setIssuesOpen] = useState(false)
   const [revision, setRevision] = useState(0)
   const suppliers = useApiQuery('catalog-import-suppliers', getImportSuppliers, { enabled: canLink && link })
@@ -105,9 +107,14 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
     onResult(null)
   }
 
+  function clearCorrections() {
+    setCorrections({})
+    setOriginals({})
+  }
+
   function chooseFile(next: File | null) {
     resetReview()
-    setCorrections({})
+    clearCorrections()
     setSelected([])
     setAllowCreate(false)
     setLink(false)
@@ -198,7 +205,7 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
             {!preview && Object.keys(corrections).length > 0 && (
               <Group gap="xs">
                 <Text size="sm">Рядків із правками або пропусками у чернетці · {Object.keys(corrections).length}</Text>
-                <Button variant="default" size="xs" disabled={!!busy} onClick={() => setCorrections({})}>Скинути правки</Button>
+                <Button variant="default" size="xs" disabled={!!busy} onClick={clearCorrections}>Скинути правки</Button>
               </Group>
             )}
             {!preview && <Group justify="space-between">
@@ -212,7 +219,10 @@ export function CatalogImportForm({ canLink, onResult }: { canLink: boolean; onR
       {preview && <Review key={revision} preview={preview} busy={!!busy} confirm={() => submit(preview.token ?? undefined)}
         resolve={preview.errors || Object.keys(corrections).length ? () => setIssuesOpen(true) : undefined} />}
       {preview && issuesOpen && <ImportIssues key={'review-' + revision} preview={preview} corrections={corrections}
-        busy={!!busy} onClose={() => setIssuesOpen(false)} onReview={next => submit(undefined, next)} />}
+        originals={originals} busy={!!busy} onClose={() => setIssuesOpen(false)} onReview={next => {
+          setOriginals(previous => rememberOriginals(preview.rows, next, previous))
+          void submit(undefined, next)
+        }} />}
       <CatalogEditorModal icon={IconFileImport} title="Формат файлу каталогу" opened={help} onClose={() => setHelp(false)}>
         <div className="import-guide">
           <h3>Excel та CSV</h3>
