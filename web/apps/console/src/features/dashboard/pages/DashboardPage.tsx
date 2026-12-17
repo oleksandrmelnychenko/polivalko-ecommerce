@@ -1,3 +1,4 @@
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { ActionIcon, Button, Menu, SegmentedControl, Select, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconAlertCircle, IconCalendar, IconCheck, IconDatabase, IconGitCompare, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
@@ -85,6 +86,7 @@ export function DashboardPage() {
   const canCatalog = can(PermissionKeys.Catalog.ViewProducts)
   const canDocuments = can(PermissionKeys.Analytics.ViewProducts) && can(PermissionKeys.Accounting.View)
   const documents = canDocuments && params.get('source') !== 'web'
+  const supplier = canDocuments ? params.get('supplier') || undefined : undefined
   const forceSalesRefresh = useRef(false)
   const forceMonthRefresh = useRef(false)
 
@@ -102,6 +104,7 @@ export function DashboardPage() {
 
   const needDashboardProducts = productScope === 'dashboard'
   const salesKey = JSON.stringify([
+    supplier,
     period.isCustomRange ? period.from : null,
     period.isCustomRange ? period.to : period.days,
     period.compare,
@@ -116,6 +119,7 @@ export function DashboardPage() {
       forceSalesRefresh.current = false
       return getDocumentSales(
         {
+          supplier,
           days: period.isCustomRange ? undefined : period.days,
           from: period.isCustomRange ? period.from : undefined,
           to: period.isCustomRange ? period.to : undefined,
@@ -130,16 +134,17 @@ export function DashboardPage() {
         signal,
       )
     },
-    { enabled: documents && !reuseMonthQuery, keepPrevious: true, staleTime: 120_000 },
+    { enabled: documents && !reuseMonthQuery, keepPrevious: false, staleTime: 120_000 },
   )
 
   const monthYoY = useApiQuery(
-    `document-products-month-yoy:${monthBounds.from}:${monthBounds.to}`,
+    `document-products-month-yoy:${monthBounds.from}:${monthBounds.to}:${supplier ?? ''}`,
     (signal) => {
       const force = forceMonthRefresh.current
       forceMonthRefresh.current = false
       return getDocumentSales(
         {
+          supplier,
           from: monthBounds.from,
           to: monthBounds.to,
           compare: 'yoy',
@@ -150,7 +155,7 @@ export function DashboardPage() {
         signal,
       )
     },
-    { enabled: documents && productScope === 'month_yoy', keepPrevious: true, staleTime: 120_000 },
+    { enabled: documents && productScope === 'month_yoy', keepPrevious: false, staleTime: 120_000 },
   )
   const activeSalesQuery = reuseMonthQuery ? monthYoY : sales
   const report = documents && activeSalesQuery.status === 'ready' ? activeSalesQuery.data : undefined
@@ -164,6 +169,7 @@ export function DashboardPage() {
   const productLoading = productScope === 'month_yoy' ? monthYoY.isLoading : sales.isLoading || dashboardProductsPending
 
   const webDashKey = JSON.stringify([
+    supplier,
     period.isCustomRange ? period.from : null,
     period.isCustomRange ? period.to : period.days,
     period.compare,
@@ -175,6 +181,7 @@ export function DashboardPage() {
     (signal) =>
       getDashboard(
         {
+          supplier,
           days: period.isCustomRange ? undefined : period.days,
           from: period.isCustomRange ? period.from : undefined,
           to: period.isCustomRange ? period.to : undefined,
@@ -184,7 +191,7 @@ export function DashboardPage() {
         },
         signal,
       ),
-    { keepPrevious: true, enabled: !documents, staleTime: 120_000 },
+    { keepPrevious: false, enabled: !documents, staleTime: 120_000 },
   )
   const loadingPeriod = documents ? activeSalesQuery.isLoading && !report : dashboard.isLoading && !dashboard.data
   // Share the 'console-summary' cache key with NavigationProvider to avoid duplicate summary requests.
@@ -589,6 +596,10 @@ export function DashboardPage() {
           </div>
         )}
 
+        {canDocuments && <div className="supplier-filter-row">
+          <SupplierFilter compact through={period.isCustomRange ? period.to : undefined} />
+          {supplier && <span>За останнім надходженням на кінець періоду кожного звіту</span>}
+        </div>}
         {showDateStrip && (
           <form
             className="dash-period-bar"
@@ -773,6 +784,8 @@ export function DashboardPage() {
             ) : null}
             {canCatalog && (
               <StockTurnover
+                key={supplier}
+                supplier={supplier}
                 days={stockDays}
                 purchasesOpen={params.get('purchases') === '1' && params.get('recommendations') !== '1'}
                 openPurchases={openPurchases}

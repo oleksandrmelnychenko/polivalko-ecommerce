@@ -29,6 +29,7 @@ export type DocumentSales = {
 }
 
 export type DocumentSalesQuery = {
+  supplier?: string
   days?: number
   from?: string
   to?: string
@@ -50,6 +51,7 @@ export const getProductProfit = (params: URLSearchParams, signal?: AbortSignal) 
 export function getDocumentSales(query: number | DocumentSalesQuery, refresh = false, signal?: AbortSignal) {
   const opts: DocumentSalesQuery = typeof query === 'number' ? { days: query, refresh } : query
   const sp = new URLSearchParams({ analysis: 'dashboard' })
+  if (opts.supplier) sp.set('supplier', opts.supplier)
   if (opts.from && opts.to) {
     sp.set('from', opts.from)
     sp.set('to', opts.to)
@@ -252,6 +254,7 @@ export const getRecommendationResults = (signal?: AbortSignal) =>
 export type ProductCounts = S['ConsoleProductCountsDto']
 
 export type WebDashboardQuery = {
+  supplier?: string
   days?: number
   from?: string
   to?: string
@@ -266,6 +269,7 @@ export function getDashboard(query: number | WebDashboardQuery, signal?: AbortSi
     signal,
     params: {
       query: {
+        supplier: opts.supplier,
         days: opts.from && opts.to ? undefined : (opts.days ?? 30),
         from: opts.from || undefined,
         to: opts.to || undefined,

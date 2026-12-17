@@ -77,3 +77,11 @@ test('FORECAST_SORTS matches backend-supported demand forecast sort keys', () =>
   assert.equal(lib.FORECAST_SORTS.has('reason_asc'), false)
   assert.equal(lib.FORECAST_SORTS.has('forecast_asc'), false)
 })
+
+test('supplier survives switching reports and changing it restarts pagination', () => {
+  const params = new URLSearchParams(next('supplier=partner1&page=4', 'overview', { tab: 'yoy' }))
+  assert.equal(params.get('supplier'), 'partner1')
+  const changed = new URLSearchParams(next('tab=assortment&supplier=partner1&page=4', 'assortment', { supplier: 'partner2' }))
+  assert.equal(changed.get('supplier'), 'partner2')
+  assert.equal(changed.has('page'), false)
+})

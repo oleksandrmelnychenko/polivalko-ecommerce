@@ -578,13 +578,25 @@ _markets_swr_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ma
 _STALE_TTL = 3600
 
 
-def _compute_markets(year, today, include_carrier):
+def _compute_markets(year, today, include_carrier, products=None):
     cache = _carrier_cache if include_carrier else _cache
     bounds = date(year, 1, 1), min(date(year + 1, 1, 1), today + timedelta(days=1))
     with production() as conn:
-        headers = list(conn.execute(DOCUMENTS, bounds * 3 + bounds[:1]))
+        if products is None:
+            headers = list(conn.execute(DOCUMENTS, bounds * 3 + bounds[:1]))
+            web = list(conn.execute(WEB, bounds))
+        else:
+            from .suppliers import MATCHING_LINES, line_params
+            scoped = DOCUMENTS.replace("d.total,d.day", "supplied.amount AS total,d.day").replace(
+                "FROM sales d", "FROM sales d " + MATCHING_LINES)
+            headers = list(conn.execute(scoped, bounds * 3 + bounds[:1] + line_params(products)))
+            web_sql = WEB.replace("sum(o.total)", "sum(items.amount)").replace("FROM ordering.orders o", """
+                FROM ordering.orders o JOIN (
+                    SELECT order_id, sum(line_total) AS amount FROM ordering.order_items
+                    WHERE product_id = ANY(%s::uuid[]) GROUP BY order_id
+                ) items ON items.order_id=o.id""")
+            web = list(conn.execute(web_sql, (list(products.ids), *bounds)))
         shipments = ShipmentIndex.read(conn, headers)
-        web = list(conn.execute(WEB, bounds))
     carrier = None
     if include_carrier:
         invoices = (r for r in headers if r["entity_type"] == "invoice" and kind_of(r) == "sale"
@@ -603,6 +615,8 @@ def _compute_markets(year, today, include_carrier):
         logging.getLogger("gunicorn.error").info("Nova Poshta register (year=%d, status=%s, months=%d, providerCode=%s)",
                                                 year, carrier.status, carrier.months, carrier.error_code)
     now_mono = monotonic()
+    if products is not None:
+        return data
     ttl = 60 if carrier is not None and carrier.status != "complete" else 600
     lock = _carrier_lock if include_carrier else _lock
     with lock:
@@ -629,15 +643,15 @@ def _refresh_markets_bg(year, today, include_carrier):
 
 
 def markets(year, today, page=1, search="", include_carrier=False, sort=None, page_size=DEFAULT_PAGE_SIZE,
-            region=None, refresh=False):
+            region=None, refresh=False, products=None):
     cache = _carrier_cache if include_carrier else _cache
     lock = _carrier_lock if include_carrier else _lock
     year_locks = _carrier_year_locks if include_carrier else _year_locks
     year_refreshing = _carrier_year_refreshing if include_carrier else _year_refreshing
     now_mono = monotonic()
-    data = None
+    data = _compute_markets(year, today, include_carrier, products) if products is not None else None
     with lock:
-        item = None if refresh else cache.get(year)
+        item = None if refresh or products is not None else cache.get(year)
         if item and item[1] == today:
             if item[0] > now_mono:
                 data = item[2]

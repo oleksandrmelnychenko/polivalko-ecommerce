@@ -83,6 +83,7 @@ public static class ConsoleModule
     {
         console.MapGroup("/dashboard").WithTags("Console").RequireStaff(PermissionKeys.DashboardView)
             .MapGet(string.Empty, GetConsoleDashboard.HandleAsync)
+            .AddEndpointFilter(BusinessAnalyticsClient.RequireSupplierAccess)
             .WithName("ConsoleDashboard")
             .WithSummary("Виручка, замовлення, середній чек і покупці за 7, 30 чи 90 днів із порівнянням, динаміка по днях, топ товарів, залишки");
         return console;
@@ -92,6 +93,7 @@ public static class ConsoleModule
     {
         console.MapGroup("/reports").WithTags("Console").RequireStaff(PermissionKeys.DashboardView)
             .MapGet("/sales", GetSalesReport.HandleAsync)
+            .AddEndpointFilter(BusinessAnalyticsClient.RequireSupplierAccess)
             .WithName("ConsoleSalesReport")
             .WithSummary("Звіт продажів за день, сьогодні, вчора, тиждень або довільний період із порівнянням, розбивкою по днях/годинах, каналах, оплатах і топ товарах");
         return console;
@@ -102,6 +104,7 @@ public static class ConsoleModule
         BusinessAnalyticsClient.Map(console);
         console.MapGroup("/product-analytics").WithTags("Console").RequireStaff(PermissionKeys.ProductAnalyticsView)
             .MapGet(string.Empty, GetProductAnalytics.HandleAsync)
+            .AddEndpointFilter(BusinessAnalyticsClient.RequireSupplierAccess)
             .WithName("ConsoleProductAnalytics")
             .WithSummary("Попит, оборот, повернення, сезонність, прогноз попиту та покриття запасом за товарами")
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);

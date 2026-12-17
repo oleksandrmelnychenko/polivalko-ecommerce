@@ -51,6 +51,32 @@ internal sealed class BusinessAnalyticsClient(HttpClient http, PoliValko.Orderin
         }
     }
 
+    internal async Task<HashSet<Guid>> SupplierProductsAsync(string supplier, DateOnly through, CancellationToken ct)
+    {
+        var url = $"supplier-products?supplier={Uri.EscapeDataString(supplier.Trim())}&to={through:yyyy-MM-dd}";
+        return await http.GetFromJsonAsync<HashSet<Guid>>(url, ct)
+            ?? throw new HttpRequestException("Supplier membership is unavailable");
+    }
+
+    internal static async ValueTask<object?> RequireSupplierAccess(
+        EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    {
+        var context = invocation.HttpContext;
+        if (context.Request.Query.TryGetValue("supplier", out var values))
+        {
+            if (values.Count != 1 || values[0]?.Length > 160)
+                return Results.BadRequest(new { title = "Перевірте постачальника" });
+            var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
+            foreach (var permission in new[] { PermissionKeys.AccountingView, PermissionKeys.ProductAnalyticsView })
+            {
+                var check = await authorization.AuthorizeAsync(context.User, context,
+                    PermissionRequirement.PolicyName([permission]));
+                if (!check.Succeeded) return Results.Forbid();
+            }
+        }
+        return await next(invocation);
+    }
+
     internal const long MaxResponseBytes = 10 * 1024 * 1024;
 
     internal sealed record OfferItem(Guid Id, DateOnly Last, decimal Quantity, string Unit, decimal Price, Guid? OfferId);

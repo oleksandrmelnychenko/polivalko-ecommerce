@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
+using PoliValko.Console.Features.Analytics;
+using PoliValko.Console.Features.Reports;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.SharedKernel;
@@ -46,7 +48,9 @@ internal static class GetConsoleDashboard
         [FromServices] ICatalogReporting catalog,
         [FromServices] PoliValkoDbContext db,
         TimeProvider time,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? supplier = null,
+        [FromServices] BusinessAnalyticsClient? analytics = null)
     {
         var today = KyivTime.Today(time);
         DateOnly firstDay;
@@ -145,7 +149,22 @@ internal static class GetConsoleDashboard
         IReadOnlyList<RefundPeriodRow> currentRefunds;
         IReadOnlyList<RefundPeriodRow> previousRefunds;
 
-        if (previousTo == currentFrom)
+        var selected = string.IsNullOrWhiteSpace(supplier)
+            ? null : await analytics!.SupplierProductsAsync(supplier, lastDay, ct);
+        var productIds = selected?.ToArray();
+        if (selected is not null)
+        {
+            async Task<(List<OrderRow>, IReadOnlyList<RefundPeriodRow>)> SelectedOrders(DateTimeOffset start, DateTimeOffset end)
+            {
+                var data = GetSalesReport.FilterOrders(await orders.GetReportDataAsync(start, end, ct, true), selected);
+                return (data.Orders.Select(o => new OrderRow(o.CreatedAt, o.Status, o.DeliveryMethod, o.CustomerPhone,
+                            o.Total, o.CountRevenueWhenCancelled)).ToList(),
+                        data.Refunds.Select(r => new RefundPeriodRow(r.CompletedAt, r.Amount)).ToList());
+            }
+            (current, currentRefunds) = await SelectedOrders(currentFrom, currentTo);
+            (previous, previousRefunds) = await SelectedOrders(previousFrom, previousTo);
+        }
+        else if (previousTo == currentFrom)
         {
             var rows = (await orders.ListForPeriodAsync(previousFrom, currentTo, ct))
                 .Select(r => new OrderRow(r.CreatedAt, r.Status, r.DeliveryMethod, r.Phone, r.Total, r.CountRevenueWhenCancelled))
@@ -172,18 +191,18 @@ internal static class GetConsoleDashboard
         List<AccountingDayRow> previousAccounting;
         if (prevLastDay.AddDays(1) == firstDay)
         {
-            var combined = await LoadAccountingDaysAsync(db, prevFirstDay, lastDay, ct);
+            var combined = await LoadAccountingDaysAsync(db, prevFirstDay, lastDay, productIds, ct);
             currentAccounting = combined.Where(d => d.Day >= firstDay).ToList();
             previousAccounting = combined.Where(d => d.Day < firstDay).ToList();
         }
         else
         {
-            currentAccounting = await LoadAccountingDaysAsync(db, firstDay, lastDay, ct);
-            previousAccounting = await LoadAccountingDaysAsync(db, prevFirstDay, prevLastDay, ct);
+            currentAccounting = await LoadAccountingDaysAsync(db, firstDay, lastDay, productIds, ct);
+            previousAccounting = await LoadAccountingDaysAsync(db, prevFirstDay, prevLastDay, productIds, ct);
         }
 
         var (currentAccountingCustomers, previousAccountingCustomers) =
-            await LoadAccountingDistinctCustomersPairAsync(db, firstDay, lastDay, prevFirstDay, prevLastDay, ct);
+            await LoadAccountingDistinctCustomersPairAsync(db, firstDay, lastDay, prevFirstDay, prevLastDay, productIds, ct);
 
         var byDay = BuildByDay(firstDay, n, current, currentRefunds, currentAccounting);
         var prevDays = prevLastDay.DayNumber - prevFirstDay.DayNumber + 1;
@@ -205,8 +224,8 @@ internal static class GetConsoleDashboard
             Totals(previous, previousRefunds, previousAccounting, previousAccountingCustomers),
             byDay,
             byStatus,
-            await TopProductsAsync(orders, catalog, db, currentFrom, currentTo, firstDay, lastDay, ct),
-            await LowStockAsync(catalog, ct),
+            await TopProductsAsync(orders, catalog, db, currentFrom, currentTo, firstDay, lastDay, productIds, ct),
+            await LowStockAsync(catalog, productIds, ct),
             byDelivery,
             firstDay,
             lastDay,
@@ -220,8 +239,18 @@ internal static class GetConsoleDashboard
         PoliValkoDbContext db,
         DateOnly from,
         DateOnly to,
+        Guid[]? productIds,
         CancellationToken ct) =>
-        db.Database.SqlQuery<AccountingDayRow>($"""
+        productIds is not null
+        ? db.Database.SqlQuery<AccountingDayRow>($"""
+            SELECT l.day, count(DISTINCT l.document_id) FILTER (WHERE l.doc_kind='sale')::int AS sales_count,
+                   round(sum(CASE WHEN l.doc_kind='return' THEN -abs(l.line_total) ELSE l.line_total END),2) AS net_revenue
+            FROM accounting.sales_lines_view l
+            WHERE l.counts_in_revenue AND l.is_uah AND l.linked_order_id IS NULL
+              AND l.day BETWEEN {from} AND {to} AND l.catalog_product_id=ANY({productIds})
+            GROUP BY l.day ORDER BY l.day
+            """).ToListAsync(ct)
+        : db.Database.SqlQuery<AccountingDayRow>($"""
             SELECT sl.day,
                    count(*) FILTER (WHERE sl.doc_kind = 'sale')::int AS sales_count,
                    round(coalesce(sum(CASE WHEN sl.doc_kind = 'return' THEN -sl.total ELSE sl.total END), 0), 2) AS net_revenue
@@ -243,6 +272,7 @@ internal static class GetConsoleDashboard
         DateOnly currentTo,
         DateOnly prevFrom,
         DateOnly prevTo,
+        Guid[]? productIds,
         CancellationToken ct)
     {
         var row = await db.Database.SqlQuery<DistinctCustomersPairRow>($"""
@@ -253,6 +283,9 @@ internal static class GetConsoleDashboard
                     FILTER (WHERE sl.day >= {prevFrom} AND sl.day <= {prevTo})::int AS previous_count
             FROM accounting.sales_ledger sl
             WHERE sl.doc_kind = 'sale'
+              AND ({productIds}::uuid[] IS NULL OR EXISTS (
+                  SELECT 1 FROM accounting.sales_lines_view l
+                  WHERE l.document_id=sl.document_id AND l.catalog_product_id=ANY({productIds}::uuid[])))
               AND sl.counts_in_revenue
               AND sl.is_uah
               AND sl.linked_order_id IS NULL
@@ -265,6 +298,7 @@ internal static class GetConsoleDashboard
         PoliValkoDbContext db,
         DateOnly from,
         DateOnly to,
+        Guid[]? productIds,
         CancellationToken ct) =>
         db.Database.SqlQuery<AccountingTopProductRow>($"""
             SELECT l.catalog_product_id AS product_id,
@@ -276,6 +310,7 @@ internal static class GetConsoleDashboard
               AND l.is_uah
               AND l.linked_order_id IS NULL
               AND l.catalog_product_id IS NOT NULL
+              AND ({productIds}::uuid[] IS NULL OR l.catalog_product_id=ANY({productIds}::uuid[]))
               AND l.day >= {from}
               AND l.day <= {to}
               AND l.quantity > 0
@@ -337,10 +372,11 @@ internal static class GetConsoleDashboard
         DateTimeOffset to,
         DateOnly firstDay,
         DateOnly lastDay,
+        Guid[]? productIds,
         CancellationToken ct)
     {
-        var onlineTop = await orders.TopProductsAsync(from, to, 10, ct);
-        var accountingTop = await LoadAccountingTopProductsAsync(db, firstDay, lastDay, ct);
+        var onlineTop = await orders.TopProductsAsync(from, to, 10, ct, productIds);
+        var accountingTop = await LoadAccountingTopProductsAsync(db, firstDay, lastDay, productIds, ct);
 
         var merged = new Dictionary<Guid, (int Quantity, decimal Revenue)>();
         foreach (var item in onlineTop)
@@ -399,8 +435,8 @@ internal static class GetConsoleDashboard
 
     private sealed record ProductInfo(Guid Id, string Name, string Sku, string? ImageUrl);
 
-    private static async Task<List<DashboardLowStockDto>> LowStockAsync(ICatalogReporting catalog, CancellationToken ct) =>
-        (await catalog.GetLowStockAsync(8, ct))
+    private static async Task<List<DashboardLowStockDto>> LowStockAsync(ICatalogReporting catalog, Guid[]? productIds, CancellationToken ct) =>
+        (await catalog.GetLowStockAsync(8, ct, productIds))
             .Select(p => new DashboardLowStockDto(p.Id, p.Name, p.Sku, p.Stock))
             .ToList();
 }

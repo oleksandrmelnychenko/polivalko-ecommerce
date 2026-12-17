@@ -1,3 +1,4 @@
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { ActionIcon, Button, SegmentedControl, Skeleton, Tooltip } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { IconDatabase, IconRefresh, IconSearch, IconX } from '@tabler/icons-react'
@@ -46,10 +47,11 @@ export function ProductAnalyticsPage() {
   const end = rawEnd >= MIN_END && rawEnd <= yesterday && Number.isFinite(parsedEnd.getTime()) && parsedEnd.toISOString().slice(0, 10) === rawEnd ? rawEnd : undefined
   const rawPage = Number(params.get('page'))
   const page = Number.isInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 1_000_000) : 1
-  const scope = JSON.stringify([source, days, end, product])
+  const supplier = params.get('supplier') || undefined
+  const scope = JSON.stringify([source, days, end, product, supplier])
   const query = useApiQuery('product-analytics:' + JSON.stringify([scope, search, sort, page]), async (signal) => {
     const result = await getProductAnalytics(
-      { source, days, end, product, search: search || undefined, sort: sort === 'net_desc' ? undefined : sort, page },
+      { source, days, end, supplier, product, search: search || undefined, sort: sort === 'net_desc' ? undefined : sort, page },
       signal,
     )
     return { ...result, data: result.data ? { scope, report: result.data } : undefined }
@@ -136,6 +138,7 @@ export function ProductAnalyticsPage() {
               clearButtonProps={{ 'aria-label': 'Відкрити останній доступний період' }}
               onChange={(value) => update({ end: value ?? undefined, page: undefined })}
             />
+            {can(PermissionKeys.Accounting.View) && <SupplierFilter through={end ?? report?.to ?? yesterday} />}
             {product ? (
               <Button variant="light" color="gray" rightSection={<IconX size={16} stroke={1.8} />} onClick={() => update({ product: undefined }, false)}>
                 Усі товари
@@ -171,7 +174,7 @@ export function ProductAnalyticsPage() {
             {report.trend.length > 0 && <details className="pa-methods">
               <summary>Як розраховані показники</summary>
               <p>Дати згруповано за київським часом. Зміни порівнюються з попереднім періодом такої самої тривалості.</p>
-              <p>Чистий оборот враховує повернення покупців. Група важливості (A, B, C) показує частку товару в загальному обороті за період (A — основні продажі, B — середній внесок, C — найменша частка).</p>
+              <p>Чистий обсяг продажів враховує повернення покупців. Група важливості (A, B, C) показує частку товару в загальному обороті за період (A — основні продажі, B — середній внесок, C — найменша частка).</p>
               <p>Залишок береться з каталогу сайту після відрахування резервів. Кількість днів запасу розраховується для сайту за актуальний період за поточним темпом продажів.</p>
             </details>}
           </div>

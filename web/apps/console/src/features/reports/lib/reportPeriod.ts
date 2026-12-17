@@ -21,6 +21,7 @@ export type ReportQueryState = {
   to?: string
   compare: ReportCompare
   channel: ReportChannel
+  supplier?: string
 }
 
 export type DeltaResult =
@@ -57,6 +58,7 @@ export function parseReportParams(params: URLSearchParams, today = kyivDay(new D
   const rawFrom = params.get('from')
   const rawTo = params.get('to')
   const rawCompare = params.get('compare')
+  const supplier = params.get('supplier')?.trim()
   const rawChannel = params.get('channel')
 
   const validDate = isValidIsoDay(rawDate) ? clampIsoDay(rawDate, today) : undefined
@@ -90,6 +92,7 @@ export function parseReportParams(params: URLSearchParams, today = kyivDay(new D
       date: validDate ?? today,
       compare,
       channel,
+      ...(supplier && { supplier }),
     }
   }
 
@@ -105,10 +108,11 @@ export function parseReportParams(params: URLSearchParams, today = kyivDay(new D
       to,
       compare,
       channel,
+      ...(supplier && { supplier }),
     }
   }
 
-  return { preset, compare, channel }
+  return { preset, compare, channel, ...(supplier && { supplier }) }
 }
 
 export function buildReportSearchParams(state: ReportQueryState): URLSearchParams {
@@ -120,6 +124,7 @@ export function buildReportSearchParams(state: ReportQueryState): URLSearchParam
     if (state.to) next.set('to', state.to)
   }
   if (state.compare !== DEFAULT_COMPARE) next.set('compare', state.compare)
+  if (state.supplier) next.set('supplier', state.supplier)
   if (state.channel !== DEFAULT_CHANNEL) next.set('channel', state.channel)
   return next
 }

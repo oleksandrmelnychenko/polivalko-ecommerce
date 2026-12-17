@@ -134,9 +134,7 @@ def index_receipts(receipts, catalog, external_ids):
     return indexed
 
 
-def latest_purchase(entries, unit, buy_quantity):
-    if not entries:
-        return None
+def latest_receipts(entries):
     day = max(r["day"] for r, _ in entries)
     latest = [(r, matched) for r, matched in entries if r["day"] == day]
     if len({r["doc"] for r, _ in latest}) > 1:
@@ -144,6 +142,14 @@ def latest_purchase(entries, unit, buy_quantity):
         if all(moments):
             last = max(moments)
             latest = [entry for entry, moment in zip(latest, moments) if moment == last]
+    return latest
+
+
+def latest_purchase(entries, unit, buy_quantity):
+    if not entries:
+        return None
+    latest = latest_receipts(entries)
+    day = latest[0][0]["day"]
     purchase = dict(day=str(day), documentId=None, number=None, supplierId=None, supplier=None,
                     unit=None, unitPrice=None, amount=None, issue=None)
     if len({r["doc"] for r, _ in latest}) != 1 or not all(matched for _, matched in latest):

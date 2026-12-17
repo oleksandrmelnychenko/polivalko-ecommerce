@@ -63,7 +63,7 @@ export function ReportKpis({ report }: { report: SalesReport }) {
   const primary: PrimaryTile[] = [
     {
       key: 'net',
-      label: 'Чистий оборот',
+      label: 'Чистий обсяг продажів',
       hint: 'Сума всіх підтверджених продажів за вирахуванням повернень покупців. Це оборот (не прибуток; включає післяплату й неоплачені видаткові накладні).',
       icon: IconWallet,
       kind: 'money',
@@ -87,7 +87,7 @@ export function ReportKpis({ report }: { report: SalesReport }) {
     {
       key: 'avg',
       label: 'Середній чек',
-      hint: 'Чистий оборот, поділений на кількість продажів за період.',
+      hint: 'Чистий обсяг продажів, поділений на кількість продажів за період.',
       icon: IconReceipt2,
       kind: 'money',
       now: curAvg,
@@ -97,7 +97,7 @@ export function ReportKpis({ report }: { report: SalesReport }) {
     },
     {
       key: 'refunds',
-      label: 'Повернення покупців',
+      label: 'Сума повернень',
       hint: 'Сума та кількість повернень, оформлених у цей період (за датою повернення, незалежно від дати продажу).',
       icon: IconReceiptRefund,
       kind: 'money',
@@ -113,7 +113,7 @@ export function ReportKpis({ report }: { report: SalesReport }) {
   const secondary: SecondaryTile[] = [
     {
       key: 'gross',
-      label: 'Оборот до повернень',
+      label: 'Валовий обсяг продажів',
       hint: 'Загальна сума продажів до вирахування повернень (знижки вже враховано).',
       icon: IconCash,
       kind: 'money',

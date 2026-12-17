@@ -112,7 +112,7 @@ export const RevenueChart = memo(function RevenueChart({
   const width = useElementClientWidth(box)
   const [active, setActive] = useState<number | null>(null)
 
-  const amountLabel = documents ? 'Чистий оборот' : 'Оборот сайту'
+  const amountLabel = documents ? 'Чистий обсяг продажів' : 'Оборот сайту'
   const countLabel = documents ? 'Кількість продажів' : 'Замовлення'
 
   const series = useMemo(() => {

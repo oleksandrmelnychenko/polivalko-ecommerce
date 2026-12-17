@@ -16,7 +16,7 @@ type AssortmentSortKey = 'name' | 'sku' | 'unit' | 'sold' | 'returned' | 'price'
 const columns: { key: AssortmentSortKey; label: string; defaultDir: 'asc' | 'desc' }[] = [
   { key: 'name', label: 'Товар', defaultDir: 'asc' },
   { key: 'sku', label: 'Артикул', defaultDir: 'asc' },
-  { key: 'net', label: 'Чистий оборот, грн', defaultDir: 'desc' },
+  { key: 'net', label: 'Чистий обсяг продажів, грн', defaultDir: 'desc' },
   { key: 'profit', label: 'Валовий прибуток, грн', defaultDir: 'desc' },
   { key: 'unit', label: 'Одиниця', defaultDir: 'asc' },
   { key: 'sold', label: 'Продано', defaultDir: 'desc' },
@@ -26,8 +26,8 @@ const columns: { key: AssortmentSortKey; label: string; defaultDir: 'asc' | 'des
 ]
 const VALID_SORT_KEYS = new Set<string>(columns.map(c => c.key))
 const metrics = [
-  { field: 'net', label: 'Чистий оборот', hint: 'Продажі мінус повернення покупців за вибраний період.', icon: IconCoins },
-  { field: 'returns', label: 'Повернення покупців', hint: 'Сума проведених повернень покупців за вибраний період.', icon: IconReceiptRefund },
+  { field: 'net', label: 'Чистий обсяг продажів', hint: 'Продажі мінус повернення покупців за вибраний період.', icon: IconCoins },
+  { field: 'returns', label: 'Сума повернень', hint: 'Сума проведених повернень покупців за вибраний період.', icon: IconReceiptRefund },
   { field: 'documents', label: 'Документів', hint: 'Кількість проведених документів продажу та повернень.', icon: IconFileInvoice },
 ] as const
 
@@ -129,7 +129,7 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
 
     <section className="pa-card" aria-labelledby="assortment-products-title">
       <header className="assortment-header">
-        <h2 id="assortment-products-title"><MetricLabel icon={IconBox}>Товари за чистим оборотом</MetricLabel></h2>
+        <h2 id="assortment-products-title"><MetricLabel icon={IconBox}>Товари за чистим обсягом продажів</MetricLabel></h2>
         <div className="assortment-header-actions">
           <div className="assortment-search">{search}</div>
           {pager}

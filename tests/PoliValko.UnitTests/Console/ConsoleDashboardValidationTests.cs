@@ -67,11 +67,11 @@ public sealed class ConsoleDashboardValidationTests
             throw new InvalidOperationException("Should not query orders on validation error.");
         public Task<IReadOnlyList<RefundPeriodRow>> ListRefundsForPeriodAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query refunds on validation error.");
-        public Task<OrderReportData> GetReportDataAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
+        public Task<OrderReportData> GetReportDataAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct, bool includeAllItems = false) =>
             throw new InvalidOperationException("Should not query report data on validation error.");
         public Task<DateTimeOffset?> GetLatestRecognizedOrderAtAsync(DateTimeOffset beforeUtc, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query latest order on validation error.");
-        public Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct) =>
+        public Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct, Guid[]? productIds = null) =>
             throw new InvalidOperationException("Should not query top products on validation error.");
         public Task<IReadOnlyList<OrderedProductSnapshot>> OrderedProductSnapshotsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query snapshots on validation error.");
@@ -89,12 +89,14 @@ public sealed class ConsoleDashboardValidationTests
     {
         public Task<IReadOnlyList<ProductCard>> GetProductCardsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query catalog on validation error.");
-        public Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct) =>
+        public Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct, Guid[]? productIds = null) =>
             throw new InvalidOperationException("Should not query low stock on validation error.");
         public Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct) =>
             throw new InvalidOperationException("Unexpected catalog search.");
         public Task<IReadOnlyList<AnalyticsCatalogProduct>> GetAnalyticsProductsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query analytics products on validation error.");
+        public Task<AnalyticsCatalogInventory> GetSupplierInventoryAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+            throw new NotSupportedException();
         public Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct) =>
             throw new InvalidOperationException("Should not query inventory on validation error.");
         public Task<IReadOnlyList<AnalyticsCatalogMatch>> FindAnalyticsProductsAsync(IReadOnlyCollection<string> externalIds, IReadOnlyCollection<string> skus, CancellationToken ct) =>

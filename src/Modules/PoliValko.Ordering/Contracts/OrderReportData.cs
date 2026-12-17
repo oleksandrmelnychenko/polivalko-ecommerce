@@ -8,7 +8,8 @@ public sealed record OrderReportRow(
     string CustomerPhone,
     decimal Total,
     decimal ItemQuantity,
-    bool CountRevenueWhenCancelled);
+    bool CountRevenueWhenCancelled,
+    DeliveryMethod DeliveryMethod = default);
 
 public sealed record OrderReportItemRow(
     Guid OrderId,

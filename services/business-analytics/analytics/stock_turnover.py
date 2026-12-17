@@ -675,10 +675,29 @@ def _matches_stock_filter(row, stock):
 
 
 def stock_page(through, days, page, stock, search, cover_days=DEFAULT_COVER_DAYS, sort="turnover", seasonal=False,
-               refresh=False, category="", page_size=None):
+               refresh=False, category="", page_size=None, supplier=None):
     # Today's sales are not finished. Counted as a whole day they would lower a 7-day rate, and the
     # purchase need with it, by up to a seventh until closing time.
-    result, _ = _cached_stock(through, days, cover_days, seasonal, refresh)
+    result, all_rows = _cached_stock(through, days, cover_days, seasonal, refresh)
+    if supplier:
+        from .suppliers import selected_products
+        selected = selected_products(supplier, through - timedelta(days=1), refresh).ids
+        items = [r for r in result["rows"] if r["id"] in selected]
+        sales = [r for r in all_rows if r["id"] in selected]
+        period_net = sum((r["net"] for r in sales if r["net"] is not None), Decimal(0))
+        total = sum((r["net"] for r in items if r["net"] is not None), Decimal(0))
+        result = dict(result, rows=items, total=len(items), net=total, periodNet=period_net,
+                      share=total / period_net if period_net > 0 else None,
+                      supplierBudget=supplier_budget(items, through),
+                      incompleteSales=sum(r["net"] is None for r in sales),
+                      outCount=sum(r["available"] <= 0 for r in items),
+                      lowCount=sum(0 < r["available"] <= THRESHOLD for r in items),
+                      unknownCount=sum(r["net"] is None for r in items),
+                      withOrders=sum(bool(r["supply"]["orders"]) for r in items),
+                      withDatedSupply=sum(r["supply"]["within"] > 0 for r in items),
+                      buyCount=sum(r["purchaseStatus"] == "buy" for r in items),
+                      supplyReview=sum(r["purchaseStatus"] == "supply-review" for r in items),
+                      seasonalReview=sum(r["purchaseStatus"] == "season-review" for r in items))
     pq = prepare_query(search, max_len=160)
     category_clean = (category or "").strip()
     category_cf = category_clean.casefold() if category_clean else None

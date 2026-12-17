@@ -37,6 +37,7 @@ export function getSalesReport(state: ReportQueryState, signal?: AbortSignal) {
         ...(state.preset === 'custom' && state.from && state.to ? { from: state.from, to: state.to } : {}),
         compare: state.compare,
         channel: state.channel,
+        supplier: state.supplier,
       },
     },
     cache: 'no-store',

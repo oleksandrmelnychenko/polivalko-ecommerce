@@ -1,3 +1,4 @@
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { Button, Select } from '@mantine/core'
 import { IconChartBar, IconChevronDown, IconFileInvoice, IconPercentage, IconPlant, IconSend, IconTruck, IconWallet } from '@tabler/icons-react'
 import { useSearchParams } from 'react-router-dom'
@@ -60,9 +61,12 @@ export function WinterSales() {
   const current = Number(today.slice(0,4)) - (Number(today.slice(5,7)) < 11 ? 1 : 0)
   const value = Number(params.get('season'))
   const year = Number.isInteger(value) && value >= 2000 && value <= current ? value : current
+  const supplier = params.get('supplier')
+  const args = new URLSearchParams({ year: String(year) })
+  if (supplier) args.set('supplier', supplier)
   const result = useApiQuery(
-    'winter-' + year + today,
-    (signal) => readBusiness<Season>('winter', 'year=' + year, signal),
+    'winter-' + args + today,
+    (signal) => readBusiness<Season>('winter', args.toString(), signal),
     { staleTime: 180_000 },
   )
   const weeks = result.data?.weeks ?? []
@@ -73,7 +77,9 @@ export function WinterSales() {
     next.set(field, value)
     setParams(next, { replace: true })
   }
-  const offers = useRegister<Offer[]>('offers?from=' + (week?.start ?? '') + '&to=' + (week?.end ?? ''), !!week, { keepPrevious: true })
+  const offers = useRegister<Offer[]>('offers?' + new URLSearchParams({
+    from: week?.start ?? '', to: week?.end ?? '', ...(supplier && { supplier }),
+  }), !!week, { keepPrevious: false })
   const rows = (offers.data ?? []).filter(o => o.focus === 'irrigation')
   const shipped = rows.filter(o => o.shipments > 0)
   return <div className="winter-stack winter-sales">
@@ -81,13 +87,16 @@ export function WinterSales() {
       <Select radius="xl" label="Зимовий сезон" value={String(year)} allowDeselect={false}
         data={Array.from({ length: Math.max(1,current-2023+1) },(_,i) => ({value:String(current-i),label:(current-i) + '/' + (current-i+1)}))}
         onChange={v => v && change('season',v)} />
+      <SupplierFilter through={new Date(Date.UTC(year + 1, 2, 0)).toISOString().slice(0, 10)} />
       <Select radius="xl" label="Тиждень" disabled={!weeks.length} value={week?.start ?? null} allowDeselect={false} data={weeks.map(w => ({value:w.start,label:weekLabel(w)}))}
         onChange={v => v && change('week',v)} />
     </div>
     {!week ? <p className="pa-card winter-status" role="status">{result.isFetching ? 'Завантажуємо тижні…' : result.problem?.title ?? 'За цей сезон даних немає.'}
       {!result.isFetching && <Button variant="default" onClick={result.reload}>Повторити</Button>}</p> : <>
       <AnalyticsCard title={<MetricLabel icon={IconPlant}>Розсада · середній чек і прибуток із продажу</MetricLabel>}
-        description="Комплект — це продаж ґрунту разом із горщиком або насінням. Порівнюємо повну суму чеків.">
+        description={supplier
+          ? 'Враховано лише товари вибраного постачальника. Комплект включає ґрунт разом із горщиком або насінням.'
+          : 'Комплект — це продаж ґрунту разом із горщиком або насінням. Порівнюємо повну суму чеків.'}>
         <div className="ba-table"><table><thead><tr><th>Тип продажу</th><th>Продажів</th><th>Середній чек</th>
           <th>Прибуток (факт)</th><th>Оцінка прибутку</th></tr></thead><tbody>
           <CohortRow name="З комплектом" group={week.kit} /><CohortRow name="Без комплекту" group={week.soil} />
@@ -110,12 +119,14 @@ export function WinterSales() {
         </table></div>
       </details>
       {week.statOffers && <StatisticalOfferResults group={week.statOffers} />}
-      <AnalyticsCard title={<MetricLabel icon={IconTruck}>Розрахунки поливу й відвантаження</MetricLabel>} description="За тижнем видачі розрахунку. Враховано також пов’язані накладні наступних тижнів.">
+      <AnalyticsCard title={<MetricLabel icon={IconTruck}>Розрахунки поливу й відвантаження</MetricLabel>} description={supplier
+        ? 'Показано розрахунки з відвантаженнями товарів постачальника за останнім надходженням на кінець вибраного тижня.'
+        : 'За тижнем видачі розрахунку. Враховано також пов’язані накладні наступних тижнів.'}>
         {offers.data ? <>
           <ul className="winter-metrics">
-            <MetricTile icon={IconSend} label="Видано розрахунків"><strong>{rows.length}</strong></MetricTile>
+            {!supplier && <MetricTile icon={IconSend} label="Видано розрахунків"><strong>{rows.length}</strong></MetricTile>}
             <MetricTile icon={IconFileInvoice} label="З відвантаженням"><strong>{shipped.length}</strong></MetricTile>
-            <MetricTile icon={IconPercentage} label="Частка з відвантаженням"><strong>{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>
+            {!supplier && <MetricTile icon={IconPercentage} label="Частка з відвантаженням"><strong>{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>}
             <MetricTile icon={IconWallet} label="Сума відвантажень"><strong>{uah(shipped.reduce((sum,o) => sum+o.shipped,0))}</strong></MetricTile>
           </ul>
           <div className="winter-ledger"><OfferLedger showFocusFilter={false} rows={rows} changed={() => { offers.reload(); result.reload() }} /></div>

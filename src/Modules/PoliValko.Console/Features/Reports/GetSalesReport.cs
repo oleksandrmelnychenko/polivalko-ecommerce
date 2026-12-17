@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
+using PoliValko.Console.Features.Analytics;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Ordering.Contracts;
@@ -261,6 +262,8 @@ internal static partial class GetSalesReport
         DateOnly? to,
         string? compare,
         string? channel,
+        string? supplier,
+        [FromServices] BusinessAnalyticsClient suppliers,
         HttpContext http,
         [FromServices] IAuthorizationService authorization,
         [FromServices] PoliValkoDbContext db,
@@ -290,18 +293,20 @@ internal static partial class GetSalesReport
             return TypedResults.Forbid();
         }
 
+        var productIds = string.IsNullOrWhiteSpace(supplier)
+            ? null : await suppliers.SupplierProductsAsync(supplier, query.To, ct);
         WindowMetrics current;
         WindowMetrics? previous;
         if (query.CompareFrom is { } cmpFrom && query.CompareTo is { } cmpTo && cmpTo.AddDays(1) == query.From)
         {
             (current, previous) = await LoadContiguousWindowsAsync(
-                query.From, query.To, cmpFrom, cmpTo, query.Channel, includesAccounting, db, ordering, catalog, ct);
+                query.From, query.To, cmpFrom, cmpTo, query.Channel, includesAccounting, db, ordering, catalog, productIds, ct);
         }
         else
         {
-            current = await LoadWindowAsync(query.From, query.To, query.Channel, includesAccounting, db, ordering, catalog, ct);
+            current = await LoadWindowAsync(query.From, query.To, query.Channel, includesAccounting, db, ordering, catalog, productIds, ct);
             previous = query.CompareFrom.HasValue && query.CompareTo.HasValue
-                ? await LoadWindowAsync(query.CompareFrom.Value, query.CompareTo.Value, query.Channel, includesAccounting, db, ordering, catalog, ct)
+                ? await LoadWindowAsync(query.CompareFrom.Value, query.CompareTo.Value, query.Channel, includesAccounting, db, ordering, catalog, productIds, ct)
                 : null;
         }
 
@@ -322,8 +327,8 @@ internal static partial class GetSalesReport
                 }
             }
         }
-        latestSaleDate ??= await LoadLatestSaleDateAsync(today, query.Channel, includesAccounting, db, ordering, ct);
-        var draftOutgoingInvoices = includesAccounting && query.Channel is ReportChannels.All or ReportChannels.Wholesale
+        if (productIds is null) latestSaleDate ??= await LoadLatestSaleDateAsync(today, query.Channel, includesAccounting, db, ordering, ct);
+        var draftOutgoingInvoices = productIds is null && includesAccounting && query.Channel is ReportChannels.All or ReportChannels.Wholesale
             ? await CountDraftOutgoingInvoicesAsync(query.From, query.To, db, ct)
             : 0;
 
@@ -363,6 +368,7 @@ internal static partial class GetSalesReport
         PoliValkoDbContext db,
         IOrderReporting ordering,
         ICatalogReporting catalog,
+        HashSet<Guid>? productIds,
         CancellationToken ct)
     {
         var includeOnline = channel is ReportChannels.All or ReportChannels.Online;
@@ -375,7 +381,7 @@ internal static partial class GetSalesReport
         {
             var spanFromUtc = KyivTime.StartOfDay(previousFrom);
             var spanToUtc = KyivTime.StartOfDay(currentTo.AddDays(1));
-            allOrderData = await ordering.GetReportDataAsync(spanFromUtc, spanToUtc, ct);
+            allOrderData = await ordering.GetReportDataAsync(spanFromUtc, spanToUtc, ct, productIds is not null);
 
             if (includesAccounting)
             {
@@ -448,7 +454,7 @@ internal static partial class GetSalesReport
             posLinkedOrderIds,
             allParsedDocs?.Where(d => d.Day >= currentFrom && d.Day <= currentTo).ToList(),
             wholesalePayments,
-            catalogMatches);
+            catalogMatches, productIds);
 
         var previousMetrics = BuildWindowFromPreloaded(
             previousFrom == previousTo,
@@ -459,7 +465,7 @@ internal static partial class GetSalesReport
             posLinkedOrderIds,
             allParsedDocs?.Where(d => d.Day >= previousFrom && d.Day <= previousTo).ToList(),
             wholesalePayments,
-            catalogMatches);
+            catalogMatches, productIds);
 
         return (currentMetrics, previousMetrics);
     }
@@ -484,8 +490,15 @@ internal static partial class GetSalesReport
         HashSet<Guid> posLinkedOrderIds,
         List<ParsedAccountingDoc>? parsedDocs,
         Dictionary<Guid, (decimal Cash, decimal Bank, decimal Card)>? wholesalePayments,
-        ExternalCatalogResolution? catalogMatches)
+        ExternalCatalogResolution? catalogMatches,
+        HashSet<Guid>? productIds)
     {
+        if (productIds is not null)
+        {
+            if (orderData is not null) orderData = FilterOrders(orderData, productIds);
+            if (parsedDocs is not null && catalogMatches is not null && wholesalePayments is not null)
+                parsedDocs = FilterDocuments(parsedDocs, catalogMatches, wholesalePayments, productIds);
+        }
         var metrics = new WindowMetrics();
         var uniqueOnlinePhones = new HashSet<string>(StringComparer.Ordinal);
         var uniqueNamedPartners = new HashSet<string>(StringComparer.Ordinal);
@@ -695,6 +708,7 @@ internal static partial class GetSalesReport
         PoliValkoDbContext db,
         IOrderReporting ordering,
         ICatalogReporting catalog,
+        HashSet<Guid>? productIds,
         CancellationToken ct)
     {
         var includeOnline = channel is ReportChannels.All or ReportChannels.Online;
@@ -707,7 +721,7 @@ internal static partial class GetSalesReport
         {
             var fromUtc = KyivTime.StartOfDay(from);
             var toUtc = KyivTime.StartOfDay(to.AddDays(1));
-            orderData = await ordering.GetReportDataAsync(fromUtc, toUtc, ct);
+            orderData = await ordering.GetReportDataAsync(fromUtc, toUtc, ct, productIds is not null);
 
             if (includesAccounting)
             {
@@ -777,7 +791,7 @@ internal static partial class GetSalesReport
             posLinkedOrderIds,
             parsedDocs,
             wholesalePayments,
-            catalogMatches);
+            catalogMatches, productIds);
     }
 
     private static bool IsRecognized(OrderStatus status) => status is

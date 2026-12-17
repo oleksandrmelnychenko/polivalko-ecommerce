@@ -65,9 +65,9 @@ const SingleDaySummaryTable = memo(function SingleDaySummaryTable({
     inverse?: boolean
   }[] = useMemo(
     () => [
-      { key: 'net', label: 'Чистий оборот', kind: 'money', current: moneyAmount(cur.netRevenue), previous: prev ? moneyAmount(prev.netRevenue) : null },
-      { key: 'gross', label: 'Оборот до повернень', kind: 'money', current: moneyAmount(cur.grossRevenue), previous: prev ? moneyAmount(prev.grossRevenue) : null },
-      { key: 'refunds', label: 'Повернення покупців', kind: 'money', current: moneyAmount(cur.refunds), previous: prev ? moneyAmount(prev.refunds) : null, inverse: true },
+      { key: 'net', label: 'Чистий обсяг продажів', kind: 'money', current: moneyAmount(cur.netRevenue), previous: prev ? moneyAmount(prev.netRevenue) : null },
+      { key: 'gross', label: 'Валовий обсяг продажів', kind: 'money', current: moneyAmount(cur.grossRevenue), previous: prev ? moneyAmount(prev.grossRevenue) : null },
+      { key: 'refunds', label: 'Сума повернень', kind: 'money', current: moneyAmount(cur.refunds), previous: prev ? moneyAmount(prev.refunds) : null, inverse: true },
       { key: 'orders', label: 'Кількість продажів', kind: 'count', current: cur.orders, previous: prev ? prev.orders : null },
       { key: 'avg', label: 'Середній чек', kind: 'money', current: moneyAmount(cur.averageCheck), previous: prev ? moneyAmount(prev.averageCheck) : null },
       { key: 'items', label: 'Продано товарів (од., після повернень)', kind: 'count', current: cur.itemsSold, previous: prev ? prev.itemsSold : null },
@@ -187,7 +187,7 @@ function SingleDayView({ report }: { report: SalesReport }) {
                 icon={IconClock}
                 hint={report.includesAccounting ? 'Документи без точного часу проведення відображаються о 00:00.' : undefined}
               >
-                {metric === 'revenue' ? 'Чистий оборот за годинами' : 'Продажі за годинами'}
+                {metric === 'revenue' ? 'Чистий обсяг продажів за годинами' : 'Продажі за годинами'}
               </MetricLabel>
             </h2>
             {comparing ? (
@@ -208,7 +208,7 @@ function SingleDayView({ report }: { report: SalesReport }) {
         <div className="rep-card-body">
           {hasHourlyActivity ? (
             <AnalyticsChart
-              label={metric === 'revenue' ? 'Чистий оборот за годинами у гривнях' : 'Кількість продажів за годинами'}
+              label={metric === 'revenue' ? 'Чистий обсяг продажів за годинами у гривнях' : 'Кількість продажів за годинами'}
               points={points}
               format={formatMetric}
               variant="bars"
@@ -282,7 +282,7 @@ const MultiDayTable = memo(function MultiDayTable({
               <tr>
                 <th scope="col">День</th>
                 <th scope="col" className="is-num">Продажі</th>
-                <th scope="col" className="is-num">Чистий оборот</th>
+                <th scope="col" className="is-num">Чистий обсяг продажів</th>
                 <th scope="col" className="is-num">Повернення</th>
                 {showOnline ? <th scope="col" className="is-num">Онлайн</th> : null}
                 {showPos ? <th scope="col" className="is-num">Каса</th> : null}
@@ -424,7 +424,7 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
             <h2 className="rep-card-title">
               <MetricLabel icon={IconChartBar}>
                 {metric === 'revenue'
-                  ? 'Чистий оборот за днями'
+                  ? 'Чистий обсяг продажів за днями'
                   : metric === 'orders'
                     ? 'Продажі за днями'
                     : 'Середній чек за днями'}

@@ -1,3 +1,4 @@
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { ActionIcon, Button, Loader, Menu, SegmentedControl, Select, Tooltip } from '@mantine/core'
 import {
   IconCalendarEvent,
@@ -34,6 +35,7 @@ type ReportFiltersProps = {
   state: ReportQueryState
   report: SalesReport | undefined
   canAccounting: boolean
+  canFilterSupplier: boolean
   isFetching?: boolean
   onChange: (next: ReportQueryState) => void
 }
@@ -52,7 +54,7 @@ const EXTRA_PRESETS: { value: ReportPreset; label: string; hint: string }[] = [
   { value: 'last_30d', label: 'Останні 30 днів', hint: 'Останні 30 календарних днів' },
 ]
 
-export function ReportFilters({ state, report, canAccounting, isFetching = false, onChange }: ReportFiltersProps) {
+export function ReportFilters({ state, report, canAccounting, canFilterSupplier, isFetching = false, onChange }: ReportFiltersProps) {
   const dayInputRef = useRef<HTMLInputElement>(null)
   const today = kyivDay(new Date())
   const showDayStepper = state.preset === 'today' || state.preset === 'yesterday' || state.preset === 'day'
@@ -259,6 +261,9 @@ export function ReportFilters({ state, report, canAccounting, isFetching = false
             }}
           />
 
+          {canFilterSupplier && (
+            <SupplierFilter compact through={shownTo} onChange={supplier => onChange({ ...state, supplier: supplier || undefined })} />
+          )}
           <Select
             size="xs"
             aria-label="Канал продажу"

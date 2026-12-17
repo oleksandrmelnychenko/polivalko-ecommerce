@@ -110,9 +110,11 @@ public sealed class DnTradeProductSalesMatchingTests
                 matches.Where(m => externalIds.Contains(m.ExternalId) || skus.Contains(m.Sku)).ToList());
 
         public Task<IReadOnlyList<ProductCard>> GetProductCardsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
-        public Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct, Guid[]? productIds = null) => throw new NotSupportedException();
         public Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct) =>
             throw new InvalidOperationException("Unexpected catalog search.");
+        public Task<AnalyticsCatalogInventory> GetSupplierInventoryAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+            throw new NotSupportedException();
         public Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 }

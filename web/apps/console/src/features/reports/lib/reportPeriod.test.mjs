@@ -237,3 +237,15 @@ test('resolveCustomRangeDefault initializes a 7-day range from single-day preset
     { from: '2026-11-09', to: '2026-12-08' },
   )
 })
+
+test('supplier survives a day change and custom comparison dates', () => {
+  const supplier = 'valko-dntrade:partner-1'
+  for (const url of ['preset=day&date=2026-09-01', 'preset=custom&from=2025-01-01&to=2025-03-31', 'preset=last_30d']) {
+    const params = new URLSearchParams(url)
+    params.set('supplier', supplier)
+    const state = parseReportParams(params, '2026-11-25')
+    assert.equal(state.supplier, supplier)
+    assert.equal(buildReportSearchParams(state).get('supplier'), supplier)
+    assert.equal(buildReportSearchParams({ ...state, supplier: undefined }).has('supplier'), false)
+  }
+})

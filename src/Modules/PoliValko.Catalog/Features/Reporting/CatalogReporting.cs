@@ -20,11 +20,18 @@ internal sealed class CatalogReporting(PoliValkoDbContext db, CatalogSearchIndex
                 ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku, null).Code))
             .ToListAsync(ct);
 
-    public async Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct)
+    public Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct) =>
+        CountInventoryAsync(null, ct);
+
+    public Task<AnalyticsCatalogInventory> GetSupplierInventoryAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        CountInventoryAsync(ids, ct);
+
+    private async Task<AnalyticsCatalogInventory> CountInventoryAsync(IReadOnlyCollection<Guid>? ids, CancellationToken ct)
     {
         const decimal threshold = ProductStockFilters.LowStockThreshold;
-        var counts = await db.Set<Product>().AsNoTracking().Where(p => p.IsVisible && !p.IsArchived)
-            .Select(p => p.Stock.Quantity - p.Stock.ReservedQuantity)
+        var products = db.Set<Product>().AsNoTracking().Where(p => p.IsVisible && !p.IsArchived);
+        if (ids is not null) products = products.Where(p => ids.Contains(p.Id));
+        var counts = await products.Select(p => p.Stock.Quantity - p.Stock.ReservedQuantity)
             .GroupBy(available => available <= 0 ? 0 : available <= threshold ? 1 : 2)
             .Select(group => new { Band = group.Key, Products = group.Count() })
             .ToDictionaryAsync(group => group.Band, group => group.Products, ct);
@@ -52,9 +59,10 @@ internal sealed class CatalogReporting(PoliValkoDbContext db, CatalogSearchIndex
                 p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault()))
             .ToListAsync(ct);
 
-    public async Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct) =>
+    public async Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct, Guid[]? productIds = null) =>
         await db.Set<Product>().AsNoTracking()
-            .Where(p => p.IsVisible && !p.IsArchived && p.Stock.Quantity - p.Stock.ReservedQuantity > 0
+            .Where(p => p.IsVisible && !p.IsArchived && (productIds == null || productIds.Contains(p.Id))
+                && p.Stock.Quantity - p.Stock.ReservedQuantity > 0
                 && p.Stock.Quantity - p.Stock.ReservedQuantity <= ProductStockFilters.LowStockThreshold)
             .OrderBy(p => p.Stock.Quantity - p.Stock.ReservedQuantity)
             .ThenBy(p => p.DisplayName ?? p.Name)

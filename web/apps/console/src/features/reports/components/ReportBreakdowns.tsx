@@ -272,7 +272,7 @@ export const ReportBreakdowns = memo(function ReportBreakdowns({ report, canOrde
           <h2 className="rep-card-title">
             <MetricLabel
               icon={IconBuildingStore}
-              hint="Чистий оборот (за вирахуванням повернень) у розрізі каналів. Натисніть на канал, щоб відфільтрувати звіт."
+              hint="Чистий обсяг продажів (за вирахуванням повернень) у розрізі каналів. Натисніть на канал, щоб відфільтрувати звіт."
             >
               Канали продажу
             </MetricLabel>
@@ -339,7 +339,7 @@ export const ReportBreakdowns = memo(function ReportBreakdowns({ report, canOrde
           <h2 className="rep-card-title">
             <MetricLabel
               icon={IconCreditCard}
-              hint="Розподіл чистого обороту (мінус повернення). Неоплачені видаткові накладні та залишки без способу оплати потрапляють у «Не вказано / неоплачено»."
+              hint="Розподіл чистого обсягу продажів (мінус повернення). Неоплачені видаткові накладні та залишки без способу оплати потрапляють у «Не вказано / неоплачено»."
             >
               Способи оплати
             </MetricLabel>
@@ -387,7 +387,7 @@ export const ReportBreakdowns = memo(function ReportBreakdowns({ report, canOrde
           <h2 className="rep-card-title">
             <MetricLabel
               icon={IconListCheck}
-              hint="Усі замовлення сайту за датою створення (включно з новими, неоплаченими й скасованими; без самовивозів, оплачених на касі). Тому загальна сума може відрізнятися від чистого обороту."
+              hint="Усі замовлення сайту за датою створення (включно з новими, неоплаченими й скасованими; без самовивозів, оплачених на касі). Тому загальна сума може відрізнятися від чистого обсягу продажів."
             >
               Статуси онлайн-замовлень
             </MetricLabel>

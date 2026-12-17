@@ -41,7 +41,7 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
         return rows.Select(r => new RefundPeriodRow(r.CompletedAt!.Value, r.Amount)).ToList();
     }
 
-    public async Task<OrderReportData> GetReportDataAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    public async Task<OrderReportData> GetReportDataAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct, bool includeAllItems = false)
     {
         var orders = await db.Set<Order>().AsNoTracking()
             .Where(o => o.CreatedAt >= from && o.CreatedAt < to)
@@ -57,12 +57,13 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
                     && (o.PaymentStatus == PaymentStatus.Refunded
                         || o.PaymentStatus == PaymentStatus.PartiallyRefunded
                         || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))
-                    && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded)))
+                    && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded),
+                o.DeliveryMethod))
             .ToListAsync(ct);
 
         var items = await db.Set<Order>().AsNoTracking()
             .Where(o => o.CreatedAt >= from && o.CreatedAt < to
-                && (ProductSalesSource.SoldStatuses.Contains(o.Status)
+                && (includeAllItems || ProductSalesSource.SoldStatuses.Contains(o.Status)
                     || (o.Status == OrderStatus.Cancelled
                         && (o.PaymentStatus == PaymentStatus.Refunded
                             || o.PaymentStatus == PaymentStatus.PartiallyRefunded
@@ -138,7 +139,7 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
             .Select(o => (DateTimeOffset?)o.CreatedAt)
             .FirstOrDefaultAsync(ct);
 
-    public async Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct) =>
+    public async Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct, Guid[]? productIds = null) =>
         await db.Database.SqlQuery<ProductSalesRow>($"""
             WITH eligible_orders AS NOT MATERIALIZED (
                 SELECT o.id, o.created_at
@@ -162,6 +163,7 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
                 JOIN ordering.order_items i ON i.order_id = eo.id
                 WHERE eo.created_at >= {from}
                   AND eo.created_at < {to}
+                  AND ({productIds}::uuid[] IS NULL OR i.product_id = ANY({productIds}::uuid[]))
                 GROUP BY i.product_id
             ),
             refunded AS (

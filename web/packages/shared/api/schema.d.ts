@@ -14685,6 +14685,7 @@ export interface operations {
                 compare?: string;
                 compareFrom?: string;
                 compareTo?: string;
+                supplier?: string;
             };
             header?: never;
             path?: never;
@@ -14739,6 +14740,7 @@ export interface operations {
                 to?: string;
                 compare?: string;
                 channel?: string;
+                supplier?: string;
             };
             header?: never;
             path?: never;
@@ -19386,6 +19388,7 @@ export interface operations {
             query: {
                 from: string;
                 to: string;
+                supplier?: string;
             };
             header?: never;
             path?: never;
@@ -23096,6 +23099,7 @@ export interface operations {
                 pageSize?: number;
                 category?: string;
                 q?: string;
+                supplier?: string;
             };
             header?: never;
             path?: never;

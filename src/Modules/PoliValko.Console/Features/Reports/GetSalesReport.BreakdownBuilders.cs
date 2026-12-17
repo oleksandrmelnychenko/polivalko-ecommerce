@@ -293,14 +293,9 @@ internal static partial class GetSalesReport
         walkInSalesCount++;
     }
 
-    private static void AccumulateAccountingLine(
-        ParsedAccountingDoc doc,
-        ParsedDocLine line,
-        bool isReturn,
-        ExternalCatalogResolution catalogMatches,
-        Dictionary<string, ProductAccumulator> products)
+    private static (Guid Id, string Sku, string Name) ResolveProduct(
+        ParsedAccountingDoc doc, ParsedDocLine line, ExternalCatalogResolution catalogMatches)
     {
-        var sign = isReturn ? -1m : 1m;
         var resolvedCatalogId = line.CatalogProductId;
         var sku = line.Sku;
         var name = line.Name;
@@ -334,6 +329,19 @@ internal static partial class GetSalesReport
                 if (string.IsNullOrEmpty(name)) name = match.Name;
             }
         }
+
+        return (resolvedCatalogId, sku, name);
+    }
+
+    private static void AccumulateAccountingLine(
+        ParsedAccountingDoc doc,
+        ParsedDocLine line,
+        bool isReturn,
+        ExternalCatalogResolution catalogMatches,
+        Dictionary<string, ProductAccumulator> products)
+    {
+        var sign = isReturn ? -1m : 1m;
+        var (resolvedCatalogId, sku, name) = ResolveProduct(doc, line, catalogMatches);
 
         string? key;
         if (resolvedCatalogId != Guid.Empty)

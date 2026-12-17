@@ -1,3 +1,4 @@
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { Button, CloseButton, Loader, Menu, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import {
   IconAlertTriangle,
@@ -255,6 +256,7 @@ export function YoyDynamicsTab({
   const sort: YoySortKey = VALID_SORTS.has(rawSort) ? (rawSort as YoySortKey) : 'compare_desc'
   const showMixColumns = params.get('mix') === '1'
   const requestedBaseYear = params.get('baseYear') ?? ''
+  const supplier = params.get('supplier') ?? ''
   const requestedCompareYear = params.get('compareYear') ?? ''
 
   const updateParams = useCallback(
@@ -300,6 +302,10 @@ export function YoyDynamicsTab({
   // Server query includes period + dimension filters + search (+ year pair when stockout=1 filters by falling YoY)
   const serverParams = useMemo(() => {
     const p = new URLSearchParams()
+    if (supplier) {
+      p.set('supplier', supplier)
+      if (requestedCompareYear) p.set('compareYear', requestedCompareYear)
+    }
     p.set('window', windowMode)
     if (windowMode === 'quarter') p.set('quarter', quarter)
     if (windowMode === 'months') {
@@ -324,18 +330,18 @@ export function YoyDynamicsTab({
     }
     if (searchParam) p.set('search', searchParam)
     return p.toString()
-  }, [brand, fromMonth, groupBy, metric, org, origin, priceUpQtyDownOnly, quarter, requestedBaseYear, requestedCompareYear, searchParam, stockoutOnly, store, toMonth, windowMode])
+  }, [brand, fromMonth, groupBy, metric, org, origin, supplier, priceUpQtyDownOnly, quarter, requestedBaseYear, requestedCompareYear, searchParam, stockoutOnly, store, toMonth, windowMode])
 
   const todayKey = useMemo(() => kyivDay(new Date()), [])
   const productScopeKey = `${serverParams}|${refreshNonce}`
-  const monthsScopeKey = `${org}|${store}|${brand}|${origin}|${refreshNonce}`
+  const monthsScopeKey = supplier ? productScopeKey : `${org}|${store}|${brand}|${origin}|${refreshNonce}`
   const searchScopeKey = `${groupBy}|${searchParam.trim()}|${refreshNonce}`
 
   const treeQuery = useApiQuery(
     `ba-yoy:${productScopeKey}|${todayKey}`,
     (signal) => readBusiness<YoyTreeResponse>('yoy', serverParams, signal),
     {
-      keepPrevious: true,
+      keepPrevious: false,
       staleTime: 180_000,
     },
   )
@@ -512,6 +518,7 @@ export function YoyDynamicsTab({
       const q = new URLSearchParams()
       q.set('category', categoryId)
       q.set('scope', scope)
+      if (supplier) q.set('supplier', supplier)
       q.set('window', windowMode)
       if (windowMode === 'quarter') q.set('quarter', quarter)
       if (windowMode === 'months') {
@@ -536,7 +543,7 @@ export function YoyDynamicsTab({
       q.set('pageSize', String(PRODUCT_PAGE_SIZE))
       return q.toString()
     },
-    [baseYear, brand, compareYear, fromMonth, metric, org, origin, priceUpQtyDownOnly, quarter, searchParam, sort, stockoutOnly, store, toMonth, trend, windowMode],
+    [baseYear, brand, compareYear, fromMonth, metric, org, origin, supplier, priceUpQtyDownOnly, quarter, searchParam, sort, stockoutOnly, store, toMonth, trend, windowMode],
   )
 
   const fetchCategoryProducts = useCallback(
@@ -636,6 +643,15 @@ export function YoyDynamicsTab({
       if (store) q.set('store', store)
       if (brand) q.set('brand', brand)
       if (origin) q.set('origin', origin)
+      if (supplier) {
+        q.set('supplier', supplier)
+        q.set('window', windowMode)
+        if (windowMode === 'quarter') q.set('quarter', quarter)
+        if (windowMode === 'months') {
+          q.set('fromMonth', fromMonth)
+          q.set('toMonth', toMonth)
+        }
+      }
       if (baseYear) q.set('baseYear', baseYear)
       if (compareYear) q.set('compareYear', compareYear)
 
@@ -666,7 +682,7 @@ export function YoyDynamicsTab({
         inflightMonthsRef.current.delete(cacheKey)
       }
     },
-    [baseYear, brand, compareYear, monthsScopeKey, org, origin, store],
+    [baseYear, brand, compareYear, monthsScopeKey, org, origin, store, supplier, windowMode, quarter, fromMonth, toMonth],
   )
 
   const fetchCategoryMonths = useCallback(
@@ -688,6 +704,15 @@ export function YoyDynamicsTab({
       if (store) q.set('store', store)
       if (brand) q.set('brand', brand)
       if (origin) q.set('origin', origin)
+      if (supplier) {
+        q.set('supplier', supplier)
+        q.set('window', windowMode)
+        if (windowMode === 'quarter') q.set('quarter', quarter)
+        if (windowMode === 'months') {
+          q.set('fromMonth', fromMonth)
+          q.set('toMonth', toMonth)
+        }
+      }
       if (baseYear) q.set('baseYear', baseYear)
       if (compareYear) q.set('compareYear', compareYear)
 
@@ -718,7 +743,7 @@ export function YoyDynamicsTab({
         inflightCatMonthsRef.current.delete(cacheKey)
       }
     },
-    [baseYear, brand, compareYear, monthsScopeKey, org, origin, store],
+    [baseYear, brand, compareYear, monthsScopeKey, org, origin, store, supplier, windowMode, quarter, fromMonth, toMonth],
   )
 
   // Auto-refetch visible expanded leaf categories / direct buckets when scope changes (fixes stuck spinners!)
@@ -989,7 +1014,8 @@ export function YoyDynamicsTab({
   )
 
   const hasFilters = Boolean(
-    org ||
+    supplier ||
+      org ||
       store ||
       brand ||
       origin ||
@@ -1008,6 +1034,7 @@ export function YoyDynamicsTab({
     setCsvError(null)
     setSearchResetNonce((n) => n + 1)
     updateParams({
+      supplier: '',
       window: '',
       quarter: '',
       fromMonth: '',
@@ -1100,6 +1127,12 @@ export function YoyDynamicsTab({
     )
   }
 
+  const asOf = treeData.asOf || todayKey
+  const closingMonth = windowMode === 'quarter' ? Number(quarter) * 3
+    : windowMode === 'months' ? Number(toMonth) : windowMode === 'ytd' ? asOfMonth : 12
+  const closingDate = new Date(Date.UTC(Number(compareYear || asOf.slice(0, 4)), closingMonth, 0))
+  if (windowMode === 'ytd') closingDate.setUTCDate(Math.min(closingDate.getUTCDate(), Number(asOf.slice(8, 10))))
+  const through = closingDate.toISOString().slice(0, 10)
   const brandOptions = treeData.options.brand ?? []
   const originOptions = treeData.options.origin ?? []
 
@@ -1237,6 +1270,8 @@ export function YoyDynamicsTab({
             data={treeData.options.store}
             onChange={(v) => updateParams({ store: v ?? '' })}
           />
+
+          <SupplierFilter compact through={through < asOf ? through : asOf} />
 
           {brandOptions.length > 0 ? (
             <Select

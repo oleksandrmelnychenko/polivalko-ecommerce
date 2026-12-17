@@ -16,7 +16,7 @@ const METRIC_OPTIONS = [
 const metrics = [
   {
     field: 'net',
-    title: 'Чистий оборот',
+    title: 'Чистий обсяг продажів',
     hint: 'Сума всіх проведених видаткових накладних і касових чеків за вирахуванням повернень покупців. Це оборот (не прибуток і не лише оплачені гроші).',
     icon: IconWallet,
     format: formatPrice,
@@ -30,14 +30,14 @@ const metrics = [
   },
   {
     field: 'gross',
-    title: 'Оборот до повернень',
+    title: 'Валовий обсяг продажів',
     hint: 'Загальна сума проведених видаткових накладних і касових чеків до вирахування повернень покупців.',
     icon: IconCash,
     format: formatPrice,
   },
   {
     field: 'returned',
-    title: 'Повернення покупців',
+    title: 'Сума повернень',
     hint: 'Сума проведених повернень від покупців за датою повернення.',
     icon: IconReceiptRefund,
     format: formatPrice,
@@ -63,7 +63,7 @@ export const DocumentSalesFeatures = memo(function DocumentSalesFeatures({ data,
       className="dash-chart-card"
       title={
         <span className="dash-chart-heading">
-          <span>{turnover ? 'Чистий оборот за днями' : 'Кількість продажів за днями'}</span>
+          <span>{turnover ? 'Чистий обсяг продажів за днями' : 'Кількість продажів за днями'}</span>
           <small className="dash-chart-meta">{docMeta}</small>
         </span>
       }

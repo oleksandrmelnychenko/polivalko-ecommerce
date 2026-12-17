@@ -137,10 +137,11 @@ def enrich_native_costs(conn, rows, start):
             row["cost"] = line["derived_cost"]
 
 
-def summarize(rows, start, end, margins, margin_account):
+def summarize(rows, start, end, margins, margin_account, products=None):
     baskets = defaultdict(list)
     for row in rows:
-        baskets[row["id"]].append(row)
+        if products is None or products.matches(row["account"], row.get("product_id"), row.get("code")):
+            baskets[row["id"]].append(row)
 
     def empty():
         return dict(count=0, sales=0, known=0, profit=0, estimated=0, estimatedProfit=0)
@@ -154,6 +155,13 @@ def summarize(rows, start, end, margins, margin_account):
     for lines in baskets.values():
         first = lines[0]
         total = number(first["total"])
+        if products is not None:
+            amounts = [number(row["amount"]) for row in lines]
+            if None in amounts or not any(
+                "Грунти та добавки" in (row.get("category"), *(row.get("category_ancestors") or ())) for row in lines
+            ):
+                continue
+            total = sum(amounts)
         if total is None or total < 0:
             continue
         kit = any(
@@ -201,9 +209,9 @@ def clear_cache():
         _winter_cache.clear()
 
 
-def winter(year, today, refresh=False):
+def winter(year, today, refresh=False, products=None):
     start, end = season_bounds(year, today)
-    cache_key = (year, today)
+    cache_key = (year, today, products) if products is not None else (year, today)
     now_mono = monotonic()
     with _winter_lock:
         saved = None if refresh else _winter_cache.get(cache_key)
@@ -232,8 +240,9 @@ def winter(year, today, refresh=False):
             bounds = (start, end + timedelta(days=1))
             rows = list(conn.execute(SALES, (*bounds, *bounds)))
             enrich_native_costs(conn, rows, start)
-            weeks = summarize(rows, start, end, margins, reference.get("account"))
-            add_weekly_offers(conn, weeks, start, end, today)
+            weeks = summarize(rows, start, end, margins, reference.get("account"), products)
+            if products is None:
+                add_weekly_offers(conn, weeks, start, end, today)
         result = dict(weeks=weeks, through=str(end), marginThrough=reference.get("through"))
         ttl = 1800 if end < today else 300
         with _winter_lock:

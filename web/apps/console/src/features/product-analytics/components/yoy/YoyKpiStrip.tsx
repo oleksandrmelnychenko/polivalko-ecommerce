@@ -49,7 +49,7 @@ type Props = {
 }
 
 const METRIC_TITLES: Record<YoyMetric, string> = {
-  net: 'Чистий оборот',
+  net: 'Чистий обсяг продажів',
   profit: 'Валовий прибуток',
   qty: 'Продано (кількість)',
 }

@@ -525,7 +525,7 @@ export function buildYoyCsv(params: {
     grandUnit = '',
     groupBy = 'category',
   } = params
-  const metricHeader = metric === 'profit' ? 'Валовий прибуток, грн' : metric === 'qty' ? 'Кількість' : 'Чистий оборот, грн'
+  const metricHeader = metric === 'profit' ? 'Валовий прибуток, грн' : metric === 'qty' ? 'Кількість' : 'Чистий обсяг продажів, грн'
   const deltaHeader = baseYear && compareYear ? `Зміна ${baseYear}→${compareYear}` : 'Зміна'
   const pctHeader = baseYear && compareYear ? `Зміна, % (${baseYear}→${compareYear})` : 'Зміна, %'
   const byBrand = groupBy === 'brand'

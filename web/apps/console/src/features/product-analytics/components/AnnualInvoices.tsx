@@ -41,12 +41,12 @@ const months = ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Л�
 
 
 const chartSeries = [
-  { value: 'documentNet', label: 'Чистий оборот' },
+  { value: 'documentNet', label: 'Чистий обсяг продажів' },
   { value: 'sales', label: 'Видаткові накладні' },
   { value: 'cash', label: 'Касові чеки' },
-  { value: 'returns', label: 'Повернення покупців' },
+  { value: 'returns', label: 'Сума повернень' },
 ] as const
-const columns = ['Період', 'Документів', 'Накладні, грн', 'Касові чеки, грн', 'Повернення, грн', 'Чистий оборот, грн', 'Сума за товарами, грн', 'Розбіжність, грн', 'Із розбіжностями']
+const columns = ['Період', 'Документів', 'Накладні, грн', 'Касові чеки, грн', 'Сума повернень, грн', 'Чистий обсяг продажів, грн', 'Сума за товарами, грн', 'Розбіжність, грн', 'Із розбіжностями']
 
 function PeriodRow({ name, period }: { name: string; period: Period }) {
   const difference = period.documentNet == null || period.documentLineNet == null ? null : period.documentLineNet - period.documentNet
@@ -62,17 +62,19 @@ export function AnnualInvoices() {
 }
 
 function InvoiceReport({ year, years }: { year: number; years: number[] }) {
-  const [, setParams] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const request = new URLSearchParams({ year: String(year) })
+  if (params.get('supplier')) request.set('supplier', params.get('supplier')!)
   const [series, setSeries] = useState<(typeof chartSeries)[number]['value']>('documentNet')
   const [issueSearch, setIssueSearch] = useState('')
   const [issueKind, setIssueKind] = useState<'all' | 'invoices' | 'receipts'>('all')
   const forceRefresh = useRef(false)
   const result = useApiQuery(
-    'invoices-' + year,
+    'invoices-' + request,
     (signal) => {
       const refreshFlag = forceRefresh.current ? '&refresh=1' : ''
       forceRefresh.current = false
-      return readBusiness<Annual>('documents', 'year=' + year + refreshFlag, signal)
+      return readBusiness<Annual>('documents', request.toString() + refreshFlag, signal)
     },
     { staleTime: 180_000 },
   )
@@ -127,7 +129,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
       </section>
       {report && total && !empty && <>
         <div className="ba-overview-metrics annual-metrics">
-          <div className="pa-card"><MetricLabel icon={IconCoins}>Чистий оборот</MetricLabel><strong>{formatValue(total.documentNet)}{total.documentNet != null && <small>₴</small>}</strong></div>
+          <div className="pa-card"><MetricLabel icon={IconCoins}>Чистий обсяг продажів</MetricLabel><strong>{formatValue(total.documentNet)}{total.documentNet != null && <small>₴</small>}</strong></div>
           <div className="pa-card"><MetricLabel icon={IconCalendarStats}>Документів за період</MetricLabel><strong>{formatValue(count)}</strong></div>
           <div className="pa-card"><MetricLabel icon={IconListCheck}>Із розбіжностями</MetricLabel><strong>{formatValue(issues)}</strong></div>
         </div>
@@ -140,7 +142,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
         </section>
         <section className="pa-card">
           <header><h3><MetricLabel icon={IconTable}>Звірка за місяцями</MetricLabel></h3>
-            <details className="annual-method"><summary>Як рахуємо</summary><p>Суми документів у гривнях звіряються із сумою їхніх товарних рядків. Чек, пов’язаний із проведеною видатковою накладною, враховується один раз. Повернення покупців зменшують чистий оборот.</p></details>
+            <details className="annual-method"><summary>Як рахуємо</summary><p>Суми документів у гривнях звіряються із сумою їхніх товарних рядків. Чек, пов’язаний із проведеною видатковою накладною, враховується один раз. Сума повернень зменшує чистий обсяг продажів.</p></details>
           </header>
           <div className="annual-scroll" role="region" aria-label="Звірка за місяцями" tabIndex={0}><table>
             <thead><tr>{columns.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>

@@ -36,13 +36,23 @@ SELECT date_trunc('month',d.day)::date AS month, max(d.day) AS last_day, sum(abs
 """ + INDEPENDENT_RECEIPTS + " GROUP BY 1"
 
 
-def read_history(today):
+def read_history(today, products=None):
     bounds = (month(today, -120), today + timedelta(days=1))
     totals, incomplete = {}, set()
     latest = None
     with production() as conn:
         for query in (HEADER_MONTHS, RECEIPT_MONTHS):
-            for row in conn.execute(query, bounds):
+            sql, params = query, bounds
+            if products is not None:
+                from .suppliers import MATCHING_LINES, line_params
+                if query == HEADER_MONTHS:
+                    sql = sql.replace("abs(total)", "abs(supplied.amount)").replace("total IS NULL", "supplied.amount IS NULL")
+                    sql = sql.replace("FROM accounting.documents", "FROM accounting.documents d " + MATCHING_LINES)
+                else:
+                    sql = sql.replace("d.total", "supplied.amount").replace(
+                        "FROM accounting.documents d", "FROM accounting.documents d " + MATCHING_LINES)
+                params = line_params(products) + bounds
+            for row in conn.execute(sql, params):
                 kind = kind_of(row) if query == HEADER_MONTHS else "receipt"
                 if kind not in ("sale", "return", "receipt", "invalid"):
                     continue

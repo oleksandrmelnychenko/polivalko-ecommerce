@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Console.Features.Analytics;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
@@ -19,16 +20,35 @@ internal static class SalesOffers
     internal static void Map(RouteGroupBuilder group)
     {
         var offers = group.MapGroup("/offers");
-        offers.MapGet("", List).WithName("ConsoleListSalesOffers").Produces<List<OfferRow>>();
+        offers.MapGet("", List).AddEndpointFilter(BusinessAnalyticsClient.RequireSupplierAccess).WithName("ConsoleListSalesOffers").Produces<List<OfferRow>>();
         offers.MapPut("/{id:guid}", Issue).RequirePermission(PermissionKeys.AccountingEdit).WithName("ConsoleIssueSalesOffer");
         offers.MapGet("/{id:guid}/invoices", Invoices).WithName("ConsoleOfferInvoices");
         offers.MapPut("/{id:guid}/invoices/{documentId:guid}", Link).RequirePermission(PermissionKeys.AccountingEdit)
             .WithName("ConsoleLinkOfferInvoice");
     }
 
-    private static async Task<IResult> List(DateOnly from, DateOnly to, PoliValkoDbContext db, CancellationToken ct)
+    private static async Task<IResult> List(DateOnly from, DateOnly to, string? supplier,
+        BusinessAnalyticsClient analytics, PoliValkoDbContext db, CancellationToken ct)
     {
         if (to < from || to.DayNumber-from.DayNumber > 366) return Results.BadRequest();
+        if (!string.IsNullOrWhiteSpace(supplier))
+        {
+            var ids = (await analytics.SupplierProductsAsync(supplier, to, ct)).ToArray();
+            var filtered = await db.Database.SqlQuery<OfferRow>($"""
+                SELECT o.id,o.partner_id,p.title AS partner,o.day,o.focus,o.body,count(d.id)::int AS shipments,
+                    sum(items.amount) AS shipped,string_agg(coalesce(d.number,d.id::text), ', ' ORDER BY d.day,d.id) AS invoice_numbers
+                FROM accounting.sales_offers o JOIN accounting.partners p ON p.id=o.partner_id
+                JOIN accounting.sales_offer_shipments s ON s.offer_id=o.id
+                JOIN accounting.offer_invoices d ON d.id=s.document_id AND d.partner_id=o.partner_id AND d.day>=o.day
+                JOIN LATERAL (
+                    SELECT sum(l.line_total) AS amount FROM accounting.sales_lines_view l
+                    WHERE l.document_id=d.id AND l.catalog_product_id=ANY({ids}) HAVING count(*)>0
+                ) items ON true
+                WHERE o.day BETWEEN {from} AND {to}
+                GROUP BY o.id,p.title ORDER BY o.day DESC,o.id
+                """).ToListAsync(ct);
+            return Results.Ok(filtered);
+        }
         var rows = await db.Database.SqlQuery<OfferRow>($"""
             SELECT o.id,o.partner_id,p.title AS partner,o.day,o.focus,o.body,count(d.id)::int AS shipments,
                 coalesce(sum(d.amount),0) AS shipped,string_agg(coalesce(d.number,d.id::text), ', ' ORDER BY d.day,d.id) AS invoice_numbers

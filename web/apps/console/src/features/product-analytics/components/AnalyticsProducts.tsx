@@ -11,8 +11,8 @@ import { dateLabel, formatAmount, formatChange, formatDays, formatPrice, formatU
 import { AnalyticsCard } from './AnalyticsCard'
 
 const SORT_OPTIONS: { value: ProductAnalyticsSort; label: string }[] = [
-  { value: 'net_desc', label: 'Чистий оборот: більше спочатку' },
-  { value: 'net_asc', label: 'Чистий оборот: менше спочатку' },
+  { value: 'net_desc', label: 'Чистий обсяг продажів: більше спочатку' },
+  { value: 'net_asc', label: 'Чистий обсяг продажів: менше спочатку' },
   { value: 'units_desc', label: 'Продано: більше спочатку' },
   { value: 'units_asc', label: 'Продано: менше спочатку' },
   { value: 'trend_desc', label: 'Зміна попиту: зростання спочатку' },
@@ -80,7 +80,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
   return (
     <AnalyticsCard
       id="analytics-products"
-      title="Товари за чистим оборотом"
+      title="Товари за чистим обсягом продажів"
       description={`Товарів у списку: ${formatAmount(products.total)}. Виберіть товар, щоб відкрити його звіт.`}
       actions={
         <Group gap="xs" wrap="wrap">
@@ -109,7 +109,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
       }
     >
       {products.items.length > 0 ? (
-        <div className="pa-table-scroll" tabIndex={0} role="region" aria-label="Товари за чистим оборотом">
+        <div className="pa-table-scroll" tabIndex={0} role="region" aria-label="Товари за чистим обсягом продажів">
           <table className="pa-table pa-products-table">
             <thead>
               <tr>
@@ -123,7 +123,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                   {renderSortButton('Продано, од.', 'units_asc', 'units_desc', 'desc')}
                 </th>
                 <th scope="col" aria-sort={sort === 'net_asc' ? 'ascending' : sort === 'net_desc' ? 'descending' : 'none'}>
-                  {renderSortButton(returnsAvailable ? 'Чистий оборот' : 'Оборот', 'net_asc', 'net_desc', 'desc')}
+                  {renderSortButton(returnsAvailable ? 'Чистий обсяг продажів' : 'Оборот', 'net_asc', 'net_desc', 'desc')}
                 </th>
                 <th scope="col" title="Зміна кількості продажів проти попереднього періоду" aria-sort={sort === 'trend_desc' ? 'descending' : 'none'}>
                   <button

@@ -21,6 +21,7 @@ Performance & safety design:
 from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
+import calendar
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import re
@@ -135,8 +136,8 @@ def _yoy_snapshot_signature(snapshot) -> tuple:
     stocks = snapshot.get("stocks") or ()
     cats = snapshot.get("categories") or {}
     return (
-        id(facts),
-        id(stocks),
+        snapshot.get("supplierProducts", id(facts)),
+        id(stocks) if "supplierProducts" not in snapshot else None,
         snapshot.get("asOf"),
         snapshot.get("updated"),
         len(facts),
@@ -478,7 +479,7 @@ def _build_cube_uncached(snapshot, sig: tuple):
             )
         )
 
-    years = sorted(years_set)
+    years = sorted(snapshot.get("sourceYears", years_set))
     org_options = sorted(
         (
             {"value": oid, "label": "Без організації" if oid == UNKNOWN else locations.get(oid) or oid}
@@ -597,6 +598,21 @@ def _parse_window(query, as_of: date):
     else:
         label = f"Зіставні дати (1 січня – {as_of.day} {_MONTHS_GENITIVE_UK[as_of.month - 1]} кожного року)"
     return window_mode, quarter, from_month, to_month, label
+
+
+def supplier_cutoff(snapshot, query):
+    """Use the comparison year and the exact closing month even in monthly drilldowns."""
+    as_of = date.fromisoformat(snapshot["asOf"])
+    mode, _, start, end, _ = _parse_window(query, as_of)
+    years = sorted({row["day"][:4] for row in snapshot["facts"]})
+    _, year = _resolve_year_pair(query, years, as_of, mode, start)
+    if not year:
+        return as_of
+    year = int(year)
+    if mode == "ytd":
+        end = as_of.month
+    last = calendar.monthrange(year, end)[1]
+    return min(as_of, date(year, end, min(as_of.day, last) if mode == "ytd" else last))
 
 
 def _compute_partial_and_unstarted(as_of: date, years: list[str], window_mode: str, from_month: int, to_month: int):

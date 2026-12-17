@@ -430,7 +430,9 @@ export function SalesOffers() {
     [defaultFrom, setParams, today],
   )
 
-  const history = useRegister<Offer[]>('offers?' + new URLSearchParams({ from, to }), Boolean(from && to && from <= to))
+  const supplier = params.get('supplier')
+  const history = useRegister<Offer[]>('offers?' + new URLSearchParams({ from, to, ...(supplier && { supplier }) }),
+    Boolean(from && to && from <= to), { keepPrevious: false })
   return <div className="sales-offers">
     <AnalyticsCard title={<MetricLabel icon={IconSend}>Комерційні пропозиції</MetricLabel>} actions={can(PermissionKeys.Accounting.Edit) &&
       <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => { setNotice(''); setSession(s => s + 1); setOpened(true) }}>Нова пропозиція</Button>}>

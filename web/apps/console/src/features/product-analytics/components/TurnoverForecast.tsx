@@ -67,9 +67,11 @@ function Validation({ report, model }: { report: Forecast; model: Model }) {
 export function TurnoverForecast() {
   const [params, setParams] = useSearchParams()
   const horizon = horizons.find(h => h.value === params.get('horizon'))?.value ?? '6'
+  const args = new URLSearchParams({ kind: 'turnover', horizon })
+  if (params.get('supplier')) args.set('supplier', params.get('supplier')!)
   const result = useApiQuery(
-    'turnover-' + horizon,
-    (signal) => readBusiness<Forecast>('forecast', 'kind=turnover&horizon=' + horizon, signal),
+    'turnover-' + args,
+    (signal) => readBusiness<Forecast>('forecast', args.toString(), signal),
     { staleTime: 300_000 },
   )
   const failed = result.status === 'error' || result.status === 'forbidden'
@@ -83,7 +85,7 @@ export function TurnoverForecast() {
     ? report.lastDocument.slice(0, 7) + '-01' : null
 
   return <div className="turnover-report">
-    <AnalyticsCard title={<MetricLabel icon={IconCalendarStats}>Прогноз чистого обороту</MetricLabel>}
+    <AnalyticsCard title={<MetricLabel icon={IconCalendarStats}>Прогноз чистого обсягу продажів</MetricLabel>}
       description="Продажі за накладними й окремими чеками з урахуванням повернень."
       actions={<SegmentedControl aria-label="Період прогнозу обороту" value={horizon} data={horizons}
         onChange={value => {
@@ -113,7 +115,7 @@ export function TurnoverForecast() {
       </div>
       <AnalyticsCard title={<MetricLabel icon={IconChartLine}>Очікуваний оборот за місяцями</MetricLabel>}
         description="Лінія показує очікуваний оборот, а світла область — можливий діапазон відхилень на основі минулих помилок (відображається, коли накопичено достатньо перевірок).">
-        <AnalyticsChart key={horizon} label="Очікуваний чистий оборот" variant="forecast" format={money}
+        <AnalyticsChart key={horizon} label="Очікуваний чистий обсяг продажів" variant="forecast" format={money}
           points={future.map(p => ({ ...point(p), low: p.low ?? undefined, high: p.high ?? undefined }))} />
       </AnalyticsCard>
     </>}

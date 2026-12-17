@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom'
 import { Button, CloseButton, Pagination, Select, TextInput } from '@mantine/core'
 import { IconArrowLeft, IconSearch } from '@tabler/icons-react'
 import { useCallback, useState } from 'react'
@@ -33,12 +34,15 @@ export function HistoricalProfit({ picked, clear }: { picked: Product | null; cl
   }, [])
   const search = useDebouncedSearch(committedSearch, handleCommitSearch, 300)
 
+  const [filters] = useSearchParams()
   const params = new URLSearchParams({ page: String(page), sort, search: committedSearch })
+  const supplier = filters.get('supplier')
+  if (supplier) params.set('supplier', supplier)
   if (picked?.code) {
     params.set('code', picked.code)
     params.set('account', picked.account)
   }
-  const query = useApiQuery('product-profit?' + params, (signal) => getProductProfit(params, signal), { keepPrevious: true, staleTime: 120_000 })
+  const query = useApiQuery('product-profit?' + params, (signal) => getProductProfit(params, signal), { keepPrevious: false, staleTime: 120_000 })
   const report = query.data
   const totals = report?.available && (
     <section className="dash-profit-totals">

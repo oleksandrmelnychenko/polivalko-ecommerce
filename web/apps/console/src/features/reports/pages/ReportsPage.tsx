@@ -44,7 +44,7 @@ export function ReportsPage() {
 
   const queryKey = JSON.stringify(requestState)
   const query = useApiQuery(`sales-report:${queryKey}`, (signal) => getSalesReport(requestState, signal), {
-    keepPrevious: true,
+    keepPrevious: false,
     staleTime: 60_000,
   })
 
@@ -136,6 +136,7 @@ export function ReportsPage() {
           state={requestState}
           report={report}
           canAccounting={canAccounting}
+          canFilterSupplier={canAccounting && can(PermissionKeys.Analytics.ViewProducts)}
           isFetching={query.isFetching}
           onChange={(next) => updateState(next)}
         />

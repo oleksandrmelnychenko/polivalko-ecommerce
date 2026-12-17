@@ -4,13 +4,14 @@ public interface ICatalogReporting
 {
     Task<IReadOnlyList<ProductCard>> GetProductCardsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
-    Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct);
+    Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct, Guid[]? productIds = null);
 
     Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct);
 
     Task<IReadOnlyList<AnalyticsCatalogProduct>> GetAnalyticsProductsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct);
+    Task<AnalyticsCatalogInventory> GetSupplierInventoryAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     Task<IReadOnlyList<AnalyticsCatalogMatch>> FindAnalyticsProductsAsync(IReadOnlyCollection<string> externalIds,
         IReadOnlyCollection<string> skus, CancellationToken ct);

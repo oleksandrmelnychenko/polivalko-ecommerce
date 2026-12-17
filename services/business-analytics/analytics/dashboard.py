@@ -497,16 +497,17 @@ def _compute_range(
     conn=None,
     catalog=None,
     refresh=False,
+    products=None,
 ):
     end_excl = through + timedelta(days=1)
     cmp_end_excl = compare_through + timedelta(days=1)
 
     def run(active_conn):
-        if include_products:
+        if include_products or products is not None:
             bounds = (
                 start,
                 end_excl,
-                bool(include_compare_products),
+                bool(include_compare_products or products is not None),
                 compare_start,
                 cmp_end_excl,
                 start,
@@ -514,8 +515,10 @@ def _compute_range(
                 compare_start,
                 cmp_end_excl,
             )
-            rows = list(active_conn.execute(DOCS_RANGE, bounds + bounds))
-            enrich_costs(active_conn, [row for row in rows if start <= row["day"] <= through], start)
+            rows = active_conn.execute(DOCS_RANGE, bounds + bounds)
+            rows = list(products.documents(rows) if products is not None else rows)
+            if include_products:
+                enrich_costs(active_conn, [row for row in rows if start <= row["day"] <= through], start)
             links = catalog if catalog is not None else _load_catalog_links(active_conn, use_cache=(conn is None and not refresh))
         else:
             summary_bounds = (start, end_excl, compare_start, cmp_end_excl)
@@ -538,6 +541,8 @@ def _compute_range(
     else:
         with production() as owned:
             result = run(owned)
+    if products is not None:
+        return result
     key = (
         "range",
         start,
@@ -631,10 +636,14 @@ def dashboard_range(
     refresh=False,
     conn=None,
     catalog=None,
+    products=None,
 ):
     c_start, c_through, mode = resolve_compare_bounds(start, through, compare, compare_start, compare_through)
     inc_prod = bool(include_products)
     inc_cmp_prod = bool(inc_prod and include_compare_products)
+    if products is not None:
+        return _compute_range(start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod,
+                              conn=conn, catalog=catalog, refresh=refresh, products=products)
     key = ("range", start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod)
     now_mono = monotonic()
     with _lock:

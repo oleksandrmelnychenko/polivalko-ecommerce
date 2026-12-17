@@ -29,7 +29,7 @@
   cursor: pointer;
   display: inline-flex;
   flex: 0 0 auto;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   gap: 7px;
   height: 36px;
@@ -40,6 +40,16 @@
   padding: 0 12px;
   transition: background-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
   white-space: nowrap;
+}
+
+.app-screen-tab svg,
+.mantine-Tabs-tab svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mantine-Tabs-tab {
+  font-size: 12px;
 }
 
 .app-screen-tab:hover {
@@ -128,7 +138,7 @@
   background: white;
   border: 1px solid var(--mantine-color-gray-2);
   color: var(--mantine-color-gray-8);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   gap: 6px;
   height: 34px;

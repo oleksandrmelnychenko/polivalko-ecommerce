@@ -21,7 +21,8 @@ internal static class GetProductAnalytics
 
     public static async Task<Results<Ok<ProductAnalyticsDto>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         string? source, int? days, string? product, string? search, int? page, DateOnly? end,
-        string? sort, int? pageSize, string? category, string? q,
+        string? sort, int? pageSize, string? category, string? q, string? supplier,
+        [FromServices] BusinessAnalyticsClient suppliers,
         [FromServices] IWebsiteProductSales website, [FromServices] IDnTradeProductSales archive,
         [FromServices] ICatalogReporting catalog, [FromServices] ProductAnalyticsSourceCache cache,
         [FromServices] ProductAnalyticsClient analytics,
@@ -69,6 +70,25 @@ internal static class GetProductAnalytics
         }
 
         var currentEnd = to == yesterday;
+        if (!string.IsNullOrWhiteSpace(supplier))
+        {
+            var ids = await suppliers.SupplierProductsAsync(supplier, to, ct);
+            // The source and its cached report are shared across users. Build a separate projection.
+            var selected = sales with
+            {
+                Rows = sales.Rows.Where(r => r.CatalogProductId is Guid id && ids.Contains(id)).ToArray(),
+                IgnoredDocuments = 0,
+                UnmatchedLines = 0,
+            };
+            var products = await catalog.GetAnalyticsProductsAsync(ids, ct);
+            var inventoryCounts = await catalog.GetSupplierInventoryAsync(ids, ct);
+            var scoped = await analytics.BuildAsync(new ProductAnalyticsRequest(
+                source, from, to, previousFrom, currentEnd, product, search, pageNumber, selected, products,
+                inventoryCounts, sort, pageSize, category), ct);
+            if (scoped is null) return ServiceUnavailable();
+            return TypedResults.Ok(scoped);
+        }
+
         if (cache.TryGetReport(sales, source, from, to, currentEnd, product, search, pageNumber, sort, pageSize, category, out var cachedReport)
             && cachedReport is not null)
         {

@@ -56,6 +56,10 @@ from .customer_recommendations import clear_cache as clear_recommendations_cache
 from .recommendation_results import recommendation_results
 
 from .forecast import VERSION, build_models
+from . import suppliers
+from .reports import window
+from .yoy_tree import supplier_cutoff
+from .winter import season_bounds
 from .register import KYIV
 from .reports import DOCUMENT_SORTS, FORECAST_SORTS, REPORT_SORTS, clear_cache as clear_reports_cache, documents, forecasts, policy_key, report
 from .source import hosted, read_register
@@ -132,6 +136,7 @@ def _sqlstate(exc):
 
 
 def clear_caches():
+    suppliers.clear_cache()
     clear_dashboard_cache()
     clear_stock_cache()
     clear_profit_cache()
@@ -562,6 +567,12 @@ def dispatch(env):
                     "Buyer geography turnover checked (year=%s, source=%s, ledger=%s)",
                     year, source, "matched" if turnover == totals["documentNet"] else "differences")
         return 200, {"year": year, "status": result}
+    if route == ("GET", "/supplier-products"):
+        args = _parse_query(env, max_fields=2)
+        if set(args) != {"supplier", "to"}:
+            raise ValueError("Виберіть дату та постачальника")
+        through = min(date.fromisoformat(args["to"]), now().date())
+        return 200, sorted(suppliers.selected_products(args["supplier"], through).ids)
     if route == ("GET", "/status"):
         return 200, dict(service.status, policiesWritable=not hosted())
     if route == ("POST", "/refresh"):
@@ -590,11 +601,15 @@ def dispatch(env):
         today = now().date()
         try:
             if route[1] == "/winter":
-                if set(args) - {"year", "refresh"}:
+                if set(args) - {"year", "refresh", "supplier"}:
                     raise ValueError("Перевірте параметри зимового звіту")
                 refresh_winter = _parse_refresh(args)
                 default_year = today.year if today.month >= 11 else today.year - 1
                 year = _strict_int(args.get("year"), default_year, min_value=2000, max_value=today.year)
+                if "supplier" in args:
+                    _, last = season_bounds(year, today)
+                    products = suppliers.selected_products(args["supplier"], last, refresh_winter)
+                    return 200, winter(year, today, refresh=refresh_winter, products=products)
                 return 200, winter(year, today, refresh=refresh_winter)
             if set(args) - {"partner", "focus", "method"}:
                 raise ValueError("Перевірте параметри чернетки пропозиції")
@@ -615,10 +630,23 @@ def dispatch(env):
     }
     if route[0] != "GET" or route[1] not in (*handlers, "/forecast"):
         return 404, {"title": "Операцію не знайдено"}
-    q = _parse_query(env, max_fields=25)
+    q = _parse_query(env, max_fields=26)
+    supplier = None
+    if route[1] != "/documents" or q.get("analysis") in (None, "dashboard", "markets", "stock-turnover", "product-profit"):
+        supplier = q.pop("supplier", None)
+        if supplier and len(supplier) > 160:
+            raise ValueError("Задовгий фільтр постачальника")
     if route[1] == "/documents" and "analysis" in q:
         analysis = q["analysis"]
         refresh = _parse_refresh(q)
+        if analysis == "suppliers":
+            if set(q) - {"analysis", "refresh", "to"}:
+                raise ValueError("Перевірте параметри списку постачальників")
+            today = now().date()
+            through = min(date.fromisoformat(q["to"]), today) if "to" in q else today
+            if through.year < 1900:
+                raise ValueError("Перевірте кінцеву дату")
+            return 200, suppliers.supplier_index(through, refresh)[0]
         if analysis == "recommendation-results":
             if set(q) - {"analysis", "refresh"}:
                 raise ValueError("Звіт охоплює 7, 30 і 90 днів")
@@ -673,6 +701,8 @@ def dispatch(env):
                 kwargs = {"page_size": page_size} if page_size is not None else {}
                 if refresh:
                     kwargs["refresh"] = True
+                if supplier:
+                    kwargs["supplier"] = supplier
                 return 200, profit_page(now().date(), page_num, sort, search, account, code, **kwargs)
             except Exception as exc:
                 logger.error("Product gross profit report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
@@ -741,6 +771,8 @@ def dispatch(env):
                     kwargs["category"] = category
                 if page_size is not None:
                     kwargs["page_size"] = page_size
+                if supplier:
+                    kwargs["supplier"] = supplier
                 return 200, stock_page(
                     now().date(), days, page_num, stock, search, cover_days, sort, seasonal_raw == "1", **kwargs
                 )
@@ -766,7 +798,7 @@ def dispatch(env):
                 or "compareTo" in q
             )
             try:
-                if has_custom_range or has_compare_override:
+                if supplier or has_custom_range or has_compare_override:
                     if has_custom_range:
                         if "from" not in q or "to" not in q:
                             raise ValueError("Вкажіть початкову і кінцеву дати")
@@ -774,7 +806,7 @@ def dispatch(env):
                         end_day = date.fromisoformat(q["to"])
                     else:
                         days = _strict_int(q.get("days"), 30, min_value=1, max_value=366)
-                        if not include_products and compare_mode == "previous" and not compare_products and not refresh and days in (7, 30, 90):
+                        if not supplier and not include_products and compare_mode == "previous" and not compare_products and not refresh and days in (7, 30, 90):
                             warm = cached_dashboard(today, days)
                             if warm is not None:
                                 return 200, summary_only(warm)
@@ -799,6 +831,7 @@ def dispatch(env):
                         include_compare_products=compare_products,
                         include_products=include_products,
                         refresh=refresh,
+                        **({"products": suppliers.selected_products(supplier, end_day, refresh)} if supplier else {}),
                     )
                 days = _strict_int(q.get("days"), 30)
                 if days not in (7, 30, 90):
@@ -843,6 +876,8 @@ def dispatch(env):
                     kwargs["region"] = region
                 if refresh:
                     kwargs["refresh"] = True
+                if supplier:
+                    kwargs["products"] = suppliers.selected_products(supplier, min(date(year, 12, 31), today), refresh)
                 return 200, markets(year, today, page_num, search, **kwargs)
             except Exception as exc:
                 logger.error("Buyer geography unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
@@ -857,7 +892,11 @@ def dispatch(env):
             raise ValueError("Виберіть період прогнозу: 3, 6 або 12 місяців")
         today = now().date()
         try:
-            history, latest = history_for(today, refresh=True) if refresh else history_for(today)
+            if supplier:
+                from .turnover import read_history
+                history, latest = read_history(today, suppliers.selected_products(supplier, today, refresh))
+            else:
+                history, latest = history_for(today, refresh=True) if refresh else history_for(today)
             return 200, forecast_months(history, latest, today, horizon)
         except Exception as exc:
             logger.error("Turnover forecast unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
@@ -870,6 +909,10 @@ def dispatch(env):
         today = now().date()
         year = _strict_int(q["year"], min_value=1900, max_value=today.year)
         try:
+            if supplier:
+                from .invoices import read_year
+                products = suppliers.selected_products(supplier, min(date(year, 12, 31), today), refresh_year)
+                return 200, read_year(year, today, products)
             return 200, report_year(year, today, refresh=refresh_year)
         except Exception as exc:
             logger.error("Production invoice reconciliation failed (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
@@ -910,6 +953,10 @@ def dispatch(env):
         _parse_page_size(q)
         _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
     elif route[1] in ("/yoy", "/yoy-products", "/yoy-product-months", "/yoy-category-months"):
+        if supplier and route[1].endswith("-months"):
+            q_window = {name: q.pop(name) for name in ("window", "quarter", "fromMonth", "toMonth") if name in q}
+        else:
+            q_window = {}
         allowed_map = {
             "/yoy": _YOY_TREE_PARAMS,
             "/yoy-products": _YOY_PRODUCTS_PARAMS,
@@ -918,6 +965,7 @@ def dispatch(env):
         }
         if set(q) - allowed_map[route[1]]:
             raise ValueError("Перевірте параметри динаміки рік до року")
+        q.update(q_window)
         validate_yoy_query(route[1], q)
         if route[1] == "/yoy-products":
             _parse_page_size(q)
@@ -935,7 +983,15 @@ def dispatch(env):
     if not snapshot or (route[1] == "/forecast" and hosted() and not snapshot.get("modelsReady")):
         return 503, {"title": service.status.get("error") or "Триває перше завантаження облікових даних"}
     if route[1] == "/forecast":
+        if supplier:
+            products = suppliers.selected_products(supplier, date.fromisoformat(snapshot["asOf"]), refresh)
+            snapshot = products.snapshot(snapshot)
+            if q.get("kind") == "category":
+                snapshot["models"] = build_models(snapshot, snapshot)
         return 200, forecasts(snapshot, q, service.policies, now().date())
+    if supplier:
+        through = supplier_cutoff(snapshot, q) if route[1].startswith("/yoy") else window(snapshot, q)[1]
+        snapshot = suppliers.selected_products(supplier, through, refresh).snapshot(snapshot)
     return 200, handlers[route[1]](snapshot, q)
 
 

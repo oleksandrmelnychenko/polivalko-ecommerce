@@ -297,18 +297,31 @@ def cash_issue(row):
                 inRegister=True, receipt=True, reason=". ".join(reasons))
 
 
-def read_year(year, through=None):
+def read_year(year, through=None, products=None):
     last = min(through or date(year, 12, 31), date(year, 12, 31))
     start, end = date(year, 1, 1), last + timedelta(days=1)
     with production() as conn:
         headers = conn.execute(HEADERS, (start, end)).fetchall()
         native = conn.execute(NATIVE_LINES, (start, end)).fetchall()
         archive = archived_rows(conn, ARCHIVE_LINES, (start, last), limit=3000)
-        report = compare(year, headers, chain(archive, native), last)
-        add_cash(report, conn.execute(CASH_MONTHS, (start, end)))
+        documents = chain(archive, native)
+        cash_months, cash_issues, cash_args = CASH_MONTHS, CASH_ISSUES, (start, end)
+        if products is not None:
+            # Reconciliation compares complete documents. Restrict both sides to the same IDs.
+            from .suppliers import MATCHING_LINES, line_params
+            documents = [d for d in documents if products.selected_lines(
+                {"account": d["account"], "lines": d.get("products")})]
+            doc_ids = {d["id"] for d in documents}
+            headers = [d for d in headers if d["id"] in doc_ids]
+            join = "FROM accounting.documents d"
+            cash_months = CASH_MONTHS.replace(join, join + MATCHING_LINES)
+            cash_issues = CASH_ISSUES.replace(join, join + MATCHING_LINES)
+            cash_args = line_params(products) + cash_args
+        report = compare(year, headers, documents, last)
+        add_cash(report, conn.execute(cash_months, cash_args))
         # Listing repeats the pass over the archived bodies, so it runs only when the monthly count found something.
         found = report["total"]["cashDiscrepancies"]
-        report["cashIssues"] = [cash_issue(r) for r in conn.execute(CASH_ISSUES, (start, end))] if found else []
+        report["cashIssues"] = [cash_issue(r) for r in conn.execute(cash_issues, cash_args)] if found else []
     return dict(report, through=str(last), months=report["months"][:last.month])
 
 

@@ -1,0 +1,25 @@
+.supplier-filter {
+  flex: 1 1 174px;
+  min-width: min(158px, 100%);
+  max-width: 100%;
+}
+
+.supplier-filter > button {
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+  color: var(--mantine-color-red-8);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.supplier-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  color: var(--mantine-color-gray-7);
+  font-size: 12px;
+}
+
+.supplier-filter-row .supplier-filter { max-width: min(300px, 100%); }

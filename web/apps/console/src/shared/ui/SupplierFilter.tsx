@@ -1,0 +1,54 @@
+import { Select } from '@mantine/core'
+import { useSearchParams } from 'react-router-dom'
+import { readBusiness } from '@/shared/api/readBusiness'
+import { useApiQuery } from '@/shared/api/useApiQuery'
+import './supplier-filter.css'
+
+type Option = { value: string; label: string }
+
+export function SupplierFilter({ through, onChange, compact = false }: {
+  through?: string
+  onChange?: (supplier: string) => void
+  compact?: boolean
+}) {
+  const [params, setParams] = useSearchParams()
+  const supplier = params.get('supplier') ?? ''
+  const query = new URLSearchParams({ analysis: 'suppliers' })
+  if (through) query.set('to', through)
+  const options = useApiQuery('report-suppliers:' + query,
+    signal => readBusiness<Option[]>('documents', query.toString(), signal),
+    { staleTime: 300_000 })
+
+  function change(value: string | null) {
+    if (onChange) return onChange(value ?? '')
+    setParams(current => {
+      const next = new URLSearchParams(current)
+      if (value) next.set('supplier', value)
+      else next.delete('supplier')
+      for (const key of ['page', 'partnerPage', 'product']) next.delete(key)
+      return next
+    }, { replace: true, preventScrollReset: true })
+  }
+
+  const failed = options.status === 'error' || options.status === 'forbidden'
+  const data = options.data ?? []
+  const unavailable = supplier && !data.some(item => item.value === supplier)
+  return (
+    <div className="supplier-filter">
+      <Select
+        label={compact ? undefined : 'Постачальник'}
+        aria-label="Постачальник"
+        title={data.find(item => item.value === supplier)?.label ?? 'За останнім надходженням товару на кінець періоду'}
+        size={compact ? 'xs' : 'sm'}
+        placeholder={options.isLoading ? 'Завантаження…' : compact ? 'Усі постачальники' : 'Усі'}
+        searchable clearable
+        clearButtonProps={{ 'aria-label': 'Скинути постачальника', 'aria-hidden': false, tabIndex: 0 }}
+        value={supplier || null}
+        data={unavailable ? [{ value: supplier, label: options.isLoading ? 'Завантаження…' : failed ? 'Список недоступний' : 'Немає надходжень за вибором' }, ...data] : data}
+        nothingFoundMessage="Постачальників не знайдено"
+        onChange={change}
+      />
+      {failed && <button type="button" onClick={options.reload}>Повторити завантаження постачальників</button>}
+    </div>
+  )
+}

@@ -105,7 +105,7 @@ def _snapshot_signature(snapshot):
     models = snapshot.get("models") or ()
     cats = snapshot.get("categories") or {}
     return (
-        id(snapshot),
+        snapshot.get("supplierProducts", id(snapshot)),
         snapshot.get("asOf"),
         snapshot.get("updated"),
         len(facts),
@@ -224,7 +224,7 @@ def _snapshot_meta(snapshot):
 
     report_options = {
         **dimension_options(snapshot, chain(facts, models)),
-        "years": sorted(years_set, reverse=True),
+        "years": sorted(snapshot.get("sourceYears", years_set), reverse=True),
     }
     forecast_options = dimension_options(snapshot, models)
     as_of_month = (snapshot.get("asOf") or "")[:7]

@@ -97,7 +97,7 @@ def clear_cache():
         _cached = None
 
 
-def profit_page(today, page, sort, search, account="", code="", page_size=DEFAULT_PAGE_SIZE, refresh=False):
+def profit_page(today, page, sort, search, account="", code="", page_size=DEFAULT_PAGE_SIZE, refresh=False, supplier=None):
     global _cached
     with _lock:
         cached = None if refresh else _cached
@@ -112,6 +112,14 @@ def profit_page(today, page, sort, search, account="", code="", page_size=DEFAUL
     if not report:
         return {"available": False}
     products = report["products"]
+    if supplier:
+        from .suppliers import selected_products
+        scope = selected_products(supplier, date.fromisoformat(report["through"]), refresh)
+        products = [p for p in products if scope.matches(report["account"], None, p["code"])]
+        net = sum((p["net"] for p in products), Decimal(0))
+        products = [dict(p, share=p["net"] / net if net > 0 else None) for p in products]
+        report = dict(report, net=net, profit=sum(p["profit"] for p in products),
+                      lossCount=sum(p["profit"] < 0 for p in products))
     account_clean = (account or "").strip().casefold()
     code_clean = (code or "").strip().casefold()
     report_account = str(report.get("account") or "").strip().casefold()

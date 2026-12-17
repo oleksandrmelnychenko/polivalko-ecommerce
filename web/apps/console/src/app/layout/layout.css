@@ -602,9 +602,9 @@
   border-radius: 8px;
   color: var(--mantine-color-gray-8);
   display: flex;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
-  gap: 10px;
+  gap: 8px;
   min-height: 42px;
   padding: 0 10px;
   text-decoration: none;
@@ -612,6 +612,8 @@
 
 .console-mobile-link > svg {
   flex: none;
+  width: 15px;
+  height: 15px;
 }
 
 .console-mobile-link > span:first-of-type {

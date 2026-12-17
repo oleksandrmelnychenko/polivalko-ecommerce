@@ -53,7 +53,7 @@ function formatShare(value: number) {
   return percent.format(value)
 }
 
-type StockTurnoverProps = { days: number; purchasesOpen: boolean; openPurchases: () => void; closePurchases: () => void }
+type StockTurnoverProps = { supplier?: string; days: number; purchasesOpen: boolean; openPurchases: () => void; closePurchases: () => void }
 
 export const StockTurnover = memo(function StockTurnover(props: StockTurnoverProps) {
   const { me } = useAuth()
@@ -61,7 +61,7 @@ export const StockTurnover = memo(function StockTurnover(props: StockTurnoverPro
   return accountKey ? <StockReport key={accountKey} account={accountKey} {...props} /> : null
 })
 
-function StockReport({ days, account, purchasesOpen, openPurchases, closePurchases }: StockTurnoverProps & { account: string }) {
+function StockReport({ supplier, days, account, purchasesOpen, openPurchases, closePurchases }: StockTurnoverProps & { account: string }) {
   const documentOpen = useContext(DocumentOverlayContext)
   const basket = useSupplierBasket(account)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -90,6 +90,7 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
     days: String(days), page: String(filters.pageDays === days ? filters.page : 1), stock: filters.stock, search: filters.search,
     coverDays: filters.cover, sort: filters.sort,
   })
+  if (supplier) params.set('supplier', supplier)
   if (filters.seasonal) params.set('seasonal', '1')
   const query = useApiQuery(
     'stock-turnover?' + params,
@@ -127,7 +128,7 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
         <span className="dash-with-info">Оборот товарів із малим залишком (до {numberFormat.format(report.threshold)} од.)
           <CalculationInfo title="Які товари враховано в обороті">
             <p>Оборот охоплює всі товари, яких залишилося до {numberFormat.format(report.threshold)} од. після резервів (незалежно від обраного фільтра).</p>
-            {report.share != null && <p>Частка від загального чистого обороту за період · {formatPrice(report.periodNet)}.</p>}
+            {report.share != null && <p>Частка від загального чистого обсягу продажів за період · {formatPrice(report.periodNet)}.</p>}
           </CalculationInfo>
         </span>
         <div className="dash-product-summary-value"><strong>{report.net != null ? formatPrice(report.net) : 'Оборот невідомий'}</strong>
@@ -306,7 +307,7 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
                                 {item.season && item.season.factor !== 1 && item.dailyRate != null && item.dailyRate > 0 && <div><dt>Прогноз продажів на день (з сезоном)</dt>
                                   <dd>{numberFormat.format(item.dailyRate * item.season.factor)} {item.unit || 'од.'}</dd></div>}
                                 {item.dailyRate != null && <div><dt>Продажі на день</dt><dd>{item.dailyRate > 0 && item.dailyRate < 0.001 ? '< 0,001' : numberFormat.format(item.dailyRate)} {item.unit || 'од.'}</dd></div>}
-                                <div><dt>Чистий оборот</dt><dd>{item.net == null ? 'Невідомий' : formatPrice(item.net)}</dd></div>
+                                <div><dt>Чистий обсяг продажів</dt><dd>{item.net == null ? 'Невідомий' : formatPrice(item.net)}</dd></div>
                                 <div><dt>Частка обороту</dt><dd>{item.share == null ? '—' : formatShare(item.share)}</dd></div>
                                 {item.dailyRate !== 0 && <div data-margin={item.margin ? (item.margin > 0 ? 'positive' : 'negative') : undefined}>
                                   <dt>Маржа</dt><dd>{item.margin == null ? 'невідома' : formatShare(item.margin)}</dd>

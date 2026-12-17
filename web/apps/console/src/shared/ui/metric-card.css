@@ -15,7 +15,7 @@
   align-items: center;
   color: var(--mantine-color-gray-7);
   display: flex;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 550;
   gap: 6px;
   line-height: 1.25;
@@ -28,9 +28,9 @@
   box-sizing: content-box;
   color: var(--brand-ink);
   flex: none;
-  height: 14px;
-  padding: 5px;
-  width: 14px;
+  height: 12px;
+  padding: 4px;
+  width: 12px;
 }
 
 .metric-label-text {

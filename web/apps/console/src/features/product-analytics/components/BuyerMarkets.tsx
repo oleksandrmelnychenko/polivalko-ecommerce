@@ -37,7 +37,7 @@ const sourceNames: Record<Source, string> = {
 }
 const descriptions: Record<Source, string> = {
   combined: 'Для кожного продажу спочатку враховано місце доставки. Якщо область доставки невідома, використано адресу з картки покупця. Кожен продаж входить до підсумку один раз.',
-  documents: 'Місце доставки з відправлення, накладної або пов’язаного замовлення. Повернення покупців зменшують оборот.',
+  documents: 'Місце доставки з відправлення, накладної або пов’язаного замовлення. Сума повернень зменшує оборот.',
   registered: 'Продажі за областю з картки покупця. Ця адреса може відрізнятися від місця доставки.',
   online: 'Оплачені, відвантажені, готові до видачі та завершені замовлення із сайту. Місце доставки визначає довідник Нової пошти. Сума показана до вирахування повернень.',
 }
@@ -85,7 +85,7 @@ function SettlementMap({ region, metric }: { region: Region; metric: Metric }) {
   return <>
     <ul className="market-stats" aria-label="Показники регіону">
       <MetricTile icon={IconShoppingBag} label="Продажів у регіоні"><strong>{formatValue(region.count)}</strong></MetricTile>
-      <MetricTile icon={IconWallet} label="Чистий оборот у регіоні"><strong>{money.format(region.amount)} грн</strong></MetricTile>
+      <MetricTile icon={IconWallet} label="Чистий обсяг продажів у регіоні"><strong>{money.format(region.amount)} грн</strong></MetricTile>
       <MetricTile icon={IconMapPin} label="Продажів із відомим містом / селом"><strong>{formatValue(known.count)} із {formatValue(region.count)}</strong></MetricTile>
     </ul>
     <div className="ba-market-map ba-locality-map">
@@ -247,13 +247,14 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
 
   const page = Math.max(1, Math.trunc(Number(params.get('partnerPage'))) || 1)
   const args = new URLSearchParams({ analysis: 'markets', year: String(year), page: String(page), search })
+  if (params.get('supplier')) args.set('supplier', params.get('supplier')!)
   const withCarrier = params.get('carrier') === 'nova-poshta'
   if (withCarrier) args.set('carrier', 'nova-poshta')
   if (partnerSort) args.set('sort', `${partnerSort.key}_${partnerSort.dir}`)
   const query = useApiQuery(
     'markets-' + args,
     (signal) => readBusiness<Markets>('documents', args.toString(), signal),
-    { keepPrevious: true, staleTime: 180_000 },
+    { keepPrevious: false, staleTime: 180_000 },
   )
   const failed = query.status === 'error' || query.status === 'forbidden'
   const data = !failed && query.data?.year === year && Boolean(query.data.shipmentLinks?.novaPoshta) === withCarrier ? query.data : undefined
@@ -390,12 +391,12 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
               ><strong>{formatValue(data.unlinked.count)}</strong></MetricTile>
               <MetricTile
                 icon={IconWallet}
-                label="Чистий оборот без покупця"
-                hint="Чистий оборот за чеками й документами без зазначення конкретного покупця."
+                label="Чистий обсяг продажів без покупця"
+                hint="Чистий обсяг продажів за чеками й документами без зазначення конкретного покупця."
               ><strong>{money.format(data.unlinked.amount)} грн</strong></MetricTile>
             </ul>
             {data.excluded > 0 && <p>Виключено документів із непідтвердженою сумою, валютою або статусом: {formatValue(data.excluded)}.</p>}
-            {sortedPartners.length > 0 ? <div className="ba-table" aria-busy={query.isFetching || undefined}><table aria-label="Рейтинг покупців за чистим оборотом"><thead><tr>
+            {sortedPartners.length > 0 ? <div className="ba-table" aria-busy={query.isFetching || undefined}><table aria-label="Рейтинг покупців за чистим обсягом продажів"><thead><tr>
               {PARTNER_SORT_COLS.map(col => {
                 const active = partnerSort?.key === col.key
                 const Icon = active ? (partnerSort.dir === 'asc' ? IconArrowUp : IconArrowDown) : IconArrowsSort

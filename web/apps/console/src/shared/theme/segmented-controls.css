@@ -20,6 +20,7 @@
 }
 
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
+  font-size: 12px;
   background: transparent !important;
   border-radius: var(--app-compact-radius) !important;
 }
@@ -31,6 +32,12 @@
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label[data-active],
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label[data-active] .mantine-SegmentedControl-innerLabel {
   color: var(--mantine-color-white) !important;
+}
+
+.mantine-SegmentedControl-label svg,
+.page-mode-switch button svg {
+  max-width: 14px;
+  max-height: 14px;
 }
 
 .page-mode-switch {
@@ -45,6 +52,7 @@
 
 .page-mode-switch .mantine-Button-root,
 .page-mode-switch .mantine-SegmentedControl-label {
+  font-size: 12px;
   height: 34px;
   padding: 0 clamp(8px, 2vw, 16px);
   border: 0;
@@ -66,7 +74,7 @@
 
 .console-header-page-actions .page-mode-switch .mantine-Button-root,
 .console-header-page-actions .page-mode-switch .mantine-SegmentedControl-label {
-  font-size: 12.5px;
+  font-size: 12px;
   height: 28px;
   min-height: 28px;
   padding-inline: clamp(8px, 1vw, 13px);

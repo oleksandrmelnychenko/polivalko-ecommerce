@@ -34,7 +34,7 @@ const INSIGHT_TYPES: Record<string, string> = {
 export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Props) {
   const [metric, setMetric] = useState('units')
   const { coverage, metrics, selectedProduct } = report
-  const revenueLabel = coverage.returnsAvailable ? 'Чистий оборот' : 'Оборот'
+  const revenueLabel = coverage.returnsAvailable ? 'Чистий обсяг продажів' : 'Оборот'
   // Products are sold in pieces, metres and kilograms, and the source does not say which. Quantities are
   // shown for one product; all products together are measured in money, as the service computes them.
   const allProducts = !selectedProduct
@@ -84,9 +84,9 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
             <small><DemandChange current={metrics.soldUnits} previous={metrics.previousSoldUnits} /> до попереднього періоду</small>
           </div>}
           <div className="pa-metric">
-            <MetricLabel icon={IconReceiptRefund}>Повернення покупців</MetricLabel>
-            <strong>{!coverage.returnsAvailable ? '—' : allProducts ? formatPrice(metrics.returnValue) : formatUnits(metrics.returnedUnits)}</strong>
-            <small>{!coverage.returnsAvailable ? 'Дані про повернення недоступні' : allProducts ? 'Сума повернень за період' : formatPrice(metrics.returnValue)}</small>
+            <MetricLabel icon={IconReceiptRefund}>Сума повернень</MetricLabel>
+            <strong>{!coverage.returnsAvailable ? '—' : formatPrice(metrics.returnValue)}</strong>
+            <small>{!coverage.returnsAvailable ? 'Дані про повернення недоступні' : formatUnits(metrics.returnedUnits) + ' од.'}</small>
           </div>
           <div className="pa-metric">
             <MetricLabel icon={IconPackage}>{selectedProduct ? 'Залишок на сайті' : 'Товари з продажами'}</MetricLabel>

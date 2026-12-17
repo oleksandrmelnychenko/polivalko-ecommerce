@@ -1,3 +1,4 @@
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { DOCUMENTS_PATH, DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
@@ -134,20 +135,20 @@ const formatHryvnia = (v: number) => `${fmt(v)} ₴`
 const kpiDefinitions = [
   {
     key: 'gross',
-    title: 'Оборот до повернень',
+    title: 'Валовий обсяг продажів',
     hint: 'Усі проведені накладні та чеки за період до вирахування повернень.',
     icon: IconWallet,
   },
   {
     key: 'returns',
-    title: 'Повернення покупців',
+    title: 'Сума повернень',
     hint: 'Сума проведених повернень покупців за вибраний період.',
     icon: IconReceiptRefund,
   },
   {
     key: 'net',
-    title: 'Чистий оборот',
-    hint: 'Продажі мінус повернення покупців. Це оборот, а не чистий прибуток.',
+    title: 'Чистий обсяг продажів',
+    hint: 'Валовий обсяг продажів за вирахуванням суми повернень.',
     icon: IconCoins,
   },
   {
@@ -201,8 +202,8 @@ export function BusinessAnalyticsPage() {
   const period = new URLSearchParams()
   const sharedReportKeys =
     tab === 'overview'
-      ? ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit']
-      : ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'search', 'sort']
+      ? ['from', 'to', 'org', 'store', 'supplier', 'category', 'categoryId', 'product', 'pageSize', 'limit']
+      : ['from', 'to', 'org', 'store', 'supplier', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'search', 'sort']
   for (const name of sharedReportKeys) {
     const value = params.get(name)
     if (value) period.set(name, value)
@@ -213,7 +214,7 @@ export function BusinessAnalyticsPage() {
   const rawForecastSort = (params.get('sort') ?? '').trim().toLowerCase()
   const forecastSort = rawForecastSort && FORECAST_SORTS.has(rawForecastSort) ? rawForecastSort : ''
   const forecastParams = new URLSearchParams()
-  for (const name of ['kind', 'org', 'store', 'category', 'categoryId', 'product', 'page', 'pageSize', 'limit', 'search']) {
+  for (const name of ['kind', 'org', 'store', 'supplier', 'category', 'categoryId', 'product', 'page', 'pageSize', 'limit', 'search']) {
     const value = params.get(name)
     if (value) forecastParams.set(name, value)
   }
@@ -234,7 +235,7 @@ export function BusinessAnalyticsPage() {
     `ba-report:${reportKey}|${todayKey}`,
     (signal) => readBusiness<BusinessReport>('report', reportKey, signal),
     {
-      keepPrevious: true,
+      keepPrevious: false,
       enabled: usesReport && tab !== 'demand',
       staleTime: 180_000,
     },
@@ -245,7 +246,7 @@ export function BusinessAnalyticsPage() {
     (signal) => readBusiness<Projection>('forecast', forecastKey, signal),
     {
       enabled: tab === 'demand',
-      keepPrevious: true,
+      keepPrevious: false,
       staleTime: 180_000,
     },
   )
@@ -310,16 +311,16 @@ export function BusinessAnalyticsPage() {
   const currentTo = params.get('to') ?? r?.end ?? ''
   const filterKeys =
     tab === 'demand'
-      ? ['org', 'store', 'category', 'product', 'search', 'sort']
+      ? ['org', 'store', 'supplier', 'category', 'product', 'search', 'sort']
       : tab === 'overview'
-        ? ['from', 'to', 'org', 'store', 'category', 'product']
-        : ['from', 'to', 'org', 'store', 'category', 'product', 'search', 'sort']
+        ? ['from', 'to', 'org', 'store', 'supplier', 'category', 'product']
+        : ['from', 'to', 'org', 'store', 'supplier', 'category', 'product', 'search', 'sort']
   const hasActiveFilters = filterKeys.some((key) => params.has(key))
   const resetAllFilters = () =>
     update(
       tab === 'demand'
-        ? { org: '', store: '', category: '', product: '', search: '', sort: '' }
-        : { from: '', to: '', org: '', store: '', category: '', product: '', search: '', sort: '' },
+        ? { org: '', store: '', supplier: '', category: '', product: '', search: '', sort: '' }
+        : { from: '', to: '', org: '', store: '', supplier: '', category: '', product: '', search: '', sort: '' },
     )
   const optionLabels = useMemo(() => {
     const opts = view?.options
@@ -448,6 +449,12 @@ export function BusinessAnalyticsPage() {
               </button>
             ))}
           </div>
+          {canViewAccounting && (['offers', 'forecast'].includes(tab) || (usesReport && !view && !query.isFetching)) && (
+            <div className="supplier-filter-row">
+              <SupplierFilter through={tab === 'forecast' ? undefined : params.get('to') ?? undefined} compact />
+              {params.has('supplier') && tab === 'offers' && 'Враховано відвантажені позиції цього постачальника.'}
+            </div>
+          )}
           <Suspense fallback={tabFallback}>
             {tab === 'yoy' &&
               (canViewYoy ? (
@@ -553,6 +560,8 @@ export function BusinessAnalyticsPage() {
                     onChange={(val) => update({ [k]: val ?? '', product: '' })}
                   />
                 ))}
+                {canViewAccounting && <SupplierFilter through={tab === 'demand' ? f?.asOf : currentTo}
+                  onChange={supplier => update({ supplier, product: '' })} />}
                 {tab !== 'overview' && !assortment && (
                   <ProductSearch key={tab} value={params.get('search') ?? ''} onSearch={(search) => update({ search })} />
                 )}
@@ -593,7 +602,7 @@ export function BusinessAnalyticsPage() {
                       aria-label="Показник графіка"
                       value={metric}
                       data={[
-                        { value: 'net', label: 'Чистий оборот' },
+                        { value: 'net', label: 'Чистий обсяг продажів' },
                         { value: 'profit', label: 'Валовий прибуток' },
                       ]}
                       onChange={(v) => setMetric(v === 'profit' ? 'profit' : 'net')}
@@ -604,7 +613,7 @@ export function BusinessAnalyticsPage() {
                       format={formatHryvnia}
                       points={overviewChartPoints}
                     />
-                    <Grid headings={['Місяць', 'Чистий оборот, грн', 'Минулий рік, грн', 'Зміна, грн', 'Валовий прибуток, грн', 'Із собівартістю, %']}>
+                    <Grid headings={['Місяць', 'Чистий обсяг продажів, грн', 'Минулий рік, грн', 'Зміна, грн', 'Валовий прибуток, грн', 'Із собівартістю, %']}>
                       {r.months.map((m) => (
                         <tr key={m.month}>
                           <td>{m.month}</td>
@@ -620,7 +629,7 @@ export function BusinessAnalyticsPage() {
                   <div className="ba-pair">
                     {(['category', 'store'] as const).map((k, i) => (
                       <AnalyticsCard key={k} title={<MetricLabel icon={i ? IconBuildingWarehouse : IconCategory}>{i ? 'Продажі за складами' : 'Продажі за категоріями'}</MetricLabel>}>
-                        {r.contributions[k].length === 0 ? <p role="status">За вибраний період продажів немає.</p> : <Grid headings={[i ? 'Склад' : 'Категорія', 'Чистий оборот, грн', 'Документів']}>
+                        {r.contributions[k].length === 0 ? <p role="status">За вибраний період продажів немає.</p> : <Grid headings={[i ? 'Склад' : 'Категорія', 'Чистий обсяг продажів, грн', 'Документів']}>
                           {r.contributions[k].map((v) => (
                             <tr
                               key={v.id}
@@ -645,7 +654,7 @@ export function BusinessAnalyticsPage() {
                     title={<MetricLabel icon={IconFileInvoice}>Історія та повнота документів</MetricLabel>}
                     description="Кількість місяців із документами за всю історію вибраних товарів і складів. Якщо в окремих місяцях бракує даних, це впливає на підсумки й прогноз."
                   >
-                    <Grid headings={['Рік', 'Склад', 'Чистий оборот, грн', 'Місяці з даними', 'Документів', 'Із розбіжностями']}>
+                    <Grid headings={['Рік', 'Склад', 'Чистий обсяг продажів, грн', 'Місяці з даними', 'Документів', 'Із розбіжностями']}>
                       {r.coverage.map((x) => (
                         <tr key={x.year + x.store}>
                           <td>{x.year}</td>
