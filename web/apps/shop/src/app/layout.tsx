@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { GoogleAnalytics, MicrosoftClarity, MetaPixel } from "@/features/analytics";
+import { ConsentPlacement, GoogleAnalytics, MicrosoftClarity, MetaPixel } from "@/features/analytics";
 import { defaultOpenGraph, SITE_NAME, siteUrl } from "@/features/seo";
 import { getSeller } from "@/features/content/server";
 import "./globals.css";
@@ -40,8 +40,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <a href="#main" className="skip-link">
           Перейти до вмісту
         </a>
-        {children}
-        <Suspense fallback={null}><Marketing /></Suspense>
+        <ConsentPlacement>
+          {children}
+          <Suspense fallback={null}><Marketing /></Suspense>
+        </ConsentPlacement>
         <Suspense fallback={null}>
           <GoogleAnalytics />
           <MicrosoftClarity />

@@ -21,6 +21,7 @@
 .meta-choice button[aria-pressed="true"] { outline: 2px solid currentColor; }
 .meta-choice--settings { position: static; margin-block: 1rem; }
 
+.product-consent { display: contents; }
 .meta-choice__short { display: none; }
 @media (max-width: 40rem) {
   .meta-choice:not(.meta-choice--settings) {
@@ -30,6 +31,13 @@
     z-index: 311;
     font-size: 13px;
     line-height: 1.35;
+  }
+  .product-consent .meta-choice:not(.meta-choice--settings) {
+    position: static;
+    z-index: auto;
+    max-height: none;
+    width: 100%;
+    box-shadow: none;
   }
   .meta-choice:not(.meta-choice--settings) .meta-choice__short { display: inline; }
   .meta-choice:not(.meta-choice--settings) .meta-choice__full { display: none; }

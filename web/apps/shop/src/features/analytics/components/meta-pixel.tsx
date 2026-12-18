@@ -2,9 +2,29 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { pixelAllowed, setPixel } from "../lib/meta-pixel";
 import "./meta-pixel.css";
+
+// A product may stream in after the consent check. Register its placement on mount
+// and release it on navigation without restarting the pixel or duplicating the prompt.
+const ConsentTarget = createContext<HTMLDivElement | null>(null);
+const RegisterTarget = createContext<((node: HTMLDivElement | null) => void) | null>(null);
+
+export function ConsentPlacement({ children }: { children: ReactNode }) {
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  return (
+    <RegisterTarget value={setTarget}>
+      <ConsentTarget value={target}>{children}</ConsentTarget>
+    </RegisterTarget>
+  );
+}
+
+export function ProductConsentSlot() {
+  const register = useContext(RegisterTarget);
+  return <div className="product-consent" ref={register} />;
+}
 
 const KEY = "pv-meta-consent-v2";
 function subscribe(update: () => void) {
@@ -17,6 +37,7 @@ function subscribe(update: () => void) {
 }
 
 export function MetaPixel({ id }: { id: string }) {
+  const target = useContext(ConsentTarget);
   const path = usePathname();
   const query = useSearchParams().toString();
   const key = KEY + "-" + id;
@@ -37,7 +58,7 @@ export function MetaPixel({ id }: { id: string }) {
   }
 
   if (!choice || (choice !== "ask" && path !== "/privacy")) return null;
-  return (
+  const prompt = (
     <aside className={choice === "ask" ? "meta-choice" : "meta-choice meta-choice--settings"} aria-label="Рекламні cookies">
       <p>
         <span className="meta-choice__short">Дозволити Meta Pixel і передачу покупок із сервера для реклами? <Link href="/privacy">Деталі</Link></span>
@@ -49,4 +70,5 @@ export function MetaPixel({ id }: { id: string }) {
       </div>
     </aside>
   );
+  return target && path.startsWith("/product/") ? createPortal(prompt, target) : prompt;
 }

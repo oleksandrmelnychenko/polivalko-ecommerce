@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProductConsentSlot } from "@/features/analytics";
 import { BuyForm } from "@/features/cart";
 import { canBuy, hasPrice, PRICE_ON_REQUEST } from "@/shared/lib/price";
 import { LiveAvailability } from "@/shared/ui/live-availability";
@@ -75,6 +76,7 @@ export function ProductBuybox({ product, discount }: { product: ProductDetails; 
           </section>
         )}
         {priced ? <BuyForm product={cartProduct} inStock={buyable} actionsClassName="buybox__actions" aside={tools} /> : tools}
+        <ProductConsentSlot />
       </div>
     </div>
   );
