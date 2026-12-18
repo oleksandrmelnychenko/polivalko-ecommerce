@@ -62,6 +62,12 @@ const statusNotes: Record<string, string> = {
   'season-review': 'Перевірити перед сезоном (був попит торік)',
 }
 
+function purchaseAmount(item: SupplierStockSummary) {
+  if (!item.buyCount) return '—'
+  if (item.unpriced === item.buyCount) return 'Без ціни'
+  return (item.unpriced ? 'від ' : '') + formatPrice(item.buyAmount)
+}
+
 function stockBadge(item: SupplierStockProduct) {
   if (item.available <= 0) return <TableChip tone="danger" value="Немає · 0" />
   if (item.stockDays != null) {
@@ -277,16 +283,16 @@ function SuppliersWorkspace({ account }: { account: string }) {
             <aside className="sup-list-panel" aria-label="Список постачальників">
               <div className="sup-panel-head">
                 <TextInput
-                  size="sm"
+                  size="xs"
                   radius="xl"
-                  leftSection={<IconSearch size={16} />}
+                  leftSection={<IconSearch size={14} />}
                   rightSection={
                     search.text ? (
                       <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} />
                     ) : null
                   }
-                  placeholder="Постачальник, товар або артикул"
-                  aria-label="Пошук постачальника або товару"
+                  placeholder="Назва або артикул"
+                  aria-label="Пошук за постачальником, товаром або артикулом"
                   value={search.text}
                   onChange={(e) => search.changeText(e.currentTarget.value)}
                   onKeyDown={(e) => {
@@ -295,43 +301,46 @@ function SuppliersWorkspace({ account }: { account: string }) {
                 />
               </div>
               {report.suppliers.length > 0 ? (
-                <ul className="sup-list">
-                  {report.suppliers.map((item) => {
-                    const active = item.id === report.selectedSupplier
-                    const titleText = item.name || 'Без постачальника'
-                    const tooltip = [
-                      titleText,
-                      `Товарів: ${numberFormat.format(item.productCount)} (у наявності ${numberFormat.format(item.inStockCount)})`,
-                      item.lastReceiptDay ? `Остання поставка: ${dateLabel(item.lastReceiptDay)}` : null,
-                    ].filter(Boolean).join(' · ')
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          className={`sup-item${active ? ' is-active' : ''}`}
-                          aria-current={active ? 'true' : undefined}
-                          title={tooltip}
-                          onClick={() => update({ supplier: item.id, page: null })}
-                        >
-                          <div className="sup-item-head">
-                            <strong>{titleText}</strong>
-                            <span className="sup-item-sales">{formatPrice(item.periodNet)}</span>
-                          </div>
-                          <div className="sup-item-meta">
-                            <span>{numberFormat.format(item.productCount)} тов.</span>
-                            {item.lowCount > 0 && <span className="is-warn">Мало {numberFormat.format(item.lowCount)}</span>}
-                            {item.outCount > 0 && <span className="is-danger">Немає {numberFormat.format(item.outCount)}</span>}
-                            {item.buyCount > 0 && (
-                              <span className="sup-item-buy">
-                                <TableChip tone="success" value={`+${numberFormat.format(item.buyCount)} · ${formatPrice(item.buyAmount)}`} />
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
+                <div className="sup-list-scroll">
+                  <div className="sup-list-head" aria-hidden="true">
+                    <span>Постачальник</span>
+                    <span>До закупівлі</span>
+                  </div>
+                  <ul className="sup-list">
+                    {report.suppliers.map((item) => {
+                      const active = item.id === report.selectedSupplier
+                      const name = item.name || 'Без постачальника'
+                      const amount = purchaseAmount(item)
+                      const purchase = item.buyCount
+                        ? `До закупівлі · ${numberFormat.format(item.buyCount)} поз. (${amount})`
+                        : 'Немає рекомендацій до закупівлі'
+                      const tooltip = [
+                        name,
+                        purchase,
+                        item.unpriced ? `Без ціни · ${numberFormat.format(item.unpriced)} поз.` : null,
+                        `Продажі за ${report.days} дн. · ${formatPrice(item.periodNet)}`,
+                        `Товарів ${numberFormat.format(item.productCount)} · У наявності ${numberFormat.format(item.inStockCount)}`,
+                        `Мало ${numberFormat.format(item.lowCount)} · Немає ${numberFormat.format(item.outCount)}`,
+                        item.lastReceiptDay ? `Остання поставка · ${dateLabel(item.lastReceiptDay)}` : null,
+                      ].filter(Boolean).join('\n')
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            className={`sup-item${active ? ' is-active' : ''}`}
+                            aria-current={active ? 'true' : undefined}
+                            aria-label={`${name}. ${purchase}`}
+                            title={tooltip}
+                            onClick={() => update({ supplier: item.id, page: null })}
+                          >
+                            <span className="sup-item-name">{name}</span>
+                            <span className="sup-item-amount">{amount}</span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
               ) : (
                 <PageState kind="empty" title="За цим запитом постачальників не знайдено" />
               )}
@@ -348,7 +357,8 @@ function SuppliersWorkspace({ account }: { account: string }) {
                         <span>Продажі клієнтам ({days} дн.) · {formatPrice(activeSupplier.periodNet)}</span>
                         {activeSupplier.buyCount > 0 && (
                           <span>
-                            До закупівлі · <b>{numberFormat.format(activeSupplier.buyCount)} поз.</b> ({formatPrice(activeSupplier.buyAmount)})
+                            До закупівлі · <b>{numberFormat.format(activeSupplier.buyCount)} поз.</b> ({purchaseAmount(activeSupplier)})
+                            {activeSupplier.unpriced > 0 && ` · без ціни ${numberFormat.format(activeSupplier.unpriced)} поз.`}
                           </span>
                         )}
                       </div>
