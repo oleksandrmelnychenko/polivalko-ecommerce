@@ -51,12 +51,13 @@ import {
   formatPosMoney,
   printCashOperationSlip,
   printXReportReceipt,
-  reportCashAdjustment,
   safeHttpUrl,
 } from './posPrint'
+import { PosReportSheet } from './PosReportSheet'
+import { PosShiftHistory } from './PosShiftHistory'
 import { toPosMoney } from './posNumberInput'
 
-export type ShiftModalTab = 'shift' | 'xreport' | 'cash'
+export type ShiftModalTab = 'shift' | 'xreport' | 'cash' | 'history'
 
 type PosShiftAndCashModalProps = {
   opened: boolean
@@ -530,7 +531,6 @@ export function PosShiftAndCashModal({
 
   const liveReport = isSuperuser ? scopedState?.liveReport ?? null : null
   const report = xAllOrgs || xDay ? xReport : (xReport ?? liveReport)
-  const cashAdjustment = report ? reportCashAdjustment(report) : 0
   const currentShift = scopedState?.currentShift ?? null
   const liveDiff = currentShift && liveReport
     ? Math.round((closingCashNum - liveReport.expectedCashInDrawer) * 100) / 100
@@ -547,14 +547,14 @@ export function PosShiftAndCashModal({
 
   return (
     <Modal
-      className="pos-modal"
+      className="pos-modal pos-shift-modal"
       opened={opened}
       onClose={onClose}
       title={
         <Group gap="xs">
           <IconReportMoney size={18} />
           <Text fw={700} size="sm">Зміна та готівка в касі</Text>
-          {!(tab === 'xreport' && xAllOrgs) ? (
+          {tab !== 'history' && !(tab === 'xreport' && xAllOrgs) ? (
             currentShift ? (
               <TableChip dot tone="success" value="Зміна відкрита" />
             ) : (
@@ -563,24 +563,25 @@ export function PosShiftAndCashModal({
           ) : null}
         </Group>
       }
-      size={tab === 'xreport' ? 'min(680px, 94vw)' : 'min(540px, 94vw)'}
+      size={isSuperuser ? 'min(760px, 96vw)' : 'min(540px, 94vw)'}
       radius="lg"
       centered
     >
       <Stack gap="xs">
         <SegmentedControl
+          className="pos-shift-tabs"
           fullWidth
           size="xs"
           value={tab}
           onChange={(v) => handleTabChange(v as ShiftModalTab)}
           data={[
             { value: 'shift', label: currentShift ? 'Зміна і закриття' : 'Відкрити зміну' },
-            ...(isSuperuser ? [{ value: 'xreport', label: 'Підсумок за зміну' }] : []),
+            ...(isSuperuser ? [{ value: 'xreport', label: 'Підсумок за зміну' }, { value: 'history', label: 'Історія змін' }] : []),
             { value: 'cash', label: 'Покласти / Забрати' },
           ]}
         />
 
-        {selectOrgOptions.length > 0 ? (
+        {tab !== 'history' && selectOrgOptions.length > 0 ? (
           <Select
             size="xs"
             label="Організація (ФОП)"
@@ -595,10 +596,27 @@ export function PosShiftAndCashModal({
           />
         ) : null}
 
-        {error ? (
+        {tab !== 'history' && error ? (
           <Alert color="red" variant="light" p="xs">
             <Text size="xs">{error}</Text>
           </Alert>
+        ) : null}
+
+        {opened && isSuperuser && tab === 'history' && storeId ? (
+          <PosShiftHistory
+            key={storeId}
+            storeId={storeId}
+            organizations={orgOptions}
+            onDayReport={(org, day) => {
+              handleOrgChange(org || ALL_ORGS_VALUE)
+              const all = !org && orgOptions.length > 1
+              xModeRef.current = { xAllOrgs: all, xDay: day }
+              setXAllOrgs(all)
+              setXDay(day)
+              setXReport(null)
+              setTab('xreport')
+            }}
+          />
         ) : null}
 
         {/* TAB 1: SHIFT OPEN / CLOSE WITH CASH BALANCES */}
@@ -800,37 +818,10 @@ export function PosShiftAndCashModal({
               </div>
             )}
 
-            {/* Recent Closed Shifts */}
-            {isSuperuser && scopedState && scopedState.recentClosedShifts.length > 0 ? (
-              <div>
-                <Text size="xs" fw={700} c="dimmed" mb={6}>Останні закриті зміни</Text>
-                <Stack gap={6}>
-                  {scopedState.recentClosedShifts.slice(0, 6).map((sh) => (
-                    <div key={sh.id} className="pos-debt-history-row">
-                      <div>
-                        <Text size="xs" fw={600}>
-                          {formatPosDateTime(null, sh.openedAt)} → {formatPosDateTime(null, sh.closedAt)}
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          Початок: {formatPosMoney(sh.openingCash ?? 0)} ₴ · Мало бути: {formatPosMoney(sh.expectedClosingCash ?? 0)} ₴ ·
-                          У касі: {formatPosMoney(sh.closingCash ?? 0)} ₴
-                          {sh.cashDifference ? ` · Різниця ${(sh.cashDifference > 0 ? '+' : '')}${formatPosMoney(sh.cashDifference)} ₴` : ''}
-                        </Text>
-                      </div>
-                      {sh.closingReport ? (
-                        <Group gap={4} wrap="nowrap">
-                          <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={12} />} onClick={() => printXReportReceipt(sh.closingReport!, '58mm', sh)}>
-                            58 мм
-                          </Button>
-                          <Button size="compact-xs" variant="default" onClick={() => printXReportReceipt(sh.closingReport!, '80mm', sh)}>
-                            80 мм
-                          </Button>
-                        </Group>
-                      ) : null}
-                    </div>
-                  ))}
-                </Stack>
-              </div>
+            {isSuperuser && scopedState?.recentClosedShifts.length ? (
+              <Button size="xs" variant="default" onClick={() => handleTabChange('history')}>
+                Усі закриті зміни
+              </Button>
             ) : null}
           </Stack>
         ) : null}
@@ -888,127 +879,7 @@ export function PosShiftAndCashModal({
             </Group>
 
             {report ? (
-              <div className="pos-x-report-sheet">
-                <div className="pos-x-report-head">
-                  <div>
-                    <Text fw={700} size="sm">{report.organization}</Text>
-                    <Text size="xs" c="dimmed">{report.scopeLabel}{report.store ? ` · ${report.store}` : ''}</Text>
-                  </div>
-                  <Text size="xs" c="dimmed">Сформовано: {formatPosDateTime(null, report.generatedAt)}</Text>
-                </div>
-
-                <div className="pos-x-kpi-grid">
-                  <div className="pos-x-kpi">
-                    <span>{xDay ? 'Готівкою за день' : xAllOrgs ? 'Готівкою за період' : 'Готівкою за зміну'}</span>
-                    <strong>{formatPosMoney(report.netCashReceipts)} ₴</strong>
-                  </div>
-                  <div className="pos-x-kpi">
-                    <span>Карткою</span>
-                    <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
-                  </div>
-                  <div className="pos-x-kpi">
-                    <span>Продажі в борг</span>
-                    <strong>{formatPosMoney(report.salesDebt)} ₴</strong>
-                  </div>
-                  <div className="pos-x-kpi is-highlight">
-                    <span>Має бути в касі</span>
-                    <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
-                  </div>
-                </div>
-
-                <div className="pos-x-table">
-                  <div className="pos-x-row is-head"><span>Операція</span><span>Готівка</span><span>Картка</span><span>Разом</span></div>
-                  <div className="pos-x-row">
-                    <span>{xDay ? 'Готівка на початок дня' : xAllOrgs ? 'Готівка на початок періоду' : 'Готівка на початку зміни'}</span>
-                    <strong>{formatPosMoney(report.openingCash)} ₴</strong>
-                    <span>—</span>
-                    <strong>{formatPosMoney(report.openingCash)} ₴</strong>
-                  </div>
-                  <div className="pos-x-row">
-                    <span>Продажі ({report.salesCount} чек.)</span>
-                    <span>{formatPosMoney(report.salesCash)} ₴</span>
-                    <span>{formatPosMoney(report.salesCard)} ₴</span>
-                    <strong>{formatPosMoney(report.salesTotal)} ₴</strong>
-                  </div>
-                  {report.salesCertificate > 0 ? (
-                    <div className="pos-x-row is-sub">
-                      <span>↳ з них сертифікатами</span>
-                      <span>—</span>
-                      <span>—</span>
-                      <span>{formatPosMoney(report.salesCertificate)} ₴</span>
-                    </div>
-                  ) : null}
-                  {report.salesDebt > 0 ? (
-                    <div className="pos-x-row is-sub">
-                      <span>↳ з них у борг</span>
-                      <span>—</span>
-                      <span>—</span>
-                      <span>{formatPosMoney(report.salesDebt)} ₴</span>
-                    </div>
-                  ) : null}
-                  {report.discountsTotal > 0 ? (
-                    <div className="pos-x-row is-sub">
-                      <span>↳ знижки клієнтам</span>
-                      <span>—</span>
-                      <span>—</span>
-                      <span>−{formatPosMoney(report.discountsTotal)} ₴</span>
-                    </div>
-                  ) : null}
-                  <div className="pos-x-row">
-                    <span>Повернення ({report.returnsCount})</span>
-                    <span>−{formatPosMoney(report.returnsCash)} ₴</span>
-                    <span>−{formatPosMoney(report.returnsCard)} ₴</span>
-                    <strong>−{formatPosMoney(report.returnsTotal)} ₴</strong>
-                  </div>
-                  <div className="pos-x-row">
-                    <span>Оплата боргів ({report.debtRepaymentsCount})</span>
-                    <span>+{formatPosMoney(report.debtRepaymentsCash)} ₴</span>
-                    <span>+{formatPosMoney(report.debtRepaymentsCard)} ₴</span>
-                    <strong>+{formatPosMoney(report.debtRepaymentsTotal)} ₴</strong>
-                  </div>
-                  <div className="pos-x-row">
-                    <span>Продаж сертифікатів ({report.certificateSalesCount})</span>
-                    <span>+{formatPosMoney(report.certificateSalesCash)} ₴</span>
-                    <span>+{formatPosMoney(report.certificateSalesCard)} ₴</span>
-                    <strong>+{formatPosMoney(report.certificateSalesTotal)} ₴</strong>
-                  </div>
-                  <div className="pos-x-row">
-                    <span>Додали в касу ({report.cashInCount})</span>
-                    <span>+{formatPosMoney(report.cashInTotal)} ₴</span>
-                    <span>—</span>
-                    <strong>+{formatPosMoney(report.cashInTotal)} ₴</strong>
-                  </div>
-                  <div className="pos-x-row">
-                    <span>Забрали з каси ({report.cashOutCount})</span>
-                    <span>−{formatPosMoney(report.cashOutTotal)} ₴</span>
-                    <span>—</span>
-                    <strong>−{formatPosMoney(report.cashOutTotal)} ₴</strong>
-                  </div>
-                  {cashAdjustment !== 0 ? (
-                    <div className="pos-x-row">
-                      <span>Коригування при відкритті зміни</span>
-                      <span>{formatPosMoney(cashAdjustment)} ₴</span>
-                      <span>—</span>
-                      <strong>{formatPosMoney(cashAdjustment)} ₴</strong>
-                    </div>
-                  ) : null}
-                  <div className="pos-x-row is-total">
-                    <span>ПІДСУМОК КАСИ</span>
-                    <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
-                    <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
-                    <strong>{formatPosMoney(report.expectedCashInDrawer + report.netCardReceipts)} ₴</strong>
-                  </div>
-                </div>
-
-                {report.checkboxReportText ? (
-                  <div className="pos-cb-xreport">
-                    <Text size="xs" fw={700} mb={4}>
-                      Звіт із фіскальної каси{report.checkboxReportSerial ? ` № ${report.checkboxReportSerial}` : ''}
-                    </Text>
-                    <pre>{report.checkboxReportText}</pre>
-                  </div>
-                ) : null}
-              </div>
+              <PosReportSheet report={report} period={xDay ? 'day' : xAllOrgs ? 'shared' : 'shift'} />
             ) : null}
           </Stack>
         ) : null}

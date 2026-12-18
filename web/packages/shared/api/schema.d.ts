@@ -3374,6 +3374,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/pos/store-shift/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Закриті касові зміни на складі за датою закриття та збережені підсумки. */
+        get: operations["ConsolePosShiftHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/pos/store-shift/open": {
         parameters: {
             query?: never;
@@ -9935,6 +9952,15 @@ export interface components {
             /** Format: int32 */
             pageSize: number;
         };
+        PosShiftHistoryPageDto: {
+            items: components["schemas"]["PosStoreShiftDto"][];
+            /** Format: int32 */
+            total: number;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+        };
         PosShiftStatus: {
             /** Format: uuid */
             registerId: string;
@@ -10108,6 +10134,11 @@ export interface components {
             /** Format: int64 */
             checkboxReportSerial?: null | number;
             checkboxReportError?: null | string;
+            /** @default false */
+            cashMovementOnly: boolean;
+            /** @default false */
+            openingCashUnknown: boolean;
+            importedDebtRepayments?: null | components["schemas"]["PosCashOperationDto"][];
         };
         PriceBenchmarkFormulaDto: {
             /** @default min_competitor */
@@ -22113,6 +22144,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PosStoreShiftStateDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosShiftHistory: {
+        parameters: {
+            query: {
+                storeId: string;
+                orgId?: string;
+                from?: string;
+                to?: string;
+                cashier?: string;
+                differencesOnly?: boolean;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosShiftHistoryPageDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Unauthorized */

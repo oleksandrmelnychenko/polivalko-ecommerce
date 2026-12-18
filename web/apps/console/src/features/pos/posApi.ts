@@ -465,6 +465,31 @@ export async function cancelPosReminder(headers: CsrfHeaders, id: string): Promi
 
 // --- Store Shift, X-Report, Cash Operations ---
 
+export type PosShiftHistoryPage = Omit<S['PosShiftHistoryPageDto'], 'items'> & {
+  items: PosStoreShift[]
+}
+
+export async function getPosShiftHistory(
+  filter: {
+    storeId: string
+    orgId: string
+    from: string
+    to: string
+    cashier: string
+    differencesOnly: boolean
+    page: number
+  },
+  signal: AbortSignal,
+): Promise<ApiResult<PosShiftHistoryPage>> {
+  const params = new URLSearchParams({ storeId: filter.storeId, page: String(filter.page) })
+  if (filter.orgId) params.set('orgId', filter.orgId)
+  if (filter.from) params.set('from', filter.from)
+  if (filter.to) params.set('to', filter.to)
+  if (filter.cashier.trim()) params.set('cashier', filter.cashier.trim())
+  if (filter.differencesOnly) params.set('differencesOnly', 'true')
+  return parseResult(await apiFetch(`/api/v1/console/pos/store-shift/history?${params}`, { cache: 'no-store', signal }))
+}
+
 export async function getPosStoreShift(
   orgId: string,
   storeId: string,

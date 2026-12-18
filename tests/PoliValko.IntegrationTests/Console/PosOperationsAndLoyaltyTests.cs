@@ -328,6 +328,21 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             closedShift.CashDifference.ShouldBe(-5m);
             closedShift.ClosingReport.ShouldNotBeNull();
 
+            var historyUrl = $"{PosRoot}/store-shift/history?storeId={storeId}&orgId={orgId}";
+            foreach (var employee in new[] { manager, cashier })
+            {
+                using var denied = await employee.GetAsync(historyUrl, Ct);
+                denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            }
+            var archive = await admin.ReadAsync<PosShiftHistoryPageDto>($"{historyUrl}&differencesOnly=true");
+            var archived = archive.Items.Single(x => x.Id == shiftId);
+            archived.ClosingCash.ShouldBe(1495m);
+            archived.ExpectedClosingCash.ShouldBe(1500m);
+            archived.CashDifference.ShouldBe(-5m);
+            archived.ClosingNote.ShouldBe("Нестача 5 грн");
+            archived.ClosingReport.ShouldNotBeNull().DebtRepaymentsCard.ShouldBe(400m);
+            archived.ClosingReport!.SalesCount.ShouldBe(2);
+
             // Verify next suggested opening cash equals previous closing cash (1495).
             var afterCloseState = await admin.ReadAsync<PosStoreShiftStateDto>(stateUrl);
             (await manager.ReadAsync<PosStoreShiftStateDto>(stateUrl)).RecentClosedShifts.ShouldBeEmpty();
@@ -584,6 +599,8 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             var report = await admin.ReadAsync<PosXReportDto>(
                 $"{PosRoot}/x-report?orgId={orgId}&storeId={storeId}&day={targetDay:yyyy-MM-dd}");
 
+            report.CashMovementOnly.ShouldBeTrue();
+            report.OpeningCashUnknown.ShouldBeTrue();
             report.SalesCount.ShouldBe(3);
             report.SalesTotal.ShouldBe(1150m);          // 400 + 250 + 500
             report.DiscountsTotal.ShouldBe(75m);        // 25 + 50
@@ -602,6 +619,35 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             report.NetCardReceipts.ShouldBe(550m);
             report.ExpectedCashInDrawer.ShouldBe(450m); // 500 + 150 - 200 (other_cost 777 excluded)
             report.CashOperations.Count.ShouldBe(2);
+
+            // Only a marked incoming DNTrade order is a repayment. Keep regular cash
+            // deposits and outgoing orders, even if they refer to the same debt.
+            var repaymentJson = """{"note":"Закриття боргу"}""";
+            var repaymentSrc = $"debt-{suffix}";
+            var repaymentId = Guid.NewGuid();
+            insertedDocIds = [.. insertedDocIds, repaymentId];
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.documents (id, source_account, source_id, entity_type, kind, number,
+                        day, status, organization_id, organization, store_ids, currency, total, details)
+                    VALUES ({repaymentId}, 'valko-dntrade', {repaymentSrc}, 'cashOrder', 'in', 'PKO-8',
+                        {targetDay}, 'active', {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 2799.99, {repaymentJson}::jsonb);
+                    UPDATE accounting.documents SET details = {repaymentJson}::jsonb WHERE id = {vkoId};
+                    """, Ct);
+                return 0;
+            });
+            var paid = await admin.ReadAsync<PosXReportDto>($"{PosRoot}/x-report?orgId={orgId}&storeId={storeId}&day={targetDay:yyyy-MM-dd}");
+            paid.DebtRepaymentsCount.ShouldBe(1);
+            paid.DebtRepaymentsCash.ShouldBe(2799.99m);
+            paid.DebtRepaymentsTotal.ShouldBe(2799.99m);
+            paid.ImportedDebtRepayments.ShouldNotBeNull().Single().Id.ShouldBe(repaymentId);
+            paid.NetCashReceipts.ShouldBe(3299.99m);
+            paid.CashInCount.ShouldBe(1);
+            paid.CashInTotal.ShouldBe(150m);
+            paid.CashOutTotal.ShouldBe(200m);
+            paid.CashOperations.Count.ShouldBe(2);
+            paid.ExpectedCashInDrawer.ShouldBe(3249.99m);
         }
         finally
         {
@@ -678,9 +724,13 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             });
 
             var firstDay = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-09");
+            firstDay.OpeningCashUnknown.ShouldBeTrue();
+            firstDay.CashMovementOnly.ShouldBeFalse();
             firstDay.SalesCash.ShouldBe(19780m);
             firstDay.ExpectedCashInDrawer.ShouldBe(16865.34m);
             var nextDay = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-10");
+            nextDay.CashMovementOnly.ShouldBeFalse();
+            nextDay.OpeningCashUnknown.ShouldBeFalse();
             nextDay.OpeningCash.ShouldBe(firstDay.ExpectedCashInDrawer);
             nextDay.NetCashReceipts.ShouldBe(1890m);
             nextDay.CashOutTotal.ShouldBe(6195m);
@@ -721,6 +771,15 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             var historical = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-10");
             historical.OpeningCash.ShouldBe(16865.34m);
             historical.ExpectedCashInDrawer.ShouldBe(12560.34m);
+            var historyUrl = $"{PosRoot}/store-shift/history?storeId={store}";
+            var matched = await admin.ReadAsync<PosShiftHistoryPageDto>($"{historyUrl}&from=2026-01-11&to=2026-01-11&cashier=TEST");
+            matched.Total.ShouldBe(1);
+            matched.Items.Single().ClosingReport.ShouldBeNull();
+            (await admin.ReadAsync<PosShiftHistoryPageDto>($"{historyUrl}&orgId={second}")).Total.ShouldBe(0);
+            (await admin.ReadAsync<PosShiftHistoryPageDto>($"{historyUrl}&to=2026-01-10")).Total.ShouldBe(0);
+            (await admin.ReadAsync<PosShiftHistoryPageDto>($"{historyUrl}&page=2")).Items.ShouldBeEmpty();
+            using var wrongPeriod = await admin.GetAsync($"{historyUrl}&from=2026-01-11&to=2026-01-10", Ct);
+            wrongPeriod.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
             using var invalid = await admin.GetAsync($"{all}&includeCheckbox=true", Ct);
             invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);

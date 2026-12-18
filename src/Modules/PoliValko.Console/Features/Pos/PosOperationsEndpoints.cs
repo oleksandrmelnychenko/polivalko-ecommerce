@@ -81,7 +81,12 @@ public sealed record PosXReportDto(
     List<PosCashOperationDto> CashOperations,
     string? CheckboxReportText = null,
     long? CheckboxReportSerial = null,
-    string? CheckboxReportError = null);
+    string? CheckboxReportError = null,
+    bool CashMovementOnly = false,
+    bool OpeningCashUnknown = false,
+    List<PosCashOperationDto>? ImportedDebtRepayments = null);
+
+public sealed record PosShiftHistoryPageDto(List<PosStoreShiftDto> Items, int Total, int Page, int PageSize);
 
 public sealed record PosStoreShiftDto(
     Guid Id,
@@ -197,9 +202,10 @@ internal static class PosOperationsEndpoints
         int ReturnsCount,
         decimal ReturnsTotal,
         decimal ReturnsCash,
-        decimal ReturnsCard);
+        decimal ReturnsCard,
+        bool UncoveredCash);
 
-    private sealed record SimpleMoneyAggRow(int Count, decimal Total, decimal Cash, decimal Card);
+    private sealed record SimpleMoneyAggRow(int Count, decimal Total, decimal Cash, decimal Card, bool UncoveredCash);
 
     private sealed record RefTitleRow(Guid Id, string Title);
 
@@ -276,6 +282,13 @@ internal static class PosOperationsEndpoints
             .WithName("ConsolePosGetStoreShift")
             .WithSummary("Поточна касова зміна із залишками, live X-звітом, історією останніх закритих змін та рахунками ФОПа.")
             .Produces<PosStoreShiftStateDto>();
+
+        group.MapGet("/store-shift/history", GetShiftHistoryAsync)
+            .RequireAuthorization(StaffPolicies.Admin)
+            .WithName("ConsolePosShiftHistory")
+            .WithSummary("Закриті касові зміни на складі за датою закриття та збережені підсумки.")
+            .Produces<PosShiftHistoryPageDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest);
 
         group.MapPost("/store-shift/open", OpenStoreShiftAsync)
             .WithName("ConsolePosOpenStoreShift")
@@ -560,6 +573,59 @@ internal static class PosOperationsEndpoints
 
         var closed = await LoadShiftByIdAsync(db, req.ShiftId, forUpdate: false, ct);
         return Results.Ok(ToShiftDto(closed!, registersById, showReport));
+    }
+
+    private static DateTimeOffset KyivMidnight(DateOnly day) =>
+        TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv"));
+
+    private static async Task<IResult> GetShiftHistoryAsync(
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        Guid storeId,
+        Guid? orgId = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        string? cashier = null,
+        bool differencesOnly = false,
+        int page = 1,
+        CancellationToken ct = default)
+    {
+        const int pageSize = 15;
+        if (storeId == Guid.Empty)
+            return PosEndpoints.ValidationError("storeId", "Оберіть склад.");
+        if (from > to || to == DateOnly.MaxValue)
+            return PosEndpoints.ValidationError("to", "Перевірте період закриття.");
+        if (page < 1 || page > int.MaxValue / pageSize)
+            return PosEndpoints.ValidationError("page", "Перевірте номер сторінки.");
+
+        DateTimeOffset? since = from.HasValue ? KyivMidnight(from.Value) : null;
+        DateTimeOffset? until = to.HasValue ? KyivMidnight(to.Value.AddDays(1)) : null;
+        var term = cashier?.Trim() ?? "";
+        // Use the closing snapshot, never today's recomputed balances or a fiscal action.
+        var shifts = db.Database.SqlQuery<ShiftRawRow>($"""
+            SELECT s.id, s.register_id, s.org_id, o.title AS organization,
+                s.store_id, st.title AS store, s.cash_account_id, s.bank_account_id,
+                s.status, s.opened_at, s.opened_by, s.opening_cash, s.opening_note,
+                s.closed_at, s.closed_by, s.expected_closing_cash, s.closing_cash,
+                s.cash_difference, s.closing_note, s.checkbox_shift_id,
+                s.closing_snapshot::text AS closing_snapshot
+            FROM accounting.pos_shifts s
+            JOIN accounting.references o ON o.id = s.org_id
+            JOIN accounting.references st ON st.id = s.store_id
+            WHERE s.status = 'closed' AND s.store_id = {storeId}
+              AND ({orgId}::uuid IS NULL OR s.org_id = {orgId})
+              AND ({since}::timestamptz IS NULL OR s.closed_at >= {since})
+              AND ({until}::timestamptz IS NULL OR s.closed_at < {until})
+              AND (NOT {differencesOnly} OR s.cash_difference <> 0)
+              AND ({term} = '' OR strpos(lower(s.opened_by), lower({term})) > 0
+                   OR strpos(lower(s.closed_by), lower({term})) > 0)
+            """);
+        var total = await shifts.CountAsync(ct);
+        var rows = await shifts.OrderByDescending(s => s.ClosedAt ?? s.OpenedAt).ThenByDescending(s => s.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var registers = (await fiscalPos.ListPosRegistersAsync(ct)).ToDictionary(r => r.Id);
+        return Results.Ok(new PosShiftHistoryPageDto(
+            rows.Select(row => ToShiftDto(row, registers, showReport: true)).ToList(), total, page, pageSize));
     }
 
     private static async Task<IResult> GetXReportAsync(
@@ -1076,7 +1142,32 @@ internal static class PosOperationsEndpoints
             orgAccounts);
     }
 
-    private sealed record CashBasis(decimal OpeningCash, decimal CashBeforeMovements);
+    // A DNTrade repayment already contributes to drawer cash as an incoming order.
+    // Move it between report categories once, including when reading an old saved snapshot.
+    private static PosXReportDto ClassifyImportedRepayments(PosXReportDto report)
+    {
+        if (report.CashOperations is not { Count: > 0 }) return report;
+        var repayments = report.CashOperations.Where(op =>
+            op.SourceAccount == "valko-dntrade" && op.Kind == "cash_in" &&
+            op.Reason.Split('·', StringSplitOptions.TrimEntries).Skip(1).Any(label =>
+                label.TrimEnd('.').ToLowerInvariant() is "закриття боргу" or "погашення боргу" or "оплата боргу"))
+            .ToList();
+        if (repayments.Count == 0) return report;
+        var amount = repayments.Sum(x => x.Amount);
+        return report with
+        {
+            DebtRepaymentsCount = report.DebtRepaymentsCount + repayments.Count,
+            DebtRepaymentsCash = report.DebtRepaymentsCash + amount,
+            DebtRepaymentsTotal = report.DebtRepaymentsTotal + amount,
+            NetCashReceipts = report.NetCashReceipts + amount,
+            CashInCount = report.CashInCount - repayments.Count,
+            CashInTotal = report.CashInTotal - amount,
+            CashOperations = report.CashOperations.Except(repayments).ToList(),
+            ImportedDebtRepayments = repayments,
+        };
+    }
+
+    private sealed record CashBasis(decimal OpeningCash, decimal CashBeforeMovements, Guid[] CoveredOrgs, bool HasOpening);
 
     // Keep turnover for the entire period. Each new shift starts from the cashier's
     // opening count, so cash already included in that count must not be added again.
@@ -1144,7 +1235,9 @@ internal static class PosOperationsEndpoints
                 GROUP BY org_id, store_id, register_id
             )
             SELECT coalesce(sum(carried), 0) AS opening_cash,
-                   coalesce(sum(coalesce(reset_cash, carried)), 0) AS cash_before_movements
+                   coalesce(sum(coalesce(reset_cash, carried)), 0) AS cash_before_movements,
+                   coalesce(array_agg(DISTINCT org_id), ARRAY[]::uuid[]) AS covered_orgs,
+                   coalesce(bool_and(carried IS NOT NULL), false) AS has_opening
             FROM drawers
             """).SingleAsync(ct);
 
@@ -1171,6 +1264,8 @@ internal static class PosOperationsEndpoints
         var shiftOpenedAt = useShiftScope ? shift!.OpenedAt : (DateTimeOffset?)null;
         var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
         var cashBeforeMovements = openingCash;
+        var coveredOrgs = orgIds;
+        var openingUnknown = false;
         DateTimeOffset? periodFrom = shiftOpenedAt;
         DateTimeOffset? periodTo = null;
         var sharedShift = combined && day is null;
@@ -1186,11 +1281,11 @@ internal static class PosOperationsEndpoints
 
         if (!useShiftScope)
         {
-            var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
-            DateTimeOffset Midnight(DateOnly date) => TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), kyiv);
-            periodFrom ??= Midnight(today);
-            periodTo = sharedShift ? now : Midnight(today.AddDays(1));
+            periodFrom ??= KyivMidnight(today);
+            periodTo = sharedShift ? now : KyivMidnight(today.AddDays(1));
             var basis = await LoadCashBasisAsync(db, orgIds, storeId, periodFrom.Value, periodTo.Value, ct);
+            coveredOrgs = basis.CoveredOrgs;
+            openingUnknown = !basis.HasOpening;
             openingCash = basis.OpeningCash;
             cashBeforeMovements = basis.CashBeforeMovements;
         }
@@ -1236,6 +1331,7 @@ internal static class PosOperationsEndpoints
         // Unified POS sales + returns aggregation (all channels/imports normalized in accounting.pos_sales_view)
         var docsAgg = await db.Database.SqlQuery<SalesAndReturnsAggRow>($"""
             SELECT
+                coalesce(bool_or(cash_amount <> 0 AND NOT (org_id = ANY({coveredOrgs}))), false) AS uncovered_cash,
                 count(*) FILTER (WHERE doc_kind = 'sale')::int AS sales_count,
                 coalesce(sum(subtotal) FILTER (WHERE doc_kind = 'sale'), 0) AS sales_gross,
                 coalesce(sum(discount_amount) FILTER (WHERE doc_kind = 'sale'), 0) AS sales_discounts,
@@ -1267,6 +1363,7 @@ internal static class PosOperationsEndpoints
         // Debt repayments aggregation
         var debtRepayAgg = await db.Database.SqlQuery<SimpleMoneyAggRow>($"""
             SELECT
+                coalesce(bool_or(cash_amount <> 0 AND NOT (org_id = ANY({coveredOrgs}))), false) AS uncovered_cash,
                 count(*)::int AS count,
                 coalesce(sum(total_amount), 0) AS total,
                 coalesce(sum(cash_amount), 0) AS cash,
@@ -1285,6 +1382,7 @@ internal static class PosOperationsEndpoints
         // Gift certificate sales aggregation
         var certSalesAgg = await db.Database.SqlQuery<SimpleMoneyAggRow>($"""
             SELECT
+                coalesce(bool_or(cash_amount <> 0 AND NOT (org_id = ANY({coveredOrgs}))), false) AS uncovered_cash,
                 count(*)::int AS count,
                 coalesce(sum(nominal_amount), 0) AS total,
                 coalesce(sum(cash_amount), 0) AS cash,
@@ -1352,7 +1450,10 @@ internal static class PosOperationsEndpoints
 
         var netCashReceipts = salesCash + debtRepayAgg.Cash + certSalesAgg.Cash - returnsCash;
         var netCardReceipts = salesCard + debtRepayAgg.Card + certSalesAgg.Card - returnsCard;
-        var expectedCashInDrawer = cashBeforeMovements + netCashReceipts + cashInTotal - cashOutTotal;
+        // Untracked cash at even one participating organization prevents a reliable combined balance.
+        var movementOnly = coveredOrgs.Length == 0 || docsAgg.UncoveredCash || debtRepayAgg.UncoveredCash
+            || certSalesAgg.UncoveredCash || cashOps.Any(op => !coveredOrgs.Contains(op.OrgId));
+        var expectedCashInDrawer = (movementOnly ? 0m : cashBeforeMovements) + netCashReceipts + cashInTotal - cashOutTotal;
 
         string? cbText = null;
         long? cbSerial = null;
@@ -1377,7 +1478,7 @@ internal static class PosOperationsEndpoints
                 ? $"Спільний період з {PosEndpoints.ToKyivTime(periodFrom!.Value):dd.MM.yyyy HH:mm} до {PosEndpoints.ToKyivTime(now):dd.MM.yyyy HH:mm}"
                 : $"Зведення за {today:dd.MM.yyyy}";
 
-        return new PosXReportDto(
+        return ClassifyImportedRepayments(new PosXReportDto(
             shiftId,
             scopeLabel,
             now,
@@ -1421,7 +1522,9 @@ internal static class PosOperationsEndpoints
             cashOps,
             cbText,
             cbSerial,
-            cbError);
+            cbError,
+            CashMovementOnly: movementOnly,
+            OpeningCashUnknown: movementOnly || openingUnknown));
     }
 
     private static Task<ShiftRawRow?> FindOpenShiftRawAsync(
@@ -1539,7 +1642,7 @@ internal static class PosOperationsEndpoints
             showReport ? row.CashDifference : null,
             showReport ? row.ClosingNote : null,
             row.CheckboxShiftId,
-            snapshot);
+            snapshot is null ? null : ClassifyImportedRepayments(snapshot));
     }
 
     private static PosCashOperationDto ToCashOpDto(CashOpRawRow r) =>

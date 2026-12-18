@@ -376,6 +376,7 @@ export async function printDebtRepaymentReceipt(repayment: PosDebtRepayment, wid
 
 // A shift opened within a calendar period resets the drawer, not the sales totals.
 export function reportCashAdjustment(report: PosXReport): number {
+  if (report.cashMovementOnly) return 0
   const movement = report.netCashReceipts + report.cashInTotal - report.cashOutTotal
   return Math.round((report.expectedCashInDrawer - report.openingCash - movement) * 100) / 100
 }
@@ -402,8 +403,8 @@ export function printXReportReceipt(
     ? `
       <div class="sep"></div>
       <div class="row"><span>Мало бути в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.expectedClosingCash ?? report.expectedCashInDrawer))} ₴</strong></div>
-      <div class="row"><span>Перераховано в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.closingCash ?? 0))} ₴</strong></div>
-      <div class="row bold"><span>Різниця</span><span>${(closedShift.cashDifference ?? 0) >= 0 ? '+' : ''}${escapeHtml(formatPosMoney(closedShift.cashDifference ?? 0))} ₴</span></div>
+      <div class="row"><span>Перераховано в касі</span><strong>${closedShift.closingCash == null ? '—' : escapeHtml(formatPosMoney(closedShift.closingCash)) + ' ₴'}</strong></div>
+      <div class="row bold"><span>Різниця</span><span>${closedShift.cashDifference == null ? '—' : (closedShift.cashDifference > 0 ? '+' : '') + escapeHtml(formatPosMoney(closedShift.cashDifference)) + ' ₴'}</span></div>
       ${closedShift.closingNote ? `<div class="small muted">Примітка: ${escapeHtml(closedShift.closingNote)}</div>` : ''}`
     : ''
 
@@ -420,7 +421,9 @@ export function printXReportReceipt(
     <div class="center small muted">${escapeHtml(report.scopeLabel)}</div>
     <div class="row"><span>Сформовано</span><span>${escapeHtml(formatPosDateTime(null, report.generatedAt))}</span></div>
     <div class="sep"></div>
-    <div class="row"><span>Було в касі на початку</span><strong>${escapeHtml(formatPosMoney(report.openingCash))} ₴</strong></div>
+    ${report.openingCashUnknown
+      ? '<div class="small">Початковий залишок невідомий.</div>'
+      : `<div class="row"><span>Було в касі на початку</span><strong>${escapeHtml(formatPosMoney(report.openingCash))} ₴</strong></div>`}
     <div class="sep"></div>
     <div class="bold">ПРОДАЖІ (${report.salesCount} чек.)</div>
     <div class="row"><span>Готівка</span><span>${escapeHtml(formatPosMoney(report.salesCash))} ₴</span></div>
@@ -440,6 +443,9 @@ export function printXReportReceipt(
       <div class="bold">ОПЛАТА БОРГІВ (${report.debtRepaymentsCount})</div>
       <div class="row"><span>Готівка</span><span>+${escapeHtml(formatPosMoney(report.debtRepaymentsCash))} ₴</span></div>
       <div class="row"><span>Картка</span><span>+${escapeHtml(formatPosMoney(report.debtRepaymentsCard))} ₴</span></div>` : ''}
+    ${report.importedDebtRepayments?.map((op) =>
+      `<div class="row small"><span>${escapeHtml(op.reason)}</span><span>${escapeHtml(formatPosMoney(op.amount))} ₴</span></div>`
+    ).join('') ?? ''}
     ${report.certificateSalesCount > 0 ? `
       <div class="sep"></div>
       <div class="bold">ПРОДАЖ СЕРТИФІКАТІВ (${report.certificateSalesCount})</div>
@@ -453,7 +459,7 @@ export function printXReportReceipt(
     <div class="row bold"><span>Разом карткою</span><span>${escapeHtml(formatPosMoney(report.netCardReceipts))} ₴</span></div>
     <div class="row bold"><span>Оборот готівкою</span><span>${escapeHtml(formatPosMoney(report.netCashReceipts))} ₴</span></div>
     ${adjustment !== 0 ? `<div class="row"><span>Коригування при відкритті зміни</span><span>${escapeHtml(formatPosMoney(adjustment))} ₴</span></div>` : ''}
-    <div class="total"><span>МАЄ БУТИ В КАСІ</span><span>${escapeHtml(formatPosMoney(report.expectedCashInDrawer))} ₴</span></div>
+    <div class="total"><span>${report.cashMovementOnly ? 'ЧИСТИЙ РУХ ГОТІВКИ' : isZ ? 'ОЧІКУВАНО В КАСІ' : 'МАЄ БУТИ В КАСІ'}</span><span>${escapeHtml(formatPosMoney(report.expectedCashInDrawer))} ₴</span></div>
     ${closeSection}
     ${checkboxBlock}
     <div class="sep"></div>
