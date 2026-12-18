@@ -8,6 +8,8 @@ from decimal import Decimal
 from .register import identifier, unit_label
 from .reports import prev_year, window
 from .source import INVENTORY_UNITS, STOCK_MOVEMENTS, has_purchase_lines, production
+from .supplier_costs import estimated_facts
+from .supplier_history import LEDGER, MATCH, MISSING, DISPUTED, REBUILT, historical_closings
 from .supplier_links import read_links
 from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, latest_purchase
 from .suppliers import UNASSIGNED, build_index
@@ -28,16 +30,17 @@ LEFT JOIN LATERAL (
 
 # A missing opening balance or a mismatch at any location makes a historical total unreliable.
 CLOSINGS = STOCK_MOVEMENTS + """, balances AS (
-    SELECT org,store,product,sum(change) AS total,
+    SELECT org,store,product,sum(change) AS total,min(day) AS first_day,
            sum(change) FILTER (WHERE day<=%s) AS current_qty,
            sum(change) FILTER (WHERE day<=%s) AS prior_qty
     FROM movements GROUP BY org,store,product
 )
-SELECT coalesce(b.product,w.product_id)::text AS id, sum(current_qty) AS current_qty, sum(prior_qty) AS prior_qty
+SELECT coalesce(b.product,w.product_id)::text AS id, min(b.first_day) AS first_day,
+       bool_and(b.total IS NOT DISTINCT FROM w.quantity) AS verified,
+       sum(current_qty) AS current_qty, sum(prior_qty) AS prior_qty
 FROM balances b FULL JOIN accounting.warehouse_stock w
   ON (w.org_id,w.store_id,w.product_id)=(b.org,b.store,b.product)
 GROUP BY coalesce(b.product,w.product_id)
-HAVING bool_and(b.total IS NOT DISTINCT FROM w.quantity)
 """
 
 
@@ -48,12 +51,38 @@ class Figures:
     cost: Decimal | None = Decimal(0)
     stock: Decimal | None = None
     value: Decimal | None = None
+    priced_sales: Decimal = Decimal(0)
+    priced_cost: Decimal = Decimal(0)
+    activity: Decimal = Decimal(0)
+    covered: Decimal = Decimal(0)
+    missing: int = 0
+    estimated: int = 0
+    stock_status: str = MISSING
 
     def add(self, fact):
         sign = -1 if fact["refund"] else 1
         self.sales += sign * fact["amount"]
         self.qty = None if self.qty is None or fact["qty"] is None else self.qty + sign * fact["qty"]
         self.cost = None if self.cost is None or fact["cost"] is None else self.cost + sign * fact["cost"]
+        self.activity += abs(fact["amount"])
+        cost = fact["cost"] if fact["cost"] is not None else fact.get("estimate")
+        if cost is None:
+            self.missing += 1
+        else:
+            self.estimated += int(fact["cost"] is None)
+            self.priced_sales += sign * fact["amount"]
+            self.priced_cost += sign * cost
+            self.covered += abs(fact["amount"])
+
+    def estimate(self):
+        coverage = self.covered / self.activity if self.activity else None
+        if not self.activity:
+            return None, coverage, "Немає продажів"
+        if self.priced_sales <= 0 or self.sales <= 0:
+            return None, coverage, "Немає ціни" if not self.covered else "Немає бази"
+        margin = 1 - self.priced_cost / self.priced_sales
+        quality = "Частково" if self.missing else "Розрахунок" if self.estimated else LEDGER
+        return margin, coverage, quality
 
     def metrics(self, days):
         price = self.sales / self.qty if self.qty and self.qty > 0 else None
@@ -68,8 +97,20 @@ def summarize(rows, same_unit):
         values = [getattr(row, field) for row in rows]
         return sum(values) if None not in values else None
 
+    statuses = {r.stock_status for r in rows}
+    stock = total("stock") if same_unit else None
+    if not same_unit:
+        status = "Різні одиниці"
+    elif stock is None:
+        status = DISPUTED if DISPUTED in statuses else MISSING
+    elif REBUILT in statuses:
+        status = REBUILT
+    else:
+        status = MATCH if MATCH in statuses else LEDGER
     return Figures(total("sales"), total("qty") if same_unit else None, total("cost"),
-                   total("stock") if same_unit else None, total("value"))
+                   stock, total("value"), priced_sales=total("priced_sales"), priced_cost=total("priced_cost"),
+                   activity=total("activity"), covered=total("covered"), missing=total("missing"),
+                   estimated=total("estimated"), stock_status=status)
 
 
 def owner_index(options, groups):
@@ -122,6 +163,7 @@ def comparison(facts, periods, catalog, closings, receipts, links):
         pair = items.setdefault((pid, unit), (Figures(), Figures()))
         for result, history, field in zip(pair, prices, ("current_qty", "prior_qty")):
             result.stock = row[field]
+            result.stock_status = row.get(field + "_status", LEDGER if result.stock is not None else MISSING)
             if result.stock == 0:
                 result.value = Decimal(0)
             elif result.stock is not None and unit:
@@ -150,11 +192,13 @@ def export(snapshot, query):
     with production() as conn:
         catalog = {row["id"]: row for row in conn.execute(CATALOG)}
         closings = conn.execute(CLOSINGS, (end, periods[1][1])).fetchall()
+        closings = historical_closings(conn, catalog, closings, periods, snapshot["asOf"])
+        facts = estimated_facts(conn, snapshot["facts"], periods)
         sql = RECEIPT_PRICES_PROJECTED if has_purchase_lines(conn) else RECEIPT_PRICES
         # The SQL projection returns only the latest receipts as of each cutoff.
         receipts = [conn.execute(sql, (cutoff,)).fetchall() for _, cutoff in periods]
         links = read_links(conn, end)
-    groups = comparison(snapshot["facts"], periods, catalog, closings, receipts, links)
+    groups = comparison(facts, periods, catalog, closings, receipts, links)
     if not groups:
         raise ValueError("За обидва періоди немає даних для експорту")
     content = workbook(groups, periods, summarize)

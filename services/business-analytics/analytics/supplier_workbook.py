@@ -3,13 +3,22 @@ from io import BytesIO
 
 import xlsxwriter
 
-MONEY = '#,##0.00;[Red](#,##0.00);0.00'
-QUANTITY = '#,##0.###;[Red](#,##0.###);0'
-PERCENT = '0.0%;[Red](0.0%);0.0%'
+MONEY = '#,##0.00;(#,##0.00);0.00'
+QUANTITY = '#,##0.###;(#,##0.###);0'
+PERCENT = '0.0%;(0.0%);0.0%'
 COLUMNS = [
-    ("Чистий обсяг продажів, грн", MONEY), ("Кількість", QUANTITY), ("Середня ціна, грн", MONEY),
-    ("Маржа", PERCENT), ("Залишок, од.", QUANTITY), ("Залишок за ціною закупівлі, грн", MONEY),
-    ("Запас, міс.", "0.0"),
+    ("Чистий обсяг продажів, грн", MONEY, 16, "Δ, %"),
+    ("Кількість", QUANTITY, 12, "Δ, %"),
+    ("Розрахункова маржа", PERCENT, 12, "Δ, в. п."),
+    ("Покриття за сумою", PERCENT, 12, None),
+    ("Достовірність маржі", "@", 19, None),
+    ("Залишок на кінець, од.", QUANTITY, 13, "Δ, %"),
+    ("Достовірність залишку", "@", 20, None),
+    ("Залишок за ціною закупівлі, грн", MONEY, 16, "Δ, %"),
+    ("Запас, міс.", "0.0", 12, "Δ, %"),
+    ("Середня ціна, грн", MONEY, 14, "Δ, %"),
+    ("Маржа за обліком", PERCENT, 12, "Δ, в. п."),
+    ("Ранг постачальника", "0", 12, None),
 ]
 
 
@@ -26,6 +35,14 @@ def values(pair, lengths):
     return result
 
 
+def displayed_values(pair, lengths):
+    original = values(pair, lengths)
+    (current, prior), coverage, quality = zip(*(item.estimate() for item in pair))
+    delta = (current - prior) * 100 if current is not None and prior is not None else None
+    return [*original[:6], current, prior, delta, *coverage, *quality, *original[12:15],
+            *(r.stock_status for r in pair), *original[15:], *original[6:12]]
+
+
 def workbook(groups, periods, summarize):
     target = BytesIO()
     lengths = [(end - start).days + 1 for start, end in periods]
@@ -38,58 +55,78 @@ def workbook(groups, periods, summarize):
         sheet.set_landscape()
         sheet.repeat_rows(0, 4)
         sheet.set_zoom(85)
-        sheet.set_column(0, 0, 43)
+        sheet.set_column(0, 0, 48)
         sheet.set_column(1, 2, 17)
         sheet.set_column(3, 3, 8)
-        sheet.set_column(4, 24, 16)
-        sheet.set_column(25, 26, 12)
+        sheet.fit_to_pages(2, 0)
+        sheet.repeat_columns(0, 2)
 
         def style(**props):
-            return book.add_format(dict(font_name="Calibri", font_size=11, valign="vcenter", **props))
+            return book.add_format({"font_name": "Calibri", "font_size": 10, "valign": "vcenter", **props})
 
-        title = style(bg_color="#20252C", font_color="white", bold=True)
-        note = style(font_color="#475569", text_wrap=True)
-        head = style(bg_color="#344154", font_color="white", bold=True, align="center", text_wrap=True)
-        sub = style(bg_color="#E2E8F0", font_color="#263342", align="center", bold=True)
+        title = style(font_color="#20252C", bold=True, font_size=14)
+        period = style(font_color="#344154", bold=True)
+        note = style(font_color="#536070", text_wrap=True)
+        head = style(font_color="#242A33", bold=True, align="center", text_wrap=True)
+        rule = {"bottom": 1, "bottom_color": "#A5AFBC", "align": "center"}
+        field = style(font_color="#242A33", bold=True, **rule)
+        sub = style(font_color="#536070", **rule)
         formats = ["General", "@", "@", "General"]
-        for i, (_, number) in enumerate(COLUMNS):
-            formats.extend([number, number, "0.0" if i == 3 else PERCENT])
-        formats.extend(["0", "0"])
-        styles = [[style(bg_color=bg, font_color=fg, bold=bold, num_format=num, indent=int(not bold and col == 0),
-                         bottom=1, bottom_color="#E1E6ED")
+        for text, number, width, delta in COLUMNS:
+            col = len(formats)
+            labels = ["Період", "Торік"]
+            formats.extend([number, number])
+            if delta:
+                labels.append(delta)
+                formats.append("0.0" if delta == "Δ, в. п." else PERCENT)
+            sheet.set_column(col, len(formats) - 1, width)
+            sheet.merge_range(3, col, 3, len(formats) - 1, text, head)
+            sheet.write_row(4, col, labels, sub)
+        levels = (("#404855", False, "#FFFFFF"), ("#252B34", True, "#E1E6ED"),
+                  ("#10151C", True, "#8894A3"))
+        styles = [[style(font_color=fg, bold=bold and (col == 0 or num != "@"), num_format=num,
+                         indent=int(not bold and col == 0), align="right" if col >= 4 else "left",
+                         text_wrap=col < 3, bottom=1 if bold else 0, bottom_color=line)
                    for col, num in enumerate(formats)]
-                  for bg, fg, bold in (("#FFFFFF", "#303947", False), ("#EEF3F7", "#172233", True),
-                                       ("#D1E7DE", "#152E25", True))]
+                  for fg, bold, line in levels]
+        whole = [style(font_color=fg, bold=bold, num_format='#,##0;(#,##0);0', align="right",
+                       bottom=1 if bold else 0, bottom_color=line)
+                 for fg, bold, line in levels]
         sheet.set_row(0, 26)
         sheet.merge_range("A1:C1", "Продажі за постачальниками", title)
         for i, (start, end) in enumerate(periods):
             label = "Період" if i == 0 else "Торік"
             sheet.merge_range(0, 4 + i * 3, 0, 6 + i * 3,
-                              f"{label}  {start:%d.%m.%Y} – {end:%d.%m.%Y}", title)
-        sheet.set_row(1, 32)
-        sheet.set_row(2, 33)
-        sheet.merge_range("A2:C3", "Натисніть + ліворуч від постачальника, щоб побачити коди й артикули. "
-                          "Рівень 2 розгортає всіх.", note)
-        sheet.merge_range("E2:J2", "Постачальник на кінець вибраного періоду для обох років. Продажі й кількість "
-                          "враховують повернення. Ранг визначено за чистим обсягом продажів.", note)
-        sheet.merge_range("E3:J3", "Порожні клітинки означають неповні дані, різні одиниці або відсутність бази "
-                          "для порівняння. Запас у місяцях розраховано за темпом продажів кожного періоду.", note)
-        sheet.set_row(3, 31)
-        sheet.set_row(4, 20)
+                              f"{label}  {start:%d.%m.%Y} – {end:%d.%m.%Y}", period)
+        sheet.set_row(1, 28)
+        sheet.set_row(2, 28)
+        sheet.merge_range("A2:C2", "Натисніть «+» біля постачальника, щоб побачити товари. Рівень 2 розгортає всіх.", note)
+        sheet.merge_range("A3:C3", "Порожня клітинка означає, що даних для розрахунку бракує. Нуль показано цифрою.", note)
+        sheet.merge_range("E2:J2", "Для обох років узято постачальника на кінець вибраного періоду. "
+                          "Продажі й кількість враховують повернення.", note)
+        sheet.merge_range("E3:J3", "Ранг залежить від чистого обсягу продажів. Кількість і залишок підсумовано "
+                          "лише для однакових одиниць виміру.", note)
+        sheet.merge_range("K2:Q2", "Розрахунок враховує облікову собівартість або ціну останньої закупівлі "
+                          "на дату продажу для того самого ФОПа, складу й одиниці.", note)
+        sheet.merge_range("K3:Q3", "«Частково» означає маржу лише за позиціями з відомою ціною. Покриття показує "
+                          "їхню частку в сумі продажів і повернень без урахування знака.", note)
+        sheet.merge_range("R2:V2", "«Облік» означає залишок за складським реєстром. «За документами» враховує "
+                          "інвентаризацію та подальший рух товару.", note)
+        sheet.merge_range("R3:V3", "«Звірено» означає збіг із наступним обліковим залишком. "
+                          "За розбіжності суму й кількість не показуємо.", note)
+        sheet.set_row(3, 22)
+        sheet.set_row(4, 18)
         for col, text in enumerate(("Постачальник / товар", "Код", "Артикул", "Од.")):
-            sheet.merge_range(3, col, 4, col, text, head)
-        for i, (text, _) in enumerate(COLUMNS):
-            col = 4 + i * 3
-            sheet.merge_range(3, col, 3, col + 2, text, head)
-            sheet.write_row(4, col, ["Період", "Торік", "Δ, в. п." if i == 3 else "Δ, %"], sub)
-        sheet.merge_range("Z4:AA4", "Ранг постачальника", head)
-        sheet.write_row("Z5", ["Період", "Торік"], sub)
+            sheet.merge_range(3, col, 4, col, text, field)
 
         def write(index, row, level, ranks=(None, None)):
             options = ({"level": 1, "hidden": True}, {"collapsed": True}, {})[level]
-            sheet.set_row(index, 19 if not level else 22, None, options)
-            cells = [*row[:4], *values(row[4:], lengths), *ranks]
+            lines = max((len(str(v)) + width - 1) // width for v, width in zip(row, (40, 15, 15)))
+            sheet.set_row(index, max(18 if not level else 20, lines * 14), None, options)
+            cells = [*row[:4], *displayed_values(row[4:], lengths), *ranks]
             for col, (value, fmt) in enumerate(zip(cells, styles[level])):
+                if formats[col] == QUANTITY and value is not None and value == int(value):
+                    fmt = whole[level]
                 sheet.write(index, col, value, fmt)
 
         def summary(name, rows):
