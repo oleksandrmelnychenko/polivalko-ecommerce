@@ -1272,7 +1272,7 @@ internal static class PosOperationsEndpoints
                 coalesce(sum(cash_amount), 0) AS cash,
                 coalesce(sum(card_amount), 0) AS card
             FROM accounting.pos_debt_repayments
-            WHERE org_id = {orgId}
+            WHERE org_id = ANY({orgIds})
               AND ({storeId}::uuid IS NULL OR store_id IS NULL OR store_id = {storeId}::uuid)
               AND (
                   ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt} AND created_at <= {now})))
@@ -1316,7 +1316,7 @@ internal static class PosOperationsEndpoints
                 fiscal_receipt_id, fiscal_code, fiscal_url, fiscal_error,
                 source_account
             FROM accounting.pos_cash_ledger
-            WHERE org_id = {orgId}
+            WHERE org_id = ANY({orgIds})
               AND ({storeId}::uuid IS NULL OR store_id IS NULL OR store_id = {storeId}::uuid)
               AND (
                   ({useShiftScope} AND day >= {shiftDayFloor} AND day <= {shiftDayCeiling} AND (

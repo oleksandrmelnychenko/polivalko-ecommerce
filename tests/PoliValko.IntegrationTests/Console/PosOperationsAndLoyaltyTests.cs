@@ -628,7 +628,9 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
         var storeKey = $"xs-{suffix}";
         var opened = new DateTimeOffset(2026, 1, 9, 9, 52, 0, TimeSpan.Zero);
         var url = $"{PosRoot}/x-report?orgId={org}&storeId={store}";
-        var all = $"{url}&orgIds={org}&orgIds={second}&orgIds={second}";
+        var partner = Guid.NewGuid();
+        // The org with an active shift, cash orders and repayments is not the first in the selector.
+        var all = $"{PosRoot}/x-report?orgId={second}&storeId={store}&orgIds={second}&orgIds={org}&orgIds={org}";
 
         try
         {
@@ -641,6 +643,16 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
                         ({store}, 'valko-dntrade', 'store', {storeKey}, {storeKey});
                     INSERT INTO accounting.pos_shifts (id, org_id, store_id, status, opened_at, opened_by, opening_cash)
                         VALUES ({shift}, {org}, {store}, 'open', {opened}, 'test', 15075.34);
+                    INSERT INTO accounting.partners (id, source_account, source_id, title, kind, details)
+                        VALUES ({partner}, 'valko-dntrade', {orgKey}, {orgKey}, 'individual', jsonb_build_object());
+                    INSERT INTO accounting.pos_debt_repayments (id, number, shift_id, partner_id, partner_title,
+                        org_id, organization, store_id, day, total_amount, card_amount, created_by, created_at)
+                        VALUES ({Guid.NewGuid()}, {orgKey}, {shift}, {partner}, {orgKey}, {org}, {orgKey},
+                            {store}, '2026-01-10', 70, 70, 'test', {opened.AddDays(1)});
+                    INSERT INTO accounting.gift_certificates (id, code, nominal_amount, remaining_amount,
+                        org_id, store_id, shift_id, card_amount, issued_day, created_by, created_at)
+                        VALUES ({Guid.NewGuid()}, {orgKey}, 100, 100, {org}, {store}, {shift}, 100,
+                            '2026-01-10', 'test', {opened.AddDays(1)});
                     """, Ct);
                 async Task InsertAsync(string key, string type, string kind, string stamp, decimal amount, string payment = "cash")
                 {
@@ -684,11 +696,18 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             combined.SalesCard.ShouldBe(14875m);
             combined.SalesCash.ShouldBe(19985m);
             combined.OpeningCash.ShouldBe(15075.34m);
+            combined.CashOutCount.ShouldBe(2);
+            combined.CashOutTotal.ShouldBe(22500m);
+            combined.DebtRepaymentsCard.ShouldBe(70m);
+            combined.CertificateSalesCard.ShouldBe(100m);
+            combined.NetCardReceipts.ShouldBe(15045m);
             combined.ExpectedCashInDrawer.ShouldBe(12560.34m);
             var combinedDay = await admin.ReadAsync<PosXReportDto>($"{all}&day=2026-01-10");
             combinedDay.SalesCount.ShouldBe(2);
             combinedDay.SalesCard.ShouldBe(14875m);
             combinedDay.OpeningCash.ShouldBe(nextDay.OpeningCash);
+            combinedDay.CashOutTotal.ShouldBe(6195m);
+            combinedDay.NetCardReceipts.ShouldBe(15045m);
             combinedDay.ExpectedCashInDrawer.ShouldBe(nextDay.ExpectedCashInDrawer);
             await api.WithDbAsync(async db =>
             {
@@ -712,6 +731,9 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             {
                 await db.Database.ExecuteSqlAsync($"""
                     DELETE FROM accounting.documents WHERE organization_id IN ({orgKey}, {secondKey});
+                    DELETE FROM accounting.pos_debt_repayments WHERE shift_id = {shift};
+                    DELETE FROM accounting.gift_certificates WHERE shift_id = {shift};
+                    DELETE FROM accounting.partners WHERE id = {partner};
                     DELETE FROM accounting.pos_shifts WHERE id = {shift};
                     DELETE FROM accounting.references WHERE id IN ({org}, {second}, {store});
                     """, Ct);
