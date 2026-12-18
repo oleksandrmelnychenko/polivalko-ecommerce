@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Text, Textarea } from '@mantine/core'
-import { IconAlertTriangle, IconPencil } from '@tabler/icons-react'
+import { IconAlertTriangle, IconFileInvoice, IconPencil } from '@tabler/icons-react'
 import { useState } from 'react'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -101,7 +101,15 @@ export function OrderNoteCard({ order, onSaved }: OrderNoteCardProps) {
             ))}
           </Alert>
         ) : (
-          <Button size="xs" mb="sm" variant="light" loading={updating} onClick={updateInvoice}>Додати запит на рахунок</Button>
+          <Button
+            size="compact-sm"
+            mb="sm"
+            leftSection={<IconFileInvoice size={14} stroke={1.8} />}
+            loading={updating}
+            onClick={updateInvoice}
+          >
+            Додати запит на рахунок
+          </Button>
         ))}
         {editing ? (
           <form
