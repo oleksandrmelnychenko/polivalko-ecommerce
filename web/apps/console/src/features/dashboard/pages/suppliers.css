@@ -295,28 +295,49 @@
   margin-inline-start: auto;
 }
 
-.sup-products-table th,
-.sup-products-table td {
-  padding: 5px 7px !important;
-  white-space: nowrap;
+.sup-products {
+  container-type: inline-size;
 }
 
-.sup-products-table .sup-col-sku {
-  color: var(--mantine-color-gray-7);
-  font-family: var(--font-mono);
-  font-size: 11px;
+.sup-products-table {
+  table-layout: fixed;
+}
+
+.sup-products-table tr > :is(th, td) {
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  padding: 5px 6px;
+  white-space: normal;
+}
+
+.sup-products-table tr > :first-child {
+  padding-left: 12px;
+}
+
+.sup-products-table tr .sup-measure {
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-.sup-products-table .sup-sku-text {
-  align-items: center;
-  display: inline-flex;
-  gap: 4px;
+.sup-products-table th.sup-measure {
+  width: 15%;
 }
 
-.sup-products-table .sup-col-name {
-  max-width: 210px;
-  white-space: nowrap;
+.sup-products-table td:is(.sup-measure, .sup-action) {
+  vertical-align: top;
+}
+
+.sup-products-table tr .sup-action {
+  text-align: center;
+}
+
+.sup-products-table th.sup-action {
+  width: 48px;
+}
+
+.sup-products-table .sup-measure :is(.app-money, .app-number) {
+  font-size: 12px;
+  white-space: normal;
 }
 
 .sup-products-table .sup-product-name {
@@ -324,15 +345,8 @@
   display: block;
   font-size: 12.5px;
   font-weight: 600;
-  line-height: 1.3;
-  overflow: hidden;
   text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sup-products-table .sup-col-rec {
-  white-space: nowrap;
+  text-wrap: pretty;
 }
 
 .sup-products-table .sup-product-name:hover {
@@ -340,36 +354,105 @@
   text-decoration-color: currentColor;
 }
 
-.sup-products-table .sup-product-meta {
-  align-items: center;
-  color: var(--mantine-color-gray-7);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
+.sup-products-table :is(.staff-product-meta, .staff-product-code) {
   font-size: 11px;
-  margin-top: 2px;
+  gap: 0 8px;
 }
 
-.sup-products-table .sup-cell-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.sup-products-table details.app-cell-sub {
+  overflow: visible;
+  white-space: normal;
 }
 
-.sup-products-table .sup-cell-stack.is-end {
-  align-items: flex-end;
+.sup-products-table summary {
+  cursor: pointer;
 }
 
 .sup-products-table .sup-cell-sub {
   color: var(--mantine-color-gray-7);
+  display: block;
   font-size: 11px;
-  white-space: nowrap;
+  margin-top: 1px;
 }
 
-.sup-status-note {
-  color: var(--mantine-color-gray-7);
-  font-size: 12px;
+.sup-products-table [data-stock='out'] {
+  color: var(--mantine-color-red-8);
+}
+
+.sup-products-table [data-stock='buy'] {
+  color: var(--mantine-color-orange-9);
+}
+
+.sup-in-cart {
+  color: var(--mantine-color-brand-9);
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  width: 30px;
+}
+
+@container (width < 620px) {
+  .sup-products-table,
+  .sup-products-table tbody {
+    display: block;
+  }
+
+  .sup-products-table thead {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+
+  .sup-products-table tbody tr {
+    display: grid;
+    gap: 6px 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 9px 12px;
+  }
+
+  .sup-products-table tbody tr + tr {
+    border-top: 1px solid var(--app-line);
+  }
+
+  .sup-products-table tbody tr:hover {
+    background: #fafbfc;
+  }
+
+  .sup-products-table tbody tr > td {
+    border: 0;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .sup-products-table tbody td.sup-measure {
+    text-align: left;
+  }
+
+  .sup-products-table tbody tr .sup-col-name {
+    grid-area: 1 / 1 / 2 / -1;
+    padding: 0 40px 0 0;
+  }
+
+  .sup-products-table .sup-action {
+    grid-area: 1 / -2;
+    justify-self: end;
+  }
+
+  .sup-products-table .sup-measure::before {
+    color: var(--mantine-color-gray-7);
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+}
+
+@container (width < 440px) {
+  .sup-products-table tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 72em) {

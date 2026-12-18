@@ -1,11 +1,14 @@
-import { ProductCode } from '@/shared/ui/ProductCode'
+import { ProductMeta } from '@/shared/ui/ProductCode'
 import { ActionIcon, Button, CloseButton, Group, SegmentedControl, Select, Stack, TextInput, Tooltip } from '@mantine/core'
+import { plural } from '@polivalko/shared/lib/format'
 import {
   IconBuildingWarehouse,
+  IconCheck,
   IconPackage,
   IconRefresh,
   IconSearch,
   IconShoppingCart,
+  IconShoppingCartPlus,
   IconSparkles,
   IconTruckDelivery,
 } from '@tabler/icons-react'
@@ -21,13 +24,12 @@ import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { TableChip } from '@/shared/ui/TableChip'
 import {
   getSupplierStock,
   type SupplierStockProduct,
   type SupplierStockSummary,
 } from '../api/dashboardApi'
-import { SeasonIndicator, SupplierBasket, useSupplierBasket } from '../components/SupplierBasket'
+import { SupplierBasket, useSupplierBasket } from '../components/SupplierBasket'
 import { SupplierOrders } from '../components/SupplierOrders'
 import { DEFAULT_PERIOD, PERIODS, numberFormat, readPeriod, supplierBasketAccountKey } from '../lib/insights'
 import './dashboard.css'
@@ -68,13 +70,15 @@ function purchaseAmount(item: SupplierStockSummary) {
   return (item.unpriced ? 'від ' : '') + formatPrice(item.buyAmount)
 }
 
-function stockBadge(item: SupplierStockProduct) {
-  if (item.available <= 0) return <TableChip tone="danger" value="Немає · 0" />
-  if (item.stockDays != null) {
-    const label = item.stockDays < 0.1 ? '< 0,1 дн.' : `на ${daysUnit.format(item.stockDays)}`
-    return <TableChip tone={item.purchaseStatus === 'buy' ? 'warning' : 'product'} value={label} />
-  }
-  return <TableChip tone="neutral" value="У наявності" />
+function stockLabel(item: SupplierStockProduct) {
+  if (item.available <= 0) return 'Немає'
+  if (item.stockDays == null) return 'У наявності'
+  return item.stockDays < 0.1 ? '< 0,1 дн.' : `на ${daysUnit.format(item.stockDays)}`
+}
+
+// In narrow columns allow a break between thousands, keeping the decimal part and ₴ together.
+function tablePrice(amount: number) {
+  return formatPrice(amount).replace(/\u00a0(?=\d)/g, ' ')
 }
 
 export function SuppliersPurchasingPage() {
@@ -427,19 +431,16 @@ function SuppliersWorkspace({ account }: { account: string }) {
 
                   {report.products.length > 0 ? (
                     <>
-                      <div className="dash-compact-table-wrap">
-                        <table className="dash-compact-table sup-products-table">
+                      <div className="sup-products">
+                        <table className="dash-compact-table sup-products-table" aria-label="Товари постачальника">
                           <thead>
                             <tr>
-                              <th>Артикул</th>
-                              <th>Товар</th>
-                              <th className="is-num">Закупівля</th>
-                              <th className="is-num">Оборот</th>
-                              <th className="is-num">Прод.</th>
-                              <th className="is-num">Залишок</th>
-                              <th>Стан</th>
-                              <th>Рекомендовано</th>
-                              <th className="is-num is-tight">Дії</th>
+                              <th scope="col">Товар</th>
+                              <th scope="col" className="sup-measure">Ціна закупівлі</th>
+                              <th scope="col" className="sup-measure">Продажі</th>
+                              <th scope="col" className="sup-measure">Залишок</th>
+                              <th scope="col" className="sup-measure">Докупити</th>
+                              <th scope="col" className="sup-action">Дії</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -455,21 +456,15 @@ function SuppliersWorkspace({ account }: { account: string }) {
                               const note = statusNotes[item.purchaseStatus] ?? ''
                               return (
                                 <tr key={item.id}>
-                                  <td className="sup-col-sku">
-                                    <span className="sup-sku-text">
-                                      <ProductCode id={item.id} />
-                                      {item.sku || '—'}
-                                    </span>
-                                  </td>
-
                                   <td className="sup-col-name">
                                     <Link className="sup-product-name" to={'/catalog/products/' + encodeURIComponent(item.id)} title={item.name}>
                                       {item.name}
                                     </Link>
+                                    <ProductMeta id={item.id} sku={item.sku} />
                                     <SupplierOrders supply={item.supply} unit={item.unit} />
                                   </td>
 
-                                  <td className="is-num">
+                                  <td className="sup-measure" data-label="Ціна закупівлі">
                                     {item.lastPurchase?.unitPrice != null ? (
                                       <span className="app-money" title={item.lastPurchase.number ? `Накладна ${item.lastPurchase.number} (${item.lastPurchase.day ?? ''})` : undefined}>
                                         {priceFormat.format(item.lastPurchase.unitPrice)} ₴
@@ -479,48 +474,52 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                     )}
                                   </td>
 
-                                  <td className="is-num">
+                                  <td className="sup-measure" data-label="Продажі">
                                     {item.net != null ? (
                                       <span className="app-money" title={item.margin != null ? `Маржа ${Math.round(item.margin * 100)}%` : undefined}>
-                                        {formatPrice(item.net)}
+                                        {tablePrice(item.net)}
                                       </span>
                                     ) : (
                                       <span className="sup-cell-sub">—</span>
                                     )}
-                                  </td>
-
-                                  <td className="is-num">
-                                    {item.soldQty != null ? (
-                                      <span className="app-number">
-                                        {numberFormat.format(item.soldQty)} {unit}
-                                      </span>
-                                    ) : (
-                                      <span className="sup-cell-sub">—</span>
+                                    {item.soldQty != null && (
+                                      <span className="sup-cell-sub">{numberFormat.format(item.soldQty)} {unit}</span>
                                     )}
                                   </td>
 
-                                  <td className="is-num">
+                                  <td className="sup-measure" data-label="Залишок">
                                     <span
                                       className="app-number"
                                       title={`Склад: ${numberFormat.format(item.onHand)} · Резерв: ${numberFormat.format(item.reserved)}`}
                                     >
                                       {numberFormat.format(item.available)} {unit}
                                     </span>
+                                    <span className="sup-cell-sub" data-stock={item.available <= 0 ? 'out' : item.purchaseStatus}>
+                                      {stockLabel(item)}
+                                    </span>
                                   </td>
 
-                                  <td>{stockBadge(item)}</td>
-
-                                  <td className="sup-col-rec">
+                                  <td className="sup-measure" data-label="Докупити">
                                     {item.purchaseStatus === 'buy' ? (
-                                      <span
-                                        className="dash-compact-val"
-                                        title={item.priorityProfit > 0 ? `Очік. прибуток: ${formatPrice(item.priorityProfit)}` : undefined}
-                                      >
-                                        Докупити {numberFormat.format(item.buyQuantity)} {unit}
-                                        {item.lastPurchase?.amount != null ? ` · ${formatPrice(item.lastPurchase.amount)}` : ''}
-                                      </span>
+                                      <>
+                                        <strong
+                                          className="app-number"
+                                          title={item.priorityProfit > 0 ? `Очік. прибуток: ${formatPrice(item.priorityProfit)}` : undefined}
+                                        >
+                                          {numberFormat.format(item.buyQuantity)} {unit}
+                                        </strong>
+                                        <span className="sup-cell-sub">
+                                          {item.lastPurchase?.amount != null ? tablePrice(item.lastPurchase.amount) : 'Без ціни'}
+                                        </span>
+                                      </>
                                     ) : seasonal && item.season ? (
-                                      <SeasonIndicator season={item.season} />
+                                      <span title={note || undefined}>
+                                        Сезон ×{numberFormat.format(item.season.factor)}
+                                        <span className="sup-cell-sub">
+                                          {item.season.source === 'product' ? 'Товар' : 'Категорія'} · {numberFormat.format(item.season.years)}{' '}
+                                          {plural(item.season.years, 'сезон', 'сезони', 'сезонів')}
+                                        </span>
+                                      </span>
                                     ) : item.historicalDemand != null ? (
                                       <span className="sup-cell-sub" title={note || undefined}>
                                         Торік · {numberFormat.format(item.historicalDemand)} {unit}
@@ -532,24 +531,26 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                     )}
                                   </td>
 
-                                  <td className="is-num is-tight">
-                                    {source ? (
+                                  <td className="sup-action">
+                                    {source && (
                                       inBasket ? (
-                                        <TableChip tone="success" value="У кошику" />
+                                        <Tooltip label="У кошику">
+                                          <span className="sup-in-cart" role="img" aria-label={'У кошику · ' + item.name}>
+                                            <IconCheck size={17} aria-hidden="true" />
+                                          </span>
+                                        </Tooltip>
                                       ) : (
-                                        <Button
-                                          size="compact-xs"
-                                          radius="xl"
-                                          color="dark"
-                                          aria-label={'У кошик · ' + item.name}
-                                          leftSection={<IconShoppingCart size={13} aria-hidden="true" />}
-                                          onClick={() => basket.add([{ ...source.group, items: [source.item] }])}
-                                        >
-                                          У кошик
-                                        </Button>
+                                        <Tooltip label="У кошик">
+                                          <ActionIcon
+                                            size={30}
+                                            color="dark"
+                                            aria-label={'У кошик · ' + item.name}
+                                            onClick={() => basket.add([{ ...source.group, items: [source.item] }])}
+                                          >
+                                            <IconShoppingCartPlus size={16} aria-hidden="true" />
+                                          </ActionIcon>
+                                        </Tooltip>
                                       )
-                                    ) : (
-                                      <span className="sup-cell-sub">—</span>
                                     )}
                                   </td>
                                 </tr>
