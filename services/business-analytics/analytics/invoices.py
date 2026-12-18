@@ -6,6 +6,7 @@ from threading import Lock
 from time import monotonic
 
 from .register import INACTIVE, identifier, kind_of, number, sale_line
+from .reports import ReportCache
 from .source import ARCHIVE_SQL, archived_rows, non_sale_invoice_filter, production
 
 
@@ -128,10 +129,12 @@ _years_compute_lock = Lock()
 _years = None
 _year_reports: dict[tuple, tuple] = {}
 _year_locks: dict[tuple, Lock] = {}
+_supplier_years = ReportCache(8, ttl=60)
 
 
 def clear_cache():
     global _years
+    _supplier_years.clear()
     with _years_lock:
         _years = None
         _year_reports.clear()
@@ -325,8 +328,11 @@ def read_year(year, through=None, products=None):
     return dict(report, through=str(last), months=report["months"][:last.month])
 
 
-def report_year(year, through=None, refresh=False):
+def report_year(year, through=None, refresh=False, products=None):
     last = min(through or date(year, 12, 31), date(year, 12, 31))
+    if products is not None:
+        return _supplier_years.get_or_build(
+            (year, last, products), lambda: read_year(year, through, products), refresh=refresh)
     cache_key = (year, last)
     now_mono = monotonic()
     with _years_lock:

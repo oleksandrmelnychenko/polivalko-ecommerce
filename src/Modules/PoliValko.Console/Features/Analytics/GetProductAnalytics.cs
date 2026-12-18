@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Web;
 using PoliValko.Navkolo.Contracts;
@@ -25,7 +27,7 @@ internal static class GetProductAnalytics
         [FromServices] BusinessAnalyticsClient suppliers,
         [FromServices] IWebsiteProductSales website, [FromServices] IDnTradeProductSales archive,
         [FromServices] ICatalogReporting catalog, [FromServices] ProductAnalyticsSourceCache cache,
-        [FromServices] ProductAnalyticsClient analytics,
+        [FromServices] ProductAnalyticsClient analytics, [FromServices] ILoggerFactory loggers,
         HttpContext http, TimeProvider time, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "private, no-store";
@@ -52,6 +54,7 @@ internal static class GetProductAnalytics
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
         if (!analytics.IsConfigured) return ServiceUnavailable();
 
+        var timer = Stopwatch.StartNew();
         var historyFrom = new DateOnly(to.Year, to.Month, 1).AddMonths(-36);
         var sales = await cache.ReadAsync(source, historyFrom, to, source == "web" ? website.ReadAsync : archive.ReadAsync, ct);
         if (end is null && source == "dntrade" && sales.LastSourceDay is { Year: >= 2000 } last && last < to)
@@ -61,6 +64,7 @@ internal static class GetProductAnalytics
             if (archiveStart < historyFrom)
                 sales = await cache.ReadAsync(source, archiveStart, to, archive.ReadAsync, ct);
         }
+        var salesMs = timer.ElapsedMilliseconds;
         var from = to.AddDays(1 - length);
         var previousFrom = from.AddDays(-length);
 
@@ -70,6 +74,15 @@ internal static class GetProductAnalytics
         }
 
         var currentEnd = to == yesterday;
+        void LogSlowRequest(string mode, long scopeMs, long catalogEndMs)
+        {
+            var totalMs = timer.ElapsedMilliseconds;
+            if (totalMs < 1000) return;
+            loggers.CreateLogger(typeof(GetProductAnalytics)).LogInformation(
+                "Slow product analytics {Source} {Mode} sales_ms={SalesMs} scope_ms={ScopeMs} catalog_ms={CatalogMs} report_ms={ReportMs}",
+                source, mode, salesMs, scopeMs, catalogEndMs - salesMs - scopeMs, totalMs - catalogEndMs);
+        }
+
         if (!string.IsNullOrWhiteSpace(supplier))
         {
             var scope = await suppliers.SupplierScopeAsync(supplier, to, ct);
@@ -81,11 +94,14 @@ internal static class GetProductAnalytics
                 IgnoredDocuments = 0,
                 UnmatchedLines = 0,
             };
+            var scopeMs = timer.ElapsedMilliseconds - salesMs;
             var products = await catalog.GetAnalyticsProductsAsync(ids, ct);
             var inventoryCounts = await catalog.GetSupplierInventoryAsync(ids, ct);
+            var scopedCatalogEndMs = timer.ElapsedMilliseconds;
             var scoped = await analytics.BuildAsync(new ProductAnalyticsRequest(
                 source, from, to, previousFrom, currentEnd, product, search, pageNumber, selected, products,
                 inventoryCounts, sort, pageSize, category), ct);
+            LogSlowRequest("supplier", scopeMs, scopedCatalogEndMs);
             if (scoped is null) return ServiceUnavailable();
             return TypedResults.Ok(scoped);
         }
@@ -93,6 +109,7 @@ internal static class GetProductAnalytics
         if (cache.TryGetReport(sales, source, from, to, currentEnd, product, search, pageNumber, sort, pageSize, category, out var cachedReport)
             && cachedReport is not null)
         {
+            LogSlowRequest("cached", 0, salesMs);
             return TypedResults.Ok(cachedReport);
         }
 
@@ -108,8 +125,10 @@ internal static class GetProductAnalytics
             },
             catalog.GetAnalyticsInventoryAsync,
             ct);
+        var catalogEndMs = timer.ElapsedMilliseconds;
         var report = await analytics.BuildAsync(new ProductAnalyticsRequest(
             source, from, to, previousFrom, currentEnd, product, search, pageNumber, sales, catalogProducts, inventory, sort, pageSize, category), ct);
+        LogSlowRequest("standard", 0, catalogEndMs);
         if (report is null) return ServiceUnavailable();
         cache.SetReport(sales, source, from, to, currentEnd, product, search, pageNumber, sort, pageSize, category, report);
         return TypedResults.Ok(report);

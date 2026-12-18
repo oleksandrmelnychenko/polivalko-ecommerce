@@ -9,6 +9,7 @@ from time import monotonic
 from .invoices import INDEPENDENT_RECEIPTS, currency_valid, header_not_inactive_filter
 from .learning import lag_regression
 from .register import kind_of
+from .reports import ReportCache
 from .source import non_sale_invoice_filter, production
 
 
@@ -72,17 +73,22 @@ def read_history(today, products=None):
 
 _history_lock = Lock()
 _history_compute_lock = Lock()
+_supplier_history = ReportCache(8, ttl=60)
 _cached = None
 
 
 def clear_cache():
     global _cached
+    _supplier_history.clear()
     with _history_lock:
         _cached = None
 
 
-def history_for(today, refresh=False):
+def history_for(today, refresh=False, products=None):
     global _cached
+    if products is not None:
+        return _supplier_history.get_or_build(
+            (today, products), lambda: read_history(today, products), refresh=refresh)
     with _history_lock:
         if not refresh and _cached is not None and _cached[0] == today and monotonic() < _cached[1]:
             return _cached[2]

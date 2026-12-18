@@ -898,8 +898,8 @@ def dispatch(env):
         today = now().date()
         try:
             if supplier:
-                from .turnover import read_history
-                history, latest = read_history(today, suppliers.selected_products(supplier, today, refresh))
+                products = suppliers.selected_products(supplier, today, refresh)
+                history, latest = history_for(today, refresh=refresh, products=products)
             else:
                 history, latest = history_for(today, refresh=True) if refresh else history_for(today)
             return 200, forecast_months(history, latest, today, horizon)
@@ -915,9 +915,8 @@ def dispatch(env):
         year = _strict_int(q["year"], min_value=1900, max_value=today.year)
         try:
             if supplier:
-                from .invoices import read_year
                 products = suppliers.selected_products(supplier, min(date(year, 12, 31), today), refresh_year)
-                return 200, read_year(year, today, products)
+                return 200, report_year(year, today, refresh=refresh_year, products=products)
             return 200, report_year(year, today, refresh=refresh_year)
         except Exception as exc:
             logger.error("Production invoice reconciliation failed (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))

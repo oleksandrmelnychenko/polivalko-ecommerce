@@ -16,6 +16,7 @@ from time import monotonic
 from .invoices import INDEPENDENT_RECEIPTS, PARENT_REF, currency_valid, header_not_inactive_filter
 from .nova_poshta import read_history, sender_api_key
 from .register import kind_of
+from .reports import ReportCache
 from .search_utils import prepare_query, score_record, uk_sort_key
 from .settlements import address_fields, resolve
 from .shipments import ShipmentIndex, keys as shipment_keys
@@ -482,9 +483,11 @@ _lock = Lock()
 _cache = {}
 _carrier_lock = Lock()
 _carrier_cache = {}
+_supplier_markets = ReportCache(4, ttl=60)
 
 
 def clear_cache():
+    _supplier_markets.clear()
     with _lock:
         _cache.clear()
     with _carrier_lock:
@@ -649,7 +652,14 @@ def markets(year, today, page=1, search="", include_carrier=False, sort=None, pa
     year_locks = _carrier_year_locks if include_carrier else _year_locks
     year_refreshing = _carrier_year_refreshing if include_carrier else _year_refreshing
     now_mono = monotonic()
-    data = _compute_markets(year, today, include_carrier, products) if products is not None else None
+    data = None
+    if products is not None:
+        # Only share the annual source. Search, region, sorting and paging are applied below.
+        data = _supplier_markets.get_or_build(
+            (year, today, include_carrier, products),
+            lambda: _compute_markets(year, today, include_carrier, products),
+            refresh=refresh,
+        )
     with lock:
         item = None if refresh or products is not None else cache.get(year)
         if item and item[1] == today:

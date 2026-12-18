@@ -6,7 +6,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from itertools import chain
 from operator import itemgetter
-from threading import Lock
+from threading import RLock
+from time import monotonic
 
 from .forecast import replenishment
 from .register import unit_label
@@ -86,27 +87,35 @@ def _strict_int(value, default, *, min_value=1, max_value=1000000):
     return num
 
 
-_cache_lock = Lock()
+_cache_lock = RLock()
 
 
-class _ReportCache:
+class ReportCache:
     """Share one in-progress calculation per key. Only retain bounded, reusable results."""
 
-    def __init__(self, capacity):
+    def __init__(self, capacity, *, ttl=None):
         self.capacity = capacity
+        self.ttl = ttl
         self.entries = OrderedDict()
         self.pending = {}
 
     def clear(self):
         # Existing callers still own their futures. New callers must see a fresh generation.
-        self.entries.clear()
-        self.pending.clear()
-
-    def get_or_build(self, key, build, *, retain=True):
         with _cache_lock:
-            if key in self.entries:
-                self.entries.move_to_end(key)
-                return self.entries[key]
+            self.entries.clear()
+            self.pending.clear()
+
+    def get_or_build(self, key, build, *, retain=True, refresh=False):
+        with _cache_lock:
+            if refresh:
+                self.entries.pop(key, None)
+                self.pending.pop(key, None)
+            elif key in self.entries:
+                expires, value = self.entries[key]
+                if expires is None or monotonic() < expires:
+                    self.entries.move_to_end(key)
+                    return value
+                del self.entries[key]
             future = self.pending.get(key)
             owner = future is None
             if owner:
@@ -119,7 +128,8 @@ class _ReportCache:
             value = build()
             with _cache_lock:
                 if retain and self.pending.get(key) is future:
-                    self.entries[key] = value
+                    expires = None if self.ttl is None else monotonic() + self.ttl
+                    self.entries[key] = (expires, value)
                     if len(self.entries) > self.capacity:
                         self.entries.popitem(last=False)
         except BaseException as exc:
@@ -134,10 +144,10 @@ class _ReportCache:
                     del self.pending[key]
 
 
-_snap_meta_cache = _ReportCache(4)
-_report_cache = _ReportCache(32)
-_docs_cache = _ReportCache(32)
-_forecasts_cache = _ReportCache(32)
+_snap_meta_cache = ReportCache(4)
+_report_cache = ReportCache(32)
+_docs_cache = ReportCache(32)
+_forecasts_cache = ReportCache(32)
 
 
 def clear_cache():

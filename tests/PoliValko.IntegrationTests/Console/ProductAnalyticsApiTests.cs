@@ -7,6 +7,7 @@ using PoliValko.Identity.Features.Auth;
 using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
+using PoliValko.Ordering.Features.Reporting;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.IntegrationTests;
@@ -121,6 +122,57 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
         var selected = report.SelectedProduct.ShouldNotBeNull();
         selected.CatalogProductId.ShouldBe(product.Id);
         selected.StockDays.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Cancelled_sale_and_refunds_share_a_day_and_preserve_coverage_outside_the_window()
+    {
+        var product = await api.AddProductAsync("ruchnyi-instrument", "Продаж із поверненням", 75.25m, stock: 10);
+        var order = await TestOrders.PlaceAsync(api, product.Id, 3, 75.25m, CheckoutApiTests.UniquePhone());
+        var day = new DateOnly(2017, 3, 26);
+        var midnight = KyivTime.StartOfDay(day);
+        var nextDay = KyivTime.StartOfDay(day.AddDays(1));
+        await api.WithDbAsync(async db =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            await db.Set<Order>().Where(o => o.Number == order.Number)
+                .ExecuteUpdateAsync(u => u.SetProperty(o => o.Status, OrderStatus.Cancelled)
+                    .SetProperty(o => o.CreatedAt, midnight), Ct);
+            var item = await db.Set<OrderItem>().SingleAsync(i => i.ProductId == product.Id, Ct);
+            db.Add(new OrderStatusChange
+            {
+                Id = Guid.NewGuid(), OrderId = item.OrderId, To = OrderStatus.Confirmed, At = midnight, By = "Тест",
+            });
+            foreach (var instant in new[] { nextDay.AddMinutes(-1), nextDay, nextDay.AddHours(1) })
+            {
+                var id = Guid.NewGuid();
+                db.Add(new OrderRefund
+                {
+                    Id = id, OrderId = item.OrderId, Method = RefundMethod.Manual, Status = RefundStatus.Succeeded,
+                    Amount = item.UnitPrice, Reason = "Повернення", RequestedBy = "Тест", CreatedAt = instant, CompletedAt = instant,
+                    Lines = instant > nextDay ? [] :
+                        [new OrderRefundLine { Id = Guid.NewGuid(), RefundId = id, OrderItemId = item.Id, Quantity = 1, Amount = item.UnitPrice }],
+                });
+            }
+            await db.SaveChangesAsync(Ct);
+            var source = new WebsiteProductSales(db);
+            var first = await source.ReadAsync(day, day, Ct);
+            var line = first.Rows.Single(r => r.CatalogProductId == product.Id);
+            line.SoldUnits.ShouldBe(3m);
+            line.GrossRevenue.ShouldBe(225.75m);
+            line.ReturnedUnits.ShouldBe(1m);
+            line.ReturnValue.ShouldBe(75.25m);
+            first.IgnoredDocuments.ShouldBe(0);
+            var second = await source.ReadAsync(day.AddDays(1), day.AddDays(1), Ct);
+            var returned = second.Rows.Single(r => r.CatalogProductId == product.Id);
+            returned.SoldUnits.ShouldBe(0m);
+            returned.ReturnedUnits.ShouldBe(1m);
+            second.FirstSourceDay.ShouldBe(first.FirstSourceDay);
+            second.LastSourceDay.ShouldBe(day.AddDays(1));
+            second.IgnoredDocuments.ShouldBe(1);
+            await transaction.RollbackAsync(Ct);
+            return 0;
+        });
     }
 
     [Fact]

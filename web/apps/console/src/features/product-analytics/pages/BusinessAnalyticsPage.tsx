@@ -2,7 +2,7 @@ import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { DOCUMENTS_PATH, DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Loader, Popover, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { invalidateApiCache, useApiQuery } from '@/shared/api/useApiQuery'
@@ -170,14 +170,13 @@ export function BusinessAnalyticsPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [message, setMessage] = useState('')
-  const [messageError, setMessageError] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const awaitingSnapshot = useRef(false)
   const [metric, setMetric] = useState<'net' | 'profit'>('net')
   const [showDocs, setShowDocs] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [docPage, setDocPage] = useState(1)
-  const [yoyRefreshNonce, setYoyRefreshNonce] = useState(0)
   const [snapshotEpoch, setSnapshotEpoch] = useState(0)
-  const [seenSnapshotUpdated, setSeenSnapshotUpdated] = useState<string | null>(null)
   const { can } = usePermissions()
   const rawTab = params.get('tab') ?? 'overview'
   const tab = rawTab === 'turnover-forecast' ? 'forecast' : rawTab
@@ -265,38 +264,42 @@ export function BusinessAnalyticsPage() {
   const reloadForecast = forecast.reload
   const reloadDocs = docs.reload
   const currentUpdated = status.data?.updated ?? null
-  if (currentUpdated && currentUpdated !== seenSnapshotUpdated) {
-    setSeenSnapshotUpdated(currentUpdated)
-    if (seenSnapshotUpdated !== null) {
-      setSnapshotEpoch((n) => n + 1)
+  const runState = status.data?.state
+  const rebuilding = runState === 'running' || runState === 'queued'
+  const publishSnapshot = useEffectEvent(() => {
+    invalidateApiCache('ba-report:')
+    invalidateApiCache('ba-forecast:')
+    invalidateApiCache('ba-docs:')
+    invalidateApiCache('ba-yoy:')
+    setSnapshotEpoch((n) => n + 1)
+    if (tab === 'demand') reloadForecast()
+    else if (usesReport) {
+      reloadReport()
+      if (showDocs) reloadDocs()
     }
-  }
+  })
+  // A refresh may finish in the POST or be queued. Only reload the active view
+  // once the status request confirms publication, including the first snapshot.
   useEffect(() => {
-    if (!currentUpdated) return
+    if (!usesSnapshot || submitting || status.isFetching || status.status !== 'ready') return
+    if (runState === 'error') awaitingSnapshot.current = false
+    if (runState !== 'ready' || !currentUpdated) return
     const prev = lastWritableUpdated
     lastWritableUpdated = currentUpdated
-    if (prev !== null && prev !== currentUpdated) {
-      invalidateApiCache('ba-report:')
-      invalidateApiCache('ba-forecast:')
-      invalidateApiCache('ba-docs:')
-      invalidateApiCache('ba-yoy:')
-      if (tab === 'demand') reloadForecast()
-      else if (usesReport) {
-        reloadReport()
-        if (showDocs) reloadDocs()
-      }
-    }
-  }, [currentUpdated, reloadDocs, reloadForecast, reloadReport, showDocs, tab, usesReport])
+    const manual = awaitingSnapshot.current
+    awaitingSnapshot.current = false
+    if (manual || (prev !== null && prev !== currentUpdated)) publishSnapshot()
+  }, [currentUpdated, runState, status.isFetching, status.status, submitting, usesSnapshot])
   useEffect(() => {
-    if (!usesSnapshot) return undefined
+    if (!usesSnapshot || submitting) return undefined
     const interval = setInterval(
       () => {
         if (document.visibilityState !== 'hidden') reloadStatus()
       },
-      status.data?.state === 'running' || status.data?.state === 'queued' ? 3000 : 30000,
+      rebuilding ? 3000 : 30000,
     )
     return () => clearInterval(interval)
-  }, [reloadStatus, status.data?.state, usesSnapshot])
+  }, [rebuilding, reloadStatus, submitting, usesSnapshot])
 
   function update(changes: Record<string, string>) {
     setParams(nextReportParams(params, tab, changes), { replace: true })
@@ -349,21 +352,16 @@ export function BusinessAnalyticsPage() {
   const changePage = (n: number) => update({ page: String(n) })
   const title = 'Бізнес-аналітика'
   async function refresh() {
+    setSubmitting(true)
+    setMessage('')
     try {
       await writeBusiness('refresh')
-      setMessageError(false)
-      setMessage('Оновлення даних запущено')
-      invalidateApiCache('ba-report:')
-      invalidateApiCache('ba-forecast:')
-      invalidateApiCache('ba-docs:')
-      invalidateApiCache('ba-yoy:')
+      awaitingSnapshot.current = true
       reloadStatus()
-      if (tab === 'demand') forecast.reload()
-      else if (tab === 'yoy') setYoyRefreshNonce((n) => n + 1)
-      else report.reload()
     } catch (e) {
-      setMessageError(true)
       setMessage(e instanceof Error ? e.message : 'Помилка оновлення')
+    } finally {
+      setSubmitting(false)
     }
   }
   const oldestYear = r?.options.years.at(-1)
@@ -398,7 +396,7 @@ export function BusinessAnalyticsPage() {
     .map((part) => (typeof part === 'string' ? part.trim() : ''))
     .filter(Boolean)
     .join(' · ')
-  const isRunError = status.data?.state === 'error' || Boolean(status.data?.error) || (messageError && Boolean(message.trim()))
+  const isRunError = runState === 'error' || Boolean(status.data?.error) || Boolean(message.trim())
   const headerRunStatus =
     usesSnapshot && runStatusText && !isRunError ? (
       <Tooltip label={runStatusText} openDelay={250}>
@@ -428,7 +426,8 @@ export function BusinessAnalyticsPage() {
               variant="default"
               leftSection={<IconRefresh size={16} stroke={1.7} />}
               aria-label="Оновити аналітичні дані"
-              disabled={status.data?.state === 'running' || status.data?.state === 'queued'}
+              loading={submitting}
+              disabled={rebuilding || submitting || status.isFetching}
               onClick={refresh}
             >
               Оновити дані
@@ -621,7 +620,7 @@ export function BusinessAnalyticsPage() {
           <Suspense fallback={tabFallback}>
             {tab === 'yoy' &&
               (canViewYoy ? (
-                <YoyDynamicsTab refreshNonce={yoyRefreshNonce + snapshotEpoch} sectionSelect={sectionSelect} />
+                <YoyDynamicsTab refreshNonce={snapshotEpoch} sectionSelect={sectionSelect} />
               ) : (
                 <p>Для перегляду динаміки рік до року потрібен доступ до облікових документів і каталогу товарів.</p>
               ))}
