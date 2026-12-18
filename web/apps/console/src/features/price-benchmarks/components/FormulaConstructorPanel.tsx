@@ -157,7 +157,7 @@ export function FormulaConstructorPanel({
   onFillDraftFromFormula,
   onResetDrafts,
 }: FormulaConstructorPanelProps) {
-  const [expanded, setExpanded] = useState(true)
+  const [expanded, setExpanded] = useState(false)
 
   function patch(partial: Partial<WorkspaceFormulaDto>) {
     onChange({ ...formula, ...partial })
@@ -266,7 +266,7 @@ export function FormulaConstructorPanel({
               Скинути ({dirtyRowsCount})
             </Button>
           ) : null}
-          {canEdit ? (
+          {canEdit && (expanded || applicableCount > 0) ? (
             <Button
               size="xs"
               radius="xl"

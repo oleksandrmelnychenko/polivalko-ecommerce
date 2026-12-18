@@ -23,21 +23,17 @@
 }
 
 .pb-workspace-switcher {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex: 0 1 235px;
+  min-width: 0;
 }
 
 .pb-workspace-switcher .mantine-Input-input {
   font-weight: 600;
 }
 
-.pb-workbench-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
+.pb-workbench-search {
+  flex: 1 1 190px;
+  min-width: 0;
 }
 
 .pb-workbench-bar .mantine-Input-input {
@@ -253,6 +249,9 @@
 
 /* Visual Formula Constructor Panel (integrated inside unified .pb-matrix-card) */
 .pb-formula-panel {
+  flex: none;
+  max-height: min(45dvh, 400px);
+  overflow-y: auto;
   background: #fcfcfd;
   border: 0;
   border-bottom: 1px solid var(--app-line);
@@ -304,16 +303,9 @@
 }
 
 .pb-formula-equation {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: var(--app-compact-radius);
-  background: white;
-  border: 1px solid var(--app-line);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--mantine-color-gray-8);
+  font-size: 12px;
+  color: var(--mantine-color-gray-7);
+  overflow-wrap: anywhere;
 }
 
 .pb-formula-body {
@@ -381,7 +373,7 @@
 
 .pb-formula-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 6px 8px;
   align-items: end;
 }
@@ -403,6 +395,7 @@
 
 /* Unified Matrix Card Wrapper */
 .pb-matrix-card {
+  container: price-table / inline-size;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1175,6 +1168,7 @@
 
 .pb-draft-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
@@ -1207,12 +1201,11 @@
   font-weight: 700;
 }
 
-.pb-draft-no-cost {
-  font-size: 10.5px;
-  color: var(--mantine-color-gray-5);
-}
+.pb-draft-quick-btns:empty,
+.pb-draft-footer:not(:has(.pb-draft-margin-badge, button)) { display: none; }
 
 .pb-draft-quick-btns {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1691,6 +1684,47 @@
 .pb-candidate-option-main span {
   font-size: 11px;
   color: var(--mantine-color-gray-6);
+}
+
+@container price-table (max-width: 1460px) {
+  .pb-formula-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container price-table (max-width: 920px) {
+  .pb-workbench-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .pb-workspace-switcher { grid-column: 1 / 3; }
+  .pb-workbench-bar .pb-table-menu { grid-column: 3; grid-row: 1; }
+  .pb-workbench-bar .mantine-Button-root { padding-inline: 8px; }
+}
+
+/* Unpin the edges when there is no room left for the middle columns. */
+@container price-table (max-width: 780px) {
+  .pb-matrix-scroll :is(.is-sticky-left, .is-sticky-right) {
+    left: auto !important;
+    right: auto !important;
+    box-shadow: none;
+  }
+
+  .pb-formula-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pb-formula-panel { padding: 6px 10px; }
+  .pb-formula-equation { flex: 1; min-width: 0; text-align: left; }
+  .pb-group-bar { max-width: calc(100cqi - 24px); }
+}
+
+@container price-table (max-width: 580px) {
+  .pb-workbench-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pb-workspace-switcher { grid-column: 1; }
+  .pb-workbench-search { grid-column: 1 / -1; grid-row: 2; }
+  .pb-workbench-bar .pb-table-menu { grid-column: 2; grid-row: 1; }
+  .pb-workbench-bar .mantine-Button-root { font-size: 11.5px; padding-inline: 4px; }
+  .pb-formula-toggle { width: 100%; }
+  .pb-formula-equation { font-size: 11px; }
 }
 
 @media (max-width: 64em) {

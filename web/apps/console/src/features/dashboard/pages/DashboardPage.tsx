@@ -691,7 +691,7 @@ export function DashboardPage() {
         )}
 
         {loadingPeriod && (
-          <div className="dash-kpis">
+          <div className="compact-metrics">
             {[1, 2, 3, 4].map((index) => (
               <DashboardSkeleton key={index} shape="metric" label="Завантаження показника за період" />
             ))}

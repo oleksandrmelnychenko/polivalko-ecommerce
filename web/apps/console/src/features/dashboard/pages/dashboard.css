@@ -529,46 +529,10 @@ a.dash-queue-item:focus-visible {
   gap: 4px;
 }
 
-.dash-kpis {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.dash-kpis .metric-tile {
-  gap: 4px;
-  padding: 10px 14px;
-}
-
-.dash-kpis .metric-label {
-  font-size: 12px;
-  gap: 6px;
-}
-
-.dash-kpis .metric-label svg {
-  height: 14px;
-  padding: 4px;
-  width: 14px;
-}
-
 .dash-kpis .metric-track {
   height: 3px;
 }
 
-.dash-kpi-value {
-  font-family: var(--font-money);
-  color: var(--brand-ink);
-  font-size: clamp(18px, 1.5vw, 22px);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  letter-spacing: -.035em;
-  line-height: 1.15;
-}
-
-.dash-kpi-value { overflow-wrap: anywhere; }
 .dash-kpi-amount { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .dash-kpi-prior {
   align-items: baseline;
@@ -1457,8 +1421,7 @@ a.dash-queue-item:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .dash-queue,
-  .dash-kpis {
+  .dash-queue {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1497,7 +1460,6 @@ a.dash-queue-item:focus-visible {
     padding-inline: 6px;
   }
 
-  .dash-kpis .metric-tile { gap: 4px; padding: 10px 12px; }
   .dash-queue-item { gap: 10px; }
 }
 

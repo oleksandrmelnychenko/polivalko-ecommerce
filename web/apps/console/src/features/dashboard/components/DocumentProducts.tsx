@@ -156,7 +156,8 @@ const PeriodProducts = memo(function PeriodProducts({ data, open }: { data: Docu
 
   return <>
     <ProductReportOverview value={formatPrice(totalNet)}
-      label={data.incompleteProducts ? 'Чистий обсяг продажів за товарами (без неповних документів)' : 'Чистий обсяг продажів за товарами'}
+      label="Чистий обсяг продажів за товарами"
+      note={data.incompleteProducts ? 'Без неповних документів' : undefined}
       comparison={overviewCompare}
       groups={[{ label: 'Прибуток пораховано', count: withProfit },
         { label: 'Без собівартості', count: data.products.length - withProfit }]} />

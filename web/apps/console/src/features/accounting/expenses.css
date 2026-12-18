@@ -22,10 +22,17 @@
   flex: 0 0 220px;
 }
 
-.exp-kpis .metric-tile {
-  display: grid;
-  gap: 3px;
-  padding: 9px 12px;
+.exp-kpi-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.exp-kpis .metric-amount[data-empty] {
+  color: var(--mantine-color-gray-7);
+  font: 550 14px/1.4 var(--font-sans);
+  letter-spacing: normal;
 }
 
 .exp-kpi-sub {
@@ -40,11 +47,6 @@
 
 .exp-kpi-sub[data-tone='bad'] {
   color: #b42318;
-}
-
-.exp-kpi-action {
-  justify-self: start;
-  margin-top: 2px;
 }
 
 .exp-quick-form {

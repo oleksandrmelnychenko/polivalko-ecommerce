@@ -565,6 +565,7 @@ export function ExpensesPage() {
   const planNum = Number(report?.effectivePlan ?? 0)
   const ownerDrawNum = Number(report?.ownerDrawTotal ?? 0)
   const gpNum = report?.grossProfitManual != null ? Number(report.grossProfitManual) : null
+  const planAction = gpNum != null || report?.monthPlanTarget != null ? 'Змінити план і валовий прибуток' : 'Задати план і валовий прибуток'
   const netResult = gpNum != null ? gpNum - operatingNum : null
   const planDiff = planNum > 0 ? planNum - operatingNum : null
   const planPercent = planNum > 0 ? Math.min(100, Math.round((operatingNum / planNum) * 100)) : 0
@@ -760,10 +761,10 @@ export function ExpensesPage() {
           </section>
 
           {report && (
-            <div className="work-queues exp-kpis" role="region" aria-label="Підсумки витрат">
+            <div className="compact-metrics exp-kpis" role="region" aria-label="Підсумки витрат">
               <div className="metric-tile">
                 <MetricLabel icon={IconReceipt}>Операційні витрати</MetricLabel>
-                <strong>{money(report.operatingTotal, 'UAH')}</strong>
+                <strong className="metric-amount">{money(report.operatingTotal, 'UAH')}</strong>
                 {Number(report.directCashTotal) > 0 && Number(report.accountExpensesTotal) > 0 ? (
                   <span className="exp-kpi-sub">
                     Оборотні: {money(report.accountExpensesTotal, 'UAH')} · Необоротні: {money(report.directCashTotal, 'UAH')}
@@ -777,7 +778,7 @@ export function ExpensesPage() {
 
               <div className="metric-tile">
                 <MetricLabel icon={IconTarget}>План витрат</MetricLabel>
-                <strong>{planNum > 0 ? money(report.effectivePlan, 'UAH') : 'Не задано'}</strong>
+                <strong className="metric-amount" data-empty={planNum <= 0 || undefined}>{planNum > 0 ? money(report.effectivePlan, 'UAH') : 'Не задано'}</strong>
                 {planNum > 0 && (
                   <>
                     <Progress
@@ -797,14 +798,29 @@ export function ExpensesPage() {
 
               <div className="metric-tile">
                 <MetricLabel icon={IconUserDollar}>Власні потреби</MetricLabel>
-                <strong>{money(report.ownerDrawTotal, 'UAH')}</strong>
+                <strong className="metric-amount">{money(report.ownerDrawTotal, 'UAH')}</strong>
               </div>
 
               <div className="metric-tile">
-                <MetricLabel icon={IconTrendingUp}>
-                  {netResult != null ? 'Чистий залишок' : 'Валовий прибуток (В.П.)'}
-                </MetricLabel>
-                <strong style={netResult != null && netResult < 0 ? { color: '#b42318' } : undefined}>
+                <div className="exp-kpi-heading">
+                  <MetricLabel icon={IconTrendingUp}>
+                    {netResult != null ? 'Чистий залишок' : 'Валовий прибуток (В.П.)'}
+                  </MetricLabel>
+                  {canManage && report.month && (
+                    <Tooltip label={planAction}>
+                      <ActionIcon
+                        variant="default"
+                        size="sm"
+                        className="exp-no-print"
+                        aria-label={planAction}
+                        onClick={() => setPlanModalOpen(true)}
+                      >
+                        <IconPencil size={14} aria-hidden="true" />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                </div>
+                <strong className="metric-amount" data-empty={netResult == null || undefined} style={netResult != null && netResult < 0 ? { color: '#b42318' } : undefined}>
                   {netResult != null ? money(netResult.toFixed(2), 'UAH') : 'Не вказано'}
                 </strong>
                 {gpNum != null ? (
@@ -815,16 +831,6 @@ export function ExpensesPage() {
                 ) : Number(report.salesRevenue) > 0 ? (
                   <span className="exp-kpi-sub">Продажі: {money(report.salesRevenue, 'UAH')}</span>
                 ) : null}
-                {canManage && report.month && (
-                  <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    className="exp-kpi-action exp-no-print"
-                    onClick={() => setPlanModalOpen(true)}
-                  >
-                    {gpNum != null || report.monthPlanTarget != null ? 'Змінити план / В.П.' : 'Задати план і В.П.'}
-                  </Button>
-                )}
               </div>
             </div>
           )}

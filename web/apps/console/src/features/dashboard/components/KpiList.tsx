@@ -64,13 +64,13 @@ export function KpiTiles({
   compareLabel?: string
 }) {
   return (
-    <ul className="dash-kpis" aria-label="Показники за період">
+    <ul className="dash-kpis compact-metrics" aria-label="Показники за період">
       {items.map(({ label, hint, icon: Icon, now, before, value, prior, inverse }) => {
         const scale = Math.max(Math.abs(now), Math.abs(before), 1)
         return (
           <MetricTile key={label} icon={Icon} label={label} hint={hint}>
             <div className="dash-kpi-amount">
-              <strong className="dash-kpi-value">{value}</strong>
+              <strong className="metric-amount">{value}</strong>
               <DeltaChip current={now} previous={before} inverse={inverse} />
             </div>
             <div className="dash-kpi-prior" title={`${compareLabel}: ${prior}`}>

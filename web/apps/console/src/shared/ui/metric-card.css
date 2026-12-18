@@ -37,6 +37,49 @@
   min-width: 0;
 }
 
+/* The same compact summaries are used on the dashboard, in reports and in accounting. */
+.compact-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compact-metrics .metric-tile {
+  gap: 4px;
+  padding: 10px 14px;
+  border-color: var(--app-line);
+}
+
+.compact-metrics .metric-label {
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compact-metrics .metric-label > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.compact-metrics .metric-amount {
+  color: var(--brand-ink);
+  font: 600 clamp(14px, min(10cqi, max(18px, 1.5vw)), 22px)/1.15 var(--font-money);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 62em) {
+  .compact-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 48em) {
+  .compact-metrics .metric-tile { padding: 9px 10px; }
+}
+
 .metric-hint {
   align-items: center;
   color: var(--mantine-color-gray-5);

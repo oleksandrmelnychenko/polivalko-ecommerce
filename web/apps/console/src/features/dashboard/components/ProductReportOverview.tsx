@@ -5,6 +5,7 @@ import { DeltaChip } from './DeltaChip'
 type OverviewProps = {
   value: string
   label: string
+  note?: string
   period?: string
   comparison?: {
     current: number
@@ -15,17 +16,17 @@ type OverviewProps = {
   groups: [{ label: string; count: number }, { label: string; count: number }]
 }
 
-export function ProductReportOverview({ value, label, comparison, groups }: OverviewProps) {
+export function ProductReportOverview({ value, label, note, comparison, groups }: OverviewProps) {
   const total = groups[0].count + groups[1].count
   const share = total ? groups[0].count / total : 0
   return (
     <div className="report-overview">
       <div className="report-lead">
-        <div className="report-value-row">
+        <div className="report-value-row" role="group" aria-label={label}>
           <strong className="report-value">{value}</strong>
           {comparison ? <DeltaChip current={comparison.current} previous={comparison.previous} /> : null}
         </div>
-        <span>{label}</span>
+        {note && <span>{note}</span>}
         {comparison ? (
           <small className="report-compare-line">
             {comparison.label}: <strong>{comparison.previousText}</strong>

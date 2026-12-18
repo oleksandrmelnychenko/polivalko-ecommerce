@@ -1,9 +1,10 @@
-import { Alert, Button, Checkbox, CloseButton, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Checkbox, CloseButton, Group, Menu, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import {
+  IconArchive,
   IconArrowsSort,
   IconBuilding,
   IconArrowMerge,
-  IconChevronRight,
+  IconChevronDown,
   IconDiscount,
   IconFileDescription,
   IconFilterOff,
@@ -13,6 +14,7 @@ import {
   IconSparkles,
   IconScale,
   IconSearch,
+  IconTrash,
   IconUser,
   IconUsers,
 } from '@tabler/icons-react'
@@ -48,6 +50,7 @@ import { currencyLabel, money, read, save, useRegister, type Page, type Partner,
 const EditRegister = lazy(() => import('./EditRegister').then((m) => ({ default: m.EditRegister })))
 const PartnerDocuments = lazy(() => import('./PartnerDocuments').then((m) => ({ default: m.PartnerDocuments })))
 const PartnerMergeDialog = lazy(() => import('./PartnerMerges').then((m) => ({ default: m.PartnerMergeDialog })))
+const PartnerReconciliation = lazy(() => import('./PartnerReconciliation').then((m) => ({ default: m.PartnerReconciliation })))
 const PartnerOffsets = lazy(() => import('./PartnerOffsets').then((m) => ({ default: m.PartnerOffsets })))
 const SupplierOffersPanel = lazy(() => import('./SupplierOffersPanel').then((m) => ({ default: m.SupplierOffersPanel })))
 const PartnerOpeningList = lazy(() => import('./PartnerOpenings').then((m) => ({ default: m.PartnerOpeningList })))
@@ -57,9 +60,6 @@ import { PartnerCleanupDialog, type CleanupSelection } from './PartnerCleanupDia
 import './partners.css'
 
 const directory = '/finance/partners'
-// The balance report matches rows by the card's current name as well, so search by it.
-const balancesLink = (partner: Partner) =>
-  '/finance/balances?' + new URLSearchParams({ view: 'reports', q: partner.title.trim() })
 const checks = [
   { value: 'cleanup', label: 'Назва потребує впорядкування' },
   { value: 'duplicates', label: 'Можливі дублікати' },
@@ -603,6 +603,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const [unmerging, setUnmerging] = useState<string | null>(null)
   const [mergeError, setMergeError] = useState('')
   const [balanceTick, setBalanceTick] = useState(0)
+  const [balancePeriod, setBalancePeriod] = useState({ from: '', to: '' })
   const [cleanup, setCleanup] = useState<CleanupSelection | null>(null)
   const dialog = !!cleanup || operationOpen || renaming || editingProfile || merging
   const [params] = useSearchParams()
@@ -643,6 +644,8 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const detail = useRegister<PartnerCard>('partners/' + id)
   const positions = useRegister<components['schemas']['PartnerPosition'][]>('partners/' + id + '/positions', active === 'balances')
   const partner = detail.data?.partner
+  const canEditPartner = can(PermissionKeys.Accounting.Edit) && !partner?.mergedInto && partner?.title.trim().toLowerCase() !== 'кінцевий споживач'
+  const canPrepareOffer = !detail.data?.archived && can(PermissionKeys.Analytics.ViewProducts) && can(PermissionKeys.Accounting.Edit)
   useOverlayDocumentTitle(partner?.title || 'Картка контрагента')
   const leavePartner = useCallback(() => {
     if (navState?.documentBackground || navState?.marketSearch != null || navState?.balanceSearch != null) navigate(-1)
@@ -675,29 +678,40 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
             </div>
             {partner.note && <Text size="sm" className="partner-note">{partner.note}</Text>}
             {detail.data.archived && <TableChip tone="warning" value="В архіві" />}
-            {can(PermissionKeys.Accounting.Edit) && !partner.mergedInto && partner.title.trim().toLowerCase() !== 'кінцевий споживач' && (
-              detail.data.archived
-                ? <Button size="xs" onClick={() => setCleanup({ cards: [partner], action: 'restore' })}>Відновити</Button>
-                : <>
-                    <Button size="xs" variant="default" onClick={() => setCleanup({ cards: [partner], action: 'archive' })}>Архівувати</Button>
-                    <Button size="xs" color="red" variant="light" onClick={() => setCleanup({ cards: [partner], action: 'remove' })}>Видалити</Button>
-                  </>
+            {(canEditPartner || canPrepareOffer) && (
+              <div className="partner-actions">
+                {canPrepareOffer && (
+                  <Button component={Link} size="xs" to={'/analytics/business?tab=offers&partner=' + id}>Підготувати пропозицію</Button>
+                )}
+                {canEditPartner && (detail.data.archived ? (
+                  <Button size="xs" onClick={() => setCleanup({ cards: [partner], action: 'restore' })}>Відновити</Button>
+                ) : (
+                  <Menu position="bottom-end" width={220}>
+                    <Menu.Target>
+                      <Button size="xs" variant="default" rightSection={<IconChevronDown size={14} />}>Дії</Button>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item leftSection={<IconPhone size={14} />} onClick={() => setEditingProfile(true)}>
+                        Телефон і знижка
+                      </Menu.Item>
+                      <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => setRenaming(true)}>
+                        Змінити назву
+                      </Menu.Item>
+                      <Menu.Item leftSection={<IconArrowMerge size={14} />} onClick={() => setMerging(true)}>
+                        Приєднати дублікат
+                      </Menu.Item>
+                      <Menu.Divider />
+                      <Menu.Item leftSection={<IconArchive size={14} />} onClick={() => setCleanup({ cards: [partner], action: 'archive' })}>
+                        Архівувати
+                      </Menu.Item>
+                      <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => setCleanup({ cards: [partner], action: 'remove' })}>
+                        Видалити
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
+                ))}
+              </div>
             )}
-            {can(PermissionKeys.Accounting.Edit) && !detail.data.archived && partner.title.trim().toLowerCase() !== 'кінцевий споживач' && !partner.mergedInto && (
-              <>
-                <Button size="xs" variant="default" leftSection={<IconPhone size={14} />} onClick={() => setEditingProfile(true)}>
-                  Телефон і знижка
-                </Button>
-                <Button size="xs" variant="default" leftSection={<IconPencil size={14} />} onClick={() => setRenaming(true)}>
-                  Змінити назву
-                </Button>
-                <Button size="xs" variant="default" leftSection={<IconArrowMerge size={14} />} onClick={() => setMerging(true)}>
-                  Приєднати дублікат
-                </Button>
-              </>
-            )}
-            {!detail.data.archived && can(PermissionKeys.Analytics.ViewProducts) && can(PermissionKeys.Accounting.Edit) &&
-              <Button component={Link} size="xs" to={'/analytics/business?tab=offers&partner=' + id}>Підготувати пропозицію</Button>}
           </header>
           {partner.mergedInto && (
             <Alert color="yellow" className="partner-merged" title="Картку об’єднано з іншою">
@@ -755,7 +769,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
               const next = new URLSearchParams(params)
               if (key === 'documents') next.delete('section')
               else next.set('section', key)
-              return <Link key={key} replace to={{ pathname: '/finance/partners/' + id, search: next.toString() }} state={navState}
+              return <Link key={key} replace preventScrollReset to={{ pathname: '/finance/partners/' + id, search: next.toString() }} state={navState}
                 aria-current={active === key ? 'page' : undefined}>{label}</Link>
             })}
           </nav>
@@ -776,10 +790,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
           {active === 'balances' && <>
             <section className="ledger-card partner-block partner-positions-list">
               <header className="partner-balance-heading">
-                <h2><MetricLabel icon={IconScale}>Взаєморозрахунки</MetricLabel></h2>
-                <Button component={Link} size="xs" rightSection={<IconChevronRight size={15} />} to={balancesLink(partner)}>
-                  Перейти до звірки
-                </Button>
+                <h2><MetricLabel icon={IconScale}>Поточні залишки</MetricLabel></h2>
               </header>
               {!positions.data ? (
                 <PageState
@@ -800,6 +811,9 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
                 <p className="partner-balance-empty">Облікових залишків немає.</p>
               )}
             </section>
+            <Suspense fallback={<PageState kind="loading" />}>
+              <PartnerReconciliation key={balanceTick} id={id} period={balancePeriod} onPeriodChange={setBalancePeriod} />
+            </Suspense>
             <Suspense fallback={null}>
               <section className="ledger-card partner-block">
                 <PartnerOffsets

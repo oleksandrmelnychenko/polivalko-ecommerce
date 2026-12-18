@@ -254,11 +254,11 @@ function CurrentBalances() {
                     className="app-row-clickable"
                     onClick={(e) => {
                       if (isInteractiveClick(e)) return
-                      openPartner(r.partnerId)
+                      openPartner(r.partnerId, 'balances')
                     }}
                   >
                     <Table.Td>
-                      <PartnerDetailLink id={r.partnerId}>{r.partner}</PartnerDetailLink>
+                      <PartnerDetailLink id={r.partnerId} section="balances">{r.partner}</PartnerDetailLink>
                     </Table.Td>
                     <Table.Td data-label="Організація">{r.organization}</Table.Td>
                     <Table.Td data-label="До отримання" className="register-money">{money(r.receivable, r.currency)}</Table.Td>
@@ -583,14 +583,14 @@ function BalanceReports() {
                       r.linkedPartner
                         ? (e) => {
                             if (isInteractiveClick(e)) return
-                            openPartner(r.linkedPartner!)
+                            openPartner(r.linkedPartner!, 'balances')
                           }
                         : undefined
                     }
                   >
                     <Table.Td>
                       {r.linkedPartner ? (
-                        <PartnerDetailLink id={r.linkedPartner}>{r.partnerName || r.partnerTitle}</PartnerDetailLink>
+                        <PartnerDetailLink id={r.linkedPartner} section="balances">{r.partnerName || r.partnerTitle}</PartnerDetailLink>
                       ) : (
                         r.partnerName || r.partnerTitle || 'Без назви'
                       )}

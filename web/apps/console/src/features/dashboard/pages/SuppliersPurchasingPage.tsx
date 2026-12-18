@@ -224,10 +224,6 @@ function SuppliersWorkspace({ account }: { account: string }) {
 
       {report ? (
         <>
-          <div className="app-cell-sub">
-            Враховано видимі товари з обліком залишків. Постачальника визначено за останнім надходженням
-            на кінець періоду продажів. Ціну закупівлі звірено зі складом та організацією товару.
-          </div>
           <div className="sup-kpis">
             <div className="sup-kpi-card">
               <MetricLabel icon={IconTruckDelivery}>Постачальники</MetricLabel>
@@ -534,8 +530,9 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                         <Button
                                           size="compact-xs"
                                           radius="xl"
-                                          variant="light"
-                                          leftSection={<IconShoppingCart size={13} />}
+                                          color="dark"
+                                          aria-label={'У кошик · ' + item.name}
+                                          leftSection={<IconShoppingCart size={13} aria-hidden="true" />}
                                           onClick={() => basket.add([{ ...source.group, items: [source.item] }])}
                                         >
                                           У кошик

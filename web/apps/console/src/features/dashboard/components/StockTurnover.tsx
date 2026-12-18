@@ -117,7 +117,8 @@ function StockReport({ supplier, days, account, purchasesOpen, openPurchases, cl
       aside={<button type="button" className="report-action" title="План закупівель у постачальників"
         aria-label="План закупівель у постачальників" aria-haspopup="dialog" onClick={openPurchases}><IconShoppingCart size={19} aria-hidden="true" /></button>}>
       {report ? <ProductReportOverview value={report.incompleteSales ? '—' : numberFormat.format(report.buyCount)}
-        label={report.incompleteSales ? 'Бракує даних для розрахунку закупівлі' : 'Товарів до закупівлі'}
+        label="Товарів до закупівлі"
+        note={report.incompleteSales ? 'Бракує даних для розрахунку закупівлі' : undefined}
         period={dateRange(report.start, report.through)}
         groups={[{ label: 'Немає в наявності', count: report.outCount }, { label: 'Малий залишок', count: report.lowCount }]} />
         : query.isLoading ? <DashboardSkeleton inset label="Завантаження залишків" />

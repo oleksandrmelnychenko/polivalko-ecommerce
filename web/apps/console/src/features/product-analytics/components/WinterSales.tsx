@@ -4,6 +4,7 @@ import { Button, Select } from '@mantine/core'
 import { IconChartBar, IconChevronDown, IconFileInvoice, IconPercentage, IconPlant, IconSend, IconTruck, IconWallet } from '@tabler/icons-react'
 import { useSearchParams } from 'react-router-dom'
 import { useRegister } from '@/shared/api/accounting'
+import { formatAmount, formatPrice } from '@/shared/lib/salesFormat'
 import { kyivDay } from '@/shared/lib/kyivTime'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { MetricLabel, MetricTile } from '@/shared/ui/MetricCard'
@@ -34,11 +35,11 @@ function StatisticalOfferResults({ group }: { group: StatisticalOffers }) {
   const partial = group.costed < group.shipments
   return <AnalyticsCard title={<MetricLabel icon={IconSend}>Пропозиції за статистикою продажів</MetricLabel>}
     description="За тижнем видачі пропозиції. Сума відвантажень і валовий прибуток включають повну суму пов’язаних видаткових накладних (зокрема пізніших тижнів) до вирахування повернень.">
-    <ul className="winter-metrics">
-      <MetricTile icon={IconSend} label="Видано пропозицій"><strong>{group.issued}</strong></MetricTile>
-      <MetricTile icon={IconTruck} label="Пропозицій із відвантаженням"><strong>{group.converted}</strong></MetricTile>
-      <MetricTile icon={IconFileInvoice} label="Сума відвантажень"><strong>{uah(group.turnover)}</strong></MetricTile>
-      <MetricTile icon={IconWallet} label={partial ? 'Прибуток за оціненими накладними' : 'Валовий прибуток'}><strong>{uah(group.profit)}</strong></MetricTile>
+    <ul className="compact-metrics winter-metrics">
+      <MetricTile icon={IconSend} label="Видано пропозицій"><strong className="metric-amount">{formatAmount(group.issued)}</strong></MetricTile>
+      <MetricTile icon={IconTruck} label="Пропозицій із відвантаженням"><strong className="metric-amount">{formatAmount(group.converted)}</strong></MetricTile>
+      <MetricTile icon={IconFileInvoice} label="Сума відвантажень"><strong className="metric-amount">{formatPrice(group.turnover)}</strong></MetricTile>
+      <MetricTile icon={IconWallet} label={partial ? 'Прибуток за оціненими накладними' : 'Валовий прибуток'}><strong className="metric-amount">{group.profit == null ? '—' : formatPrice(group.profit)}</strong></MetricTile>
     </ul>
     {group.shipments > 0 && <p>Собівартість визначено для {group.costed} із {group.shipments} накладних.
       {group.estimated > 0 && ' Для ' + group.estimated + ' накладних використано ціни попередніх закупівель.'}</p>}
@@ -142,11 +143,11 @@ export function WinterSales({ sectionSelect }: { sectionSelect?: ReactNode }) {
         ? 'Показано розрахунки з відвантаженнями товарів постачальника за останнім надходженням на кінець вибраного тижня.'
         : 'За тижнем видачі розрахунку. Враховано також пов’язані накладні наступних тижнів.'}>
         {offers.data ? <>
-          <ul className="winter-metrics">
-            {!supplier && <MetricTile icon={IconSend} label="Видано розрахунків"><strong>{rows.length}</strong></MetricTile>}
-            <MetricTile icon={IconFileInvoice} label="З відвантаженням"><strong>{shipped.length}</strong></MetricTile>
-            {!supplier && <MetricTile icon={IconPercentage} label="Частка з відвантаженням"><strong>{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>}
-            <MetricTile icon={IconWallet} label="Сума відвантажень"><strong>{uah(shipped.reduce((sum,o) => sum+o.shipped,0))}</strong></MetricTile>
+          <ul className="compact-metrics winter-metrics">
+            {!supplier && <MetricTile icon={IconSend} label="Видано розрахунків"><strong className="metric-amount">{formatAmount(rows.length)}</strong></MetricTile>}
+            <MetricTile icon={IconFileInvoice} label="З відвантаженням"><strong className="metric-amount">{formatAmount(shipped.length)}</strong></MetricTile>
+            {!supplier && <MetricTile icon={IconPercentage} label="Частка з відвантаженням"><strong className="metric-amount">{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>}
+            <MetricTile icon={IconWallet} label="Сума відвантажень"><strong className="metric-amount">{formatPrice(shipped.reduce((sum,o) => sum+o.shipped,0))}</strong></MetricTile>
           </ul>
           <div className="winter-ledger"><OfferLedger showFocusFilter={false} rows={rows} changed={() => { offers.reload(); result.reload() }} /></div>
         </> : <p className="winter-status" role="status">{offers.isFetching ? 'Завантаження розрахунків…' : 'Не вдалося завантажити розрахунки.'}

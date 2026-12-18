@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react'
 import { matchPath, useLocation, useNavigate, type Location } from 'react-router-dom'
-import { DOCUMENTS_PATH, PARTNERS_PATH } from '@/shared/ui/DocumentLink'
+import { DOCUMENTS_PATH, PARTNERS_PATH, partnerPath } from '@/shared/ui/DocumentLink'
 
 const INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [role="button"], [role="checkbox"]'
 
@@ -33,8 +33,8 @@ export function useRowNavigate() {
         },
       })
     },
-    openPartner(id: string) {
-      navigate(PARTNERS_PATH + '/' + encodeURIComponent(id), {
+    openPartner(id: string, section?: 'balances') {
+      navigate(partnerPath(id, section), {
         state: { documentBackground: registerBackground(location) },
       })
     },

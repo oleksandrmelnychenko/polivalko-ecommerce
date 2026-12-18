@@ -401,7 +401,7 @@
 }
 .ba-interval-note { font-size: 12px; color: var(--pa-muted); }
 
-.winter-stack { display: grid; gap: 1rem; min-width: 0; }
+.winter-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .winter-stack .winter-stack > button { justify-self: start; }
 .winter-stack details { padding-block: .65rem; border-bottom: 1px solid var(--mantine-color-default-border); }
 .winter-stack summary { cursor: pointer; }
@@ -417,13 +417,13 @@
   padding: 14px;
 }
 .winter-filters input { font-family: var(--font-mono); }
-.winter-sales .pa-card-header { flex-wrap: wrap; gap: 12px; align-items: center; }
-.winter-sales .pa-card-header p { margin: 4px 0 0 40px; }
+.winter-sales .pa-card-header { padding: 9px 12px; }
+.winter-sales .pa-card-header p { margin: 3px 0 0 26px; font-size: 12px; }
 .winter-sales .ba-table { margin: 0; overscroll-behavior-x: contain; }
 .winter-sales table { min-width: 660px; }
 .winter-sales thead th { background: #fafafa; font-size: 11.5px; }
 .winter-sales tbody th { position: static; }
-.winter-sales td, .winter-sales thead th:not(:first-child) { text-align: right; }
+.winter-sales .ba-table td, .winter-sales .ba-table thead th:not(:first-child) { text-align: right; }
 .winter-sales td { font-family: var(--font-mono); white-space: nowrap; }
 .winter-coverage {
   display: inline-block;
@@ -434,27 +434,33 @@
   color: var(--pa-muted);
 }
 .winter-sales .winter-difference > * { background: var(--app-ground); font-weight: 600; }
-.winter-sales .winter-method, .winter-ledger { padding: 12px 16px; font-size: 13px; }
-.winter-sales .winter-method { color: var(--pa-muted); border: 0; }
+.winter-sales .winter-method { border: 0; }
+.winter-ledger:not(:has(> .offer-feedback:only-child)) { padding: 10px 12px; font-size: 13px; }
 .winter-method p { margin: 8px 0 0; max-width: 85ch; }
 .winter-sales .winter-history { padding: 0; }
-.winter-history > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; }
+.winter-history > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; }
 .winter-history > summary::-webkit-details-marker { display: none; }
 .winter-history[open] > summary > svg { transform: rotate(180deg); }
-.winter-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 14px;
-  list-style: none;
+.winter-sales .winter-metrics {
+  padding: 10px 12px;
   background: var(--app-ground);
 }
-.winter-metrics strong { font: 550 clamp(20px, 10cqi, 30px)/1.2 var(--font-mono); overflow-wrap: anywhere; }
+.winter-metrics:has(> :nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.winter-metrics .metric-amount { margin-top: auto; }
+.winter-sales .pa-card > p,
+.winter-ledger > .offer-feedback,
+.winter-sales .winter-method {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--pa-muted);
+}
 .winter-status { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; padding: 14px; }
-.winter-ledger > p { margin: 0; color: var(--pa-muted); }
 @media (max-width: 42em) {
   .winter-filters { grid-template-columns: minmax(0, 1fr); }
-  .winter-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .winter-metrics .metric-label { flex-wrap: wrap; font-size: 12px; }
+  .winter-sales .winter-metrics { padding: 8px; }
+  .winter-sales .pa-card-header p { margin-left: 0; }
 }

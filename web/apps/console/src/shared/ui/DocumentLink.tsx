@@ -22,9 +22,13 @@ function registerBackground(location: Location) {
   return location
 }
 
-export function PartnerDetailLink({ id, ...props }: Omit<LinkProps, 'to'> & { id: string }) {
+export function partnerPath(id: string, section?: 'balances') {
+  return PARTNERS_PATH + '/' + encodeURIComponent(id) + (section ? '?section=' + section : '')
+}
+
+export function PartnerDetailLink({ id, section, ...props }: Omit<LinkProps, 'to'> & { id: string; section?: 'balances' }) {
   const location = useLocation()
-  return <Link {...props} to={PARTNERS_PATH + '/' + encodeURIComponent(id)} state={{ documentBackground: registerBackground(location) }} />
+  return <Link {...props} to={partnerPath(id, section)} state={{ documentBackground: registerBackground(location) }} />
 }
 
 export function DocumentLink({ id, ...props }: Omit<LinkProps, 'to'> & { id: string }) {
