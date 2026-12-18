@@ -38,6 +38,7 @@ public sealed class Order
 
     public string? WarehouseRef { get; init; }
 
+    public bool IsPostomat { get; init; }
     public string? WarehouseName { get; init; }
 
     public string? DeliveryAddress { get; init; }

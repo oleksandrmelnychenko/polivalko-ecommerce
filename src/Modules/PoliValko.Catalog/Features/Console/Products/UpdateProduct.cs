@@ -30,7 +30,7 @@ internal static class UpdateProduct
         CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (request.AvailabilityMode is not null)
+        if (request.AvailabilityMode is not null || request.DeliveryRestriction is not null)
         {
             await reservations.LockAsync([id], ct);
         }
@@ -105,6 +105,8 @@ internal static class UpdateProduct
         var description = sanitizer.Sanitize(request.DescriptionHtml);
         CatalogConsoleValidation.CheckLength(errors, "descriptionHtml", description, 20_000);
         var attributes = CatalogConsoleValidation.ValidateAttributes(request.Attributes, errors);
+        if (request.DeliveryRestriction is { } restriction && !DeliveryRestrictions.IsValid(restriction))
+            errors["deliveryRestriction"] = ["Оберіть доступний режим доставки."];
         var normalizedMode = request.AvailabilityMode?.Trim().ToLowerInvariant();
         if (normalizedMode is not null && !ProductAvailabilityModes.IsValid(normalizedMode))
         {
@@ -116,7 +118,7 @@ internal static class UpdateProduct
             return TypedResults.ValidationProblem(errors);
         }
 
-        var before = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode };
+        var before = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode, product.DeliveryRestriction };
         var oldSlug = product.Slug;
         var now = time.GetUtcNow();
         var availabilityModeChanged = false;
@@ -144,6 +146,7 @@ internal static class UpdateProduct
         product.Brand = brand;
         product.DescriptionHtml = description;
         product.IsVisible = request.IsVisible;
+        if (request.DeliveryRestriction is not null) product.DeliveryRestriction = request.DeliveryRestriction;
         product.SeoTitle = CatalogConsoleValidation.NullIfEmpty(request.SeoTitle);
         product.SeoDescription = CatalogConsoleValidation.NullIfEmpty(request.SeoDescription);
         product.UpdatedAt = now;
@@ -169,7 +172,7 @@ internal static class UpdateProduct
         {
             before,
             accounting = request.Accounting,
-            after = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode },
+            after = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode, product.DeliveryRestriction },
             attributes = attributes.Count,
             labelIds,
         });

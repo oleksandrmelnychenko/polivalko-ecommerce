@@ -31478,6 +31478,10 @@
               "null",
               "string"
             ]
+          },
+          "deliveryRestriction": {
+            "type": "string",
+            "default": "standard"
           }
         }
       },
@@ -37881,6 +37885,10 @@
               "null",
               "string"
             ]
+          },
+          "isPostomat": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -44464,6 +44472,12 @@
               "null",
               "string"
             ]
+          },
+          "deliveryRestriction": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -44650,6 +44664,10 @@
                 "$ref": "#/components/schemas/DeliveryPrepaymentDto"
               }
             ]
+          },
+          "deliveryRestriction": {
+            "type": "string",
+            "default": "standard"
           }
         }
       },
@@ -50799,6 +50817,12 @@
             ]
           },
           "availabilityMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deliveryRestriction": {
             "type": [
               "null",
               "string"

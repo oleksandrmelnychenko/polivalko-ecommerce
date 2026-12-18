@@ -30,6 +30,7 @@ public sealed class Product
 
     public bool IsVisible { get; set; }
 
+    public string DeliveryRestriction { get; set; } = Contracts.DeliveryRestrictions.Standard;
     public bool IsBundle { get; set; }
 
     public bool IsArchived { get; set; }

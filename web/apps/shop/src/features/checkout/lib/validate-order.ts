@@ -2,7 +2,7 @@ import type { CreateOrderRequest } from "@polivalko/shared/api/types";
 import { contactErrors } from "@polivalko/shared/lib/orderContact";
 import { readContact } from "./order-request";
 
-export function validateOrder(request: CreateOrderRequest, form: FormData) {
+export function validateOrder(request: CreateOrderRequest, form: FormData, branchOnly = false) {
   const errors: Record<string, string> = {};
   for (const scope of ["customer", "recipient"] as const) {
     if (scope === "recipient" && !request.recipient) continue;
@@ -16,7 +16,7 @@ export function validateOrder(request: CreateOrderRequest, form: FormData) {
   if (!delivery?.method) errors["delivery.method"] = "Оберіть спосіб отримання.";
   if (delivery?.method === "nova_poshta" || delivery?.method === "nova_poshta_courier") {
     if (!delivery.settlementRef) errors["delivery.settlementRef"] = "Оберіть населений пункт зі списку.";
-    if (delivery.method === "nova_poshta" && !delivery.warehouseRef) errors["delivery.warehouseRef"] = "Оберіть відділення або поштомат.";
+    if (delivery.method === "nova_poshta" && !delivery.warehouseRef) errors["delivery.warehouseRef"] = branchOnly ? "Оберіть відділення." : "Оберіть відділення або поштомат.";
     if (delivery.method === "nova_poshta_courier") {
       if (!delivery.address?.street?.trim()) errors["delivery.address.street"] = "Вкажіть вулицю.";
       if (!delivery.address?.house?.trim()) errors["delivery.address.house"] = "Вкажіть номер будинку.";

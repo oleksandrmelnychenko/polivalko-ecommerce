@@ -59,6 +59,8 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
                 FreeStock = (p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity),
                 AvailabilityMode = p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
                     ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
+                p.DeliveryRestriction,
+                p.IsBundle,
                 p.IsVisible,
             })
             .ToListAsync(ct);
@@ -67,6 +69,15 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
         {
             return new Dictionary<Guid, ProductPricing>();
         }
+
+        // A kit inherits the strictest rule of the items actually shipped.
+        var bundleIds = rows.Where(r => r.IsBundle).Select(r => r.Id).ToArray();
+        var parts = bundleIds.Length == 0 ? [] : await db.Database.SqlQuery<PartDelivery>($"""
+            SELECT bp.bundle_id, p.delivery_restriction
+            FROM catalog.bundle_parts bp JOIN catalog.products p ON p.id = bp.part_id
+            WHERE bp.bundle_id = ANY({bundleIds}) AND p.delivery_restriction <> 'standard'
+            """).ToListAsync(ct);
+        var restrictions = parts.ToLookup(p => p.BundleId, p => p.DeliveryRestriction);
 
         var availabilitySettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
         var now = time.GetUtcNow();
@@ -109,7 +120,10 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
                     effective.InStock,
                     effective.DeliveryNote,
                     effective.AvailabilityMode, r.Codes.Code, r.Codes.Article, StorefrontProduct.ByMetre(r.Unit),
-                    r.OldPrice > r.Amount ? r.OldPrice : null);
+                    r.OldPrice > r.Amount ? r.OldPrice : null,
+                    r.IsBundle ? DeliveryRestrictions.Strictest(restrictions[r.Id].Append(r.DeliveryRestriction)) : r.DeliveryRestriction);
             });
     }
+
+    private sealed record PartDelivery(Guid BundleId, string DeliveryRestriction);
 }

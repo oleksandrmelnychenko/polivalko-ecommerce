@@ -105,6 +105,10 @@ public sealed class CheckoutApiTests(ApiFactory api)
         async Task<bool> LiveAsync() => (await _client.ReadAsync<List<PoliValko.Catalog.Features.Storefront.ProductAvailabilityDto>>(
             $"/api/v1/catalog/availability?ids={bundle.Id}")).Single().InStock;
         (await LiveAsync()).ShouldBeTrue();
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == a.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.DeliveryRestriction, DeliveryRestrictions.NoPostomat), Ct));
+        var kitQuote = await _client.PostAsJsonAsync("/api/v1/checkout/quote", new QuoteRequest([new(bundle.Id, 1)]), TestJson.Options, Ct);
+        (await kitQuote.ReadAsync<QuoteDto>(HttpStatusCode.OK)).DeliveryRestriction.ShouldBe(DeliveryRestrictions.NoPostomat);
         details.Bundle!.Count.ShouldBe(2);
         details.BundleSavings.ShouldNotBeNull();
         details.InStock.ShouldBeTrue();
@@ -196,6 +200,46 @@ public sealed class CheckoutApiTests(ApiFactory api)
         order.CustomerName.ShouldBe(valid.Customer.Name);
         order.RecipientName.ShouldBe(valid.Recipient.Name);
         order.RecipientPhone.ShouldBe("+380671234567");
+    }
+
+    [Fact]
+    public async Task Mixed_orders_recheck_product_delivery_rules_and_actual_warehouse_type()
+    {
+        var a = await api.AddProductAsync("vse-dlia-polyvu", "Товар для відділення", 300m, stock: 20);
+        var b = await api.AddProductAsync("vse-dlia-polyvu", "Товар для самовивозу", 100m, stock: 20);
+        var items = new CartLineRequest[] { new(a.Id, 1), new(b.Id, 1) };
+        async Task<QuoteDto> Quote() => await (await _client.PostAsJsonAsync("/api/v1/checkout/quote",
+            new QuoteRequest(items), TestJson.Options, Ct)).ReadAsync<QuoteDto>(HttpStatusCode.OK);
+        var branch = Order(a.Id, 1, "400.00", UniquePhone()) with { Items = items };
+        var locker = branch with { Delivery = new DeliveryRequest(DeliveryCodes.NovaPoshta, "demo-bucha", "demo-bucha-p31008") };
+        var courier = branch with { Delivery = new DeliveryRequest(DeliveryCodes.NovaPoshtaCourier, "demo-bucha", null,
+            new DeliveryAddressRequest("Центральна", "10", null)) };
+        (await Quote()).DeliveryRestriction.ShouldBe(DeliveryRestrictions.Standard);
+        var created = await (await PostOrderAsync(locker, Guid.NewGuid().ToString())).ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
+        (await api.WithDbAsync(db => db.Set<PoliValko.Ordering.Domain.Order>().Where(o => o.Number == created.Number)
+            .Select(o => o.IsPostomat).SingleAsync(Ct))).ShouldBeTrue();
+
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == a.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.DeliveryRestriction, DeliveryRestrictions.NoPostomat), Ct));
+        var limited = await Quote();
+        limited.DeliveryRestriction.ShouldBe(DeliveryRestrictions.NoPostomat);
+        limited.DeliveryMethods.Select(d => d.Code).ShouldContain(DeliveryCodes.NovaPoshtaCourier);
+        (await PostOrderAsync(locker, Guid.NewGuid().ToString())).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await PostOrderAsync(branch, Guid.NewGuid().ToString())).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == b.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.DeliveryRestriction, DeliveryRestrictions.PickupOnly), Ct));
+        var pickup = await Quote();
+        pickup.DeliveryRestriction.ShouldBe(DeliveryRestrictions.PickupOnly);
+        pickup.DeliveryMethods.Single().Code.ShouldBe(DeliveryCodes.Pickup);
+        foreach (var request in new[] { locker, branch, courier })
+        {
+            var rejected = await PostOrderAsync(request, Guid.NewGuid().ToString());
+            rejected.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await rejected.Content.ReadAsStringAsync(Ct)).ShouldContain("checkout.delivery_restricted");
+        }
+        var allowed = branch with { Delivery = new DeliveryRequest(DeliveryCodes.Pickup, null, null), Payment = new PaymentRequest(PaymentCodes.PayOnPickup) };
+        (await PostOrderAsync(allowed, Guid.NewGuid().ToString())).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
     [Fact]

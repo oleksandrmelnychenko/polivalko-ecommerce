@@ -7327,6 +7327,8 @@ export interface components {
             /** Format: date-time */
             editedAt?: null | string;
             editedBy?: null | string;
+            /** @default standard */
+            deliveryRestriction: string;
         };
         ConsoleProductImageDto: {
             /** Format: uuid */
@@ -8975,6 +8977,8 @@ export interface components {
             address: null | string;
             recipientName?: null | string;
             recipientPhone?: null | string;
+            /** @default false */
+            isPostomat: boolean;
         };
         OrderDto: {
             number: string;
@@ -10756,6 +10760,7 @@ export interface components {
             attributes: components["schemas"]["ProductAttributeDto"][];
             labelIds: string[];
             availabilityMode?: null | string;
+            deliveryRestriction?: null | string;
         };
         ProductSupplierOfferBrief: {
             /** Format: uuid */
@@ -10812,6 +10817,8 @@ export interface components {
             requiresConfirmation: boolean;
             deliveryNote?: null | string;
             codPrepayment?: null | components["schemas"]["DeliveryPrepaymentDto"];
+            /** @default standard */
+            deliveryRestriction: string;
         };
         QuoteLineDto: {
             /** Format: uuid */
@@ -12342,6 +12349,7 @@ export interface components {
             accounting?: null | components["schemas"]["ProductAccountingEdit"];
             expectedStorefront?: null | components["schemas"]["ProductStorefrontSnapshot"];
             availabilityMode?: null | string;
+            deliveryRestriction?: null | string;
         };
         UpdateProfileRequest: {
             name: null | string;

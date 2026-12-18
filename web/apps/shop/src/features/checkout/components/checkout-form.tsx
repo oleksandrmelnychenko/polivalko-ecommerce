@@ -74,6 +74,7 @@ function CheckoutFields({ mailDelivers, phone, pickupPoint }: CheckoutFormProps)
           }
         />
         <CheckoutPayment
+          postomat={checkout.postomat}
           unavailable={!!checkout.deliveryOption && checkout.paymentOptions.length === 0}
           requiresConfirmation={Boolean(checkout.quote?.requiresConfirmation)}
           paymentOptions={checkout.paymentOptions}

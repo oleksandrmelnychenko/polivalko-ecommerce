@@ -32,14 +32,20 @@ internal static class QuoteCheckout
         var fresh = await freshness.IsFreshAsync(ct);
         var requiresConfirmation = !fresh || CheckoutCalculator.RequiresConfirmationForShortage(lines, supplierSettings);
         var bankTransferReady = BankTransferSettingsStore.IsReady(await BankTransferSettingsStore.LoadAsync(db, ct));
+        var restriction = CheckoutCalculator.DeliveryRestriction(lines);
+        var methods = CheckoutCalculator.DeliveryOptions(await cards.GetOptionsAsync(ct), await delivery.GetAsync(ct), bankTransferReady)
+            .Where(option => DeliveryCodes.Parse(option.Code) is { } method && CheckoutCalculator.AllowsDelivery(restriction, method))
+            .Select(option => option.Code == DeliveryCodes.NovaPoshta && restriction == DeliveryRestrictions.NoPostomat
+                ? option with { Name = "Нова пошта: відділення" } : option)
+            .ToList();
         return TypedResults.Ok(new QuoteDto(
             lines.Select(CheckoutCalculator.ToDto).ToList(),
             MoneyDto.Hryvnia(subtotal),
             MoneyDto.Hryvnia(subtotal),
-            CheckoutCalculator.DeliveryOptions(await cards.GetOptionsAsync(ct), await delivery.GetAsync(ct), bankTransferReady),
+            methods,
             fresh,
             requiresConfirmation,
-            "Доставку оплачуєте за тарифами перевізника",
-            DeliveryPrepayment.Calculate(subtotal)));
+            restriction == DeliveryRestrictions.PickupOnly ? null : "Доставку оплачуєте за тарифами перевізника",
+            DeliveryPrepayment.Calculate(subtotal), restriction));
     }
 }

@@ -49,7 +49,8 @@ public sealed record QuoteDto(
     bool DataFresh,
     bool RequiresConfirmation = false,
     string? DeliveryNote = null,
-    DeliveryPrepaymentDto? CodPrepayment = null);
+    DeliveryPrepaymentDto? CodPrepayment = null,
+    string DeliveryRestriction = PoliValko.Catalog.Contracts.DeliveryRestrictions.Standard);
 
 public sealed record CustomerRequest(string? Name, string? Phone, string? Email);
 public sealed record RecipientRequest(string? Name, string? Phone);
@@ -94,7 +95,7 @@ public sealed record OrderItemDto(
     string? InternalCode = null,
     string? SupplierSku = null);
 
-public sealed record OrderDeliveryDto(string? SettlementName, string? WarehouseName, string? PickupAddress, string? Address, string? RecipientName = null, string? RecipientPhone = null);
+public sealed record OrderDeliveryDto(string? SettlementName, string? WarehouseName, string? PickupAddress, string? Address, string? RecipientName = null, string? RecipientPhone = null, bool IsPostomat = false);
 
 public sealed record OrderCustomerDto(string Name, string Phone, string? Email);
 

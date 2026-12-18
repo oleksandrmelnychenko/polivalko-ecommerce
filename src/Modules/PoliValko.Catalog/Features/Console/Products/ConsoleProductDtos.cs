@@ -216,7 +216,8 @@ public sealed record ConsoleProductDto(
     string? WarehouseStoreTitle = null,
     string AvailabilityMode = ProductAvailabilityModes.Auto,
     DateTimeOffset? EditedAt = null,
-    string? EditedBy = null);
+    string? EditedBy = null,
+    string DeliveryRestriction = DeliveryRestrictions.Standard);
 
 public sealed record UpdateProductRequest(
     string? DisplayName,
@@ -231,13 +232,15 @@ public sealed record UpdateProductRequest(
     IReadOnlyList<Guid>? LabelIds = null,
     ProductAccountingEdit? Accounting = null,
     ProductStorefrontSnapshot? ExpectedStorefront = null,
-    string? AvailabilityMode = null);
+    string? AvailabilityMode = null,
+    string? DeliveryRestriction = null);
 
 public sealed record ProductStorefrontSnapshot(
     string? DisplayName, string Slug, Guid CategoryId, string? Brand, string? DescriptionHtml,
     bool IsVisible, string? SeoTitle, string? SeoDescription,
     IReadOnlyList<ProductAttributeDto> Attributes, IReadOnlyList<Guid> LabelIds,
-    string? AvailabilityMode = null);
+    string? AvailabilityMode = null,
+    string? DeliveryRestriction = null);
 
 public sealed record ProductAccountingFields(string Sku, string Name, string? GroupRef, string? VariantGroup, string? VariantLabel);
 

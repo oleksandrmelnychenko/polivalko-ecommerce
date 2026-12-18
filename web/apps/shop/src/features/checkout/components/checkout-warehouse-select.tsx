@@ -22,6 +22,7 @@ function toOption(w: Warehouse, groupLabel: string): DropdownOption<string> {
 }
 
 export function CheckoutWarehouseSelect({
+  branchOnly = false,
   settlement,
   warehouses,
   warehouseStatus,
@@ -31,6 +32,7 @@ export function CheckoutWarehouseSelect({
   field,
   fieldError,
 }: FieldProps & {
+  branchOnly?: boolean;
   settlement: Settlement | null;
   warehouses: Warehouse[];
   warehouseStatus: WarehouseStatus;
@@ -50,7 +52,7 @@ export function CheckoutWarehouseSelect({
 
   return (
     <div className="field">
-      <label htmlFor="warehouse">Відділення або поштомат</label>
+      <label htmlFor="warehouse">{branchOnly ? "Відділення" : "Відділення або поштомат"}</label>
       <DropdownSelect
         id="warehouse"
         variant="field"
@@ -74,7 +76,7 @@ export function CheckoutWarehouseSelect({
       )}
       {warehouseStatus === "ready" && options.length === 0 && (
         <p role="status" className="field__help">
-          У цьому населеному пункті немає доступних відділень або поштоматів.
+          У цьому населеному пункті немає доступних {branchOnly ? "відділень" : "відділень або поштоматів"}.
         </p>
       )}
     </div>

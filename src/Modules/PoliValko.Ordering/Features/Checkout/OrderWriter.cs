@@ -84,6 +84,15 @@ internal sealed class OrderWriter(
                 [new("items", issues.Select(l => new StockIssueDto(l.ProductId, l.Quantity, l.Issue!)).ToList())]);
         }
 
+        var restriction = CheckoutCalculator.DeliveryRestriction(lines);
+        if (!CheckoutCalculator.AllowsDelivery(restriction, valid.Delivery, valid.Warehouse?.Type))
+        {
+            return Problems.Create(StatusCodes.Status409Conflict, "checkout.delivery_restricted",
+                "Змініть спосіб отримання", restriction == DeliveryRestrictions.PickupOnly
+                    ? "У кошику є товар, для якого доступний лише самовивіз."
+                    : "Замовлення не можна доставити в поштомат. Оберіть інший спосіб отримання.");
+        }
+
         if (subtotal != valid.ExpectedTotal)
         {
             return Problems.Create(
@@ -138,6 +147,7 @@ internal sealed class OrderWriter(
             RecipientPhone = valid.RecipientPhone,
             SettlementRef = valid.Settlement?.Ref,
             SettlementName = valid.Settlement?.Name,
+            IsPostomat = valid.Warehouse?.Type == WarehouseType.Postomat,
             WarehouseRef = valid.Warehouse?.Ref,
             WarehouseName = valid.Warehouse is { } w ? Clip($"{w.Name}, {w.Address}", 300) : null,
             DeliveryAddress = valid.Address,

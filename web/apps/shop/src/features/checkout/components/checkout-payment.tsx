@@ -1,3 +1,4 @@
+import { codBalance } from "../lib/delivery";
 import type { ReactNode } from "react";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import type { Quote } from "@polivalko/shared/api/types";
@@ -18,6 +19,7 @@ const PAYMENT: Record<string, { icon: ReactNode; note: string }> = {
 const CARD_PREFIX = "card:";
 
 export function CheckoutPayment({
+  postomat,
   unavailable,
   requiresConfirmation = false,
   paymentOptions,
@@ -28,6 +30,7 @@ export function CheckoutPayment({
   setCardProvider,
   fieldError,
 }: Pick<FieldProps, "fieldError"> & {
+  postomat: boolean;
   unavailable: boolean;
   requiresConfirmation?: boolean;
   paymentOptions: PaymentOption[];
@@ -42,7 +45,7 @@ export function CheckoutPayment({
   const full = prepayment && Number(prepayment.onDelivery.value) === 0;
   const canPrepayOnline = paymentOptions.some((p) => p.code === "card");
   const codTiming = prepayment
-    ? `${formatMoney(prepayment.required)}${canPrepayOnline ? " онлайн" : ""} до відправлення${full ? "" : `, ${formatMoney(prepayment.onDelivery)} при отриманні`}. ${requiresConfirmation ? "Оплата після підтвердження менеджером." : "Доставка оплачується окремо."}`
+    ? `${formatMoney(prepayment.required)}${canPrepayOnline ? " онлайн" : ""} до відправлення${full ? "" : (postomat ? ". " : ", ") + codBalance(formatMoney(prepayment.onDelivery), postomat)}. ${requiresConfirmation ? "Оплата після підтвердження менеджером." : "Доставка оплачується окремо."}`
     : "До 200 грн включно — повна оплата, понад 200 грн — передоплата 200 грн.";
   // With more than one bank, online payment opens as one row per bank.
   const options: CheckoutOption[] = paymentOptions.flatMap((p): CheckoutOption[] =>
@@ -55,7 +58,7 @@ export function CheckoutPayment({
         }))
       : [{
           code: p.code,
-          title: p.code === "cash_on_delivery" && full ? "Повна оплата до відправлення" : p.name,
+          title: p.code !== "cash_on_delivery" ? p.name : full ? "Повна оплата до відправлення" : postomat ? "Післяплата в поштоматі" : p.name,
           icon: PAYMENT[p.code]?.icon ?? <WalletIcon />,
           notes: [p.code === "card" ? cardTiming : p.code === "bank_transfer" ? bankTiming : p.code === "cash_on_delivery" ? codTiming : (PAYMENT[p.code]?.note ?? "")],
         }],

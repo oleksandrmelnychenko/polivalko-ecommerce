@@ -29,7 +29,12 @@ export function OrderPaymentDetails({ order }: { order: Order }) {
           {Number(plan.received.value) > 0 && <p>Отримано {formatMoney(plan.received)}.</p>}
           {plan.isDue && <p>{waiting ? "Після підтвердження замовлення потрібно буде сплатити" : "Потрібно сплатити"} <strong>{formatMoney(plan.due)}</strong>.</p>}
           {plan.isDue && !waiting && !order.canPay && !order.bankTransfer && <p>Менеджер надасть реквізити для оплати.</p>}
-          <p>При отриманні за товари — <strong>{formatMoney(plan.onDelivery)}</strong>. Доставка оплачується окремо.</p>
+          <p>
+            {Number(plan.onDelivery.value) > 0 && (order.delivery.isPostomat
+              ? <>Решту <strong>{formatMoney(plan.onDelivery)}</strong> сплатіть до отримання посилки в поштоматі. </>
+              : <>При отриманні за товари — <strong>{formatMoney(plan.onDelivery)}</strong>. </>)}
+            Доставка оплачується окремо.
+          </p>
         </section>
       )}
       {order.bankTransfer && <OrderBankTransfer details={order.bankTransfer} total={plan?.due ?? order.total} />}

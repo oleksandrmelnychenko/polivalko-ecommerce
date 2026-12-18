@@ -8,6 +8,7 @@ import { checkoutCart } from "@/features/cart";
 import type { Problem } from "@polivalko/shared/api/problem";
 import { revealCheckoutFeedback } from "../lib/field-props";
 import { orderRequest } from "../lib/order-request";
+import { deliveryPoint } from "../lib/delivery";
 import { validateOrder } from "../lib/validate-order";
 import type { CourierPrefill, Errors, Notice } from "../lib/types";
 import { useCheckoutAccount } from "./use-checkout-account";
@@ -32,6 +33,8 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
   const deliveryMethods = deliveryQuote?.deliveryMethods ?? [];
   const deliveryOption = deliveryMethods.find((d) => d.code === chosenDelivery) ?? deliveryMethods[0];
   const delivery = deliveryOption?.code ?? chosenDelivery;
+  const allowedPoint = useMemo(() => deliveryPoint(point.warehouses, point.warehouseRef, deliveryQuote?.deliveryRestriction),
+    [point.warehouses, point.warehouseRef, deliveryQuote?.deliveryRestriction]);
   const paymentOptions = deliveryOption?.paymentMethods ?? [];
   const effectivePayment = paymentOptions.some((p) => p.code === payment) ? payment : (paymentOptions[0]?.code ?? "");
   const cardProvider = effectivePayment === "card" ? cardProviderOf(paymentOptions, cardChoice) : null;
@@ -55,7 +58,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     void point.applyPoint(address);
   }
 
-  const account = useCheckoutAccount(formRef, lines.length > 0, applyAddress);
+  const account = useCheckoutAccount(formRef, lines.length > 0, applyAddress, deliveryQuote?.deliveryRestriction);
 
   useEffect(() => {
     if (notice && formRef.current) revealCheckoutFeedback(formRef.current, notice);
@@ -85,9 +88,9 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     if (!quote || !canConfirm || submitting.current || !cartState.ready || !cartState.owner || cartState.saving) return;
     const form = new FormData(event.currentTarget);
     const request = orderRequest(form, {
-      items, quote, delivery, settlement: point.settlement, warehouseRef: point.warehouseRef, payment: effectivePayment,
+      items, quote, delivery, settlement: point.settlement, warehouseRef: allowedPoint.ref, payment: effectivePayment,
     });
-    const validation = validateOrder(request, form);
+    const validation = validateOrder(request, form, quote.deliveryRestriction === "no_postomat");
     if (Object.keys(validation).length) {
       setErrors(validation);
       setNotice({ kind: "error", title: "Перевірте дані замовлення", items: Object.values(validation) });
@@ -150,6 +153,9 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
         setErrors(fieldErrors);
         setNotice({ kind: "error", title: "Замовлення не оформлено. Виправте поля:", items: [...new Set(Object.values(fieldErrors))] });
         if (fieldErrors["delivery.method"] || fieldErrors["payment.method"]) await refreshQuote();
+      } else if (problem.code === "checkout.delivery_restricted") {
+        await refreshQuote();
+        setNotice({ kind: "error", title: "Змініть спосіб отримання", text: problem.detail });
       } else if (problem.code === "checkout.price_changed") {
         await refreshQuote();
         setNotice({ kind: "info", title: "Ціни змінилися", text: "Ми оновили суму. Перевірте її й підтвердіть замовлення ще раз." });
@@ -208,10 +214,11 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
       account.release();
       return point.chooseSettlement(next);
     },
-    warehouses: point.warehouses,
+    warehouses: allowedPoint.options,
+    postomat: delivery === "nova_poshta" && allowedPoint.postomat,
     warehouseStatus: point.warehouseStatus,
     retryWarehouses: point.retryWarehouses,
-    warehouseRef: point.warehouseRef,
+    warehouseRef: allowedPoint.ref,
     setWarehouseRef: (ref: string) => {
       point.setWarehouseRef(ref);
       account.release();

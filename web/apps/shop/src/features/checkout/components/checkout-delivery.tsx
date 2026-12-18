@@ -60,21 +60,25 @@ export function CheckoutDelivery({
   pickupPoint: PickupPoint | null;
 }) {
   const methods = quote?.deliveryMethods ?? [];
+  const branchOnly = quote?.deliveryRestriction === "no_postomat";
+  const pickupOnly = quote?.deliveryRestriction === "pickup_only";
   const pickupRoute = directionsUrl(pickupPoint?.mapUrl, pickupPoint?.address);
   const options = methods.map((d) => ({
     code: d.code,
     title: deliveryTitle[d.code] ?? d.name,
     icon: <DeliveryIcon code={d.code} />,
-    notes: [deliveryHint[d.code] ?? "", d.description ?? "", d.priceNote ?? ""],
+    notes: [branchOnly && d.code === "nova_poshta" ? "Відділення" : deliveryHint[d.code] ?? "", d.description ?? "", d.priceNote ?? ""],
   }));
 
   return (
-    <CheckoutStep id="delivery-title" icon={<TruckIcon />} title="Отримання" hint={stepHint(methods.map((d) => d.code))}>
-      {saved}
+    <CheckoutStep id="delivery-title" icon={<TruckIcon />} title="Отримання" hint={methods.length ? stepHint(methods.map((d) => d.code)) : undefined}>
+      {pickupOnly && <p className="co-note">У кошику є товар, для якого доступний лише самовивіз.</p>}
+      {branchOnly && <p className="co-note">У кошику є товар, який не можна доставити в поштомат.</p>}
+      {quote && !pickupOnly && saved}
       <CheckoutOptions name="delivery" legend="Спосіб отримання" options={options} value={delivery} onChange={setDelivery} />
       {fieldError("delivery.method")}
 
-      {quote && methods.length === 0 ? (
+      {!quote ? null : methods.length === 0 ? (
         <p className="notice">
           <strong>Зараз немає доступних способів отримання</strong>
           {phone ? (
@@ -103,6 +107,7 @@ export function CheckoutDelivery({
         <div className="fields-2" key={courier?.key}>
           <SettlementPicker value={settlement} onChange={chooseSettlement} error={errors["delivery.settlementRef"]} />
           <CheckoutWarehouseSelect
+            branchOnly={branchOnly}
             settlement={settlement}
             warehouses={warehouses}
             warehouseStatus={warehouseStatus}

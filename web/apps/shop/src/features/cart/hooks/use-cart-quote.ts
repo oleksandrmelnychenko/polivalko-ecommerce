@@ -50,7 +50,7 @@ export function useCartQuote() {
   return {
     items,
     quote: matches ? result.quote : null,
-    deliveryQuote: items.length ? result?.quote ?? null : null,
+    deliveryQuote: matches ? result.quote : null,
     current,
     failed: current && !result.quote,
     refresh,

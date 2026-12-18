@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { getAddresses, postAddress, useCustomer, withAccountCsrf, withActiveSession, type CustomerAddress } from "@/features/customer";
 import type { CreateOrderRequest } from "@polivalko/shared/api/types";
+import { getWarehouses } from "../api/client";
 import { contactParts } from "@polivalko/shared/lib/orderContact";
 
 const ADDRESS_LIMIT = 10;
@@ -12,9 +13,10 @@ function fillEmpty(form: HTMLFormElement, name: string, value: string | null) {
   if (value && input instanceof HTMLInputElement && !input.value) input.value = value;
 }
 
-export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, hasForm: boolean, apply: (address: CustomerAddress | null) => void) {
+export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, hasForm: boolean, apply: (address: CustomerAddress | null) => void, restriction?: string) {
   const customer = useCustomer();
   const [addresses, setAddresses] = useState<CustomerAddress[] | null>(null);
+  const [verified, setVerified] = useState<{ list: CustomerAddress[]; ids: Set<string> } | null>(null);
   const [chosen, setChosen] = useState("new");
   const interacted = useRef(false);
   const owner = customer.me?.id ?? null;
@@ -50,6 +52,25 @@ export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, h
     };
   }, [owner]);
 
+  // Saved addresses don't contain a warehouse type. Only offer verified branches for bulky goods.
+  useEffect(() => {
+    if (!owner || !addresses || restriction !== "no_postomat") return;
+    const abort = new AbortController();
+    const cities = new Set(addresses.filter(a => a.method === "nova_poshta").map(a => a.settlementRef));
+    void Promise.all([...cities].map(async city => {
+      const result = await getWarehouses(city, abort.signal).catch(() => null);
+      const refs = new Set(result?.data?.filter(w => w.type?.toLowerCase() === "branch").map(w => w.ref));
+      return addresses.filter(a => a.settlementRef === city && a.warehouseRef && refs.has(a.warehouseRef)).map(a => a.id);
+    })).then(ids => {
+      if (!abort.signal.aborted) setVerified({ list: addresses, ids: new Set(ids.flat()) });
+    });
+    return () => abort.abort();
+  }, [owner, addresses, restriction]);
+
+  const choices = !owner || restriction === "pickup_only" ? [] : (addresses ?? []).filter(a =>
+    restriction !== "no_postomat" || a.method !== "nova_poshta" || (verified?.list === addresses && verified.ids.has(a.id)));
+  const chosenId = choices.some(a => a.id === chosen) ? chosen : "new";
+
   function choose(id: string) {
     interacted.current = true;
     setChosen(id);
@@ -80,11 +101,11 @@ export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, h
 
   return {
     signedIn: owner !== null,
-    addresses: owner ? (addresses ?? []) : [],
-    chosen,
+    addresses: choices,
+    chosen: chosenId,
     choose,
     release,
-    canSave: owner !== null && chosen === "new" && (addresses?.length ?? 0) < ADDRESS_LIMIT,
+    canSave: owner !== null && chosenId === "new" && (addresses?.length ?? 0) < ADDRESS_LIMIT,
     saveAfterOrder,
   };
 }

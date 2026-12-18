@@ -46,6 +46,7 @@ type Fields = {
   categoryId: string
   brand: string
   isVisible: boolean
+  deliveryRestriction: string
   seoTitle: string
   seoDescription: string
 }
@@ -89,6 +90,7 @@ function initialFields(product: Product, brands: Brand[] | null): Fields {
     categoryId: product.categoryId,
     brand: dictionaryBrand(product.brand, brands),
     isVisible: product.isVisible,
+    deliveryRestriction: product.deliveryRestriction ?? 'standard',
     seoTitle: product.seoTitle ?? '',
     seoDescription: product.seoDescription ?? '',
   }
@@ -225,6 +227,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
           seoTitle: initial.seoTitle, seoDescription: initial.seoDescription,
           attributes: initial.attributes, labelIds: initial.labelIds,
           availabilityMode,
+          deliveryRestriction: initial.deliveryRestriction ?? 'standard',
         },
         accounting: accountChanged ? { expected: start.accounting, value: account } : undefined,
         displayName: orNull(fields.displayName),
@@ -233,6 +236,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
         brand: fields.brand === start.fields.brand ? initial.brand : orNull(fields.brand),
         descriptionHtml: orNull(description),
         isVisible: fields.isVisible,
+        deliveryRestriction: fields.deliveryRestriction,
         availabilityMode,
         seoTitle: orNull(fields.seoTitle),
         seoDescription: orNull(fields.seoDescription),
@@ -342,6 +346,21 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
                 }}
               />
             </SimpleGrid>
+            <Select
+              mt="xs"
+              label="Доставка товару"
+              description="Обмеження діє на все замовлення, зокрема на набори з цим товаром."
+              allowDeselect={false}
+              data={[
+                { value: 'standard', label: 'Усі доступні способи' },
+                { value: 'no_postomat', label: 'Не для поштомата' },
+                { value: 'pickup_only', label: 'Лише самовивіз' },
+              ]}
+              value={fields.deliveryRestriction}
+              disabled={readOnly || disabled || busy || modeBusy}
+              error={errors.deliveryRestriction}
+              onChange={(value) => { if (value) set('deliveryRestriction', value) }}
+            />
           </section>
 
           <section className="catalog-card" aria-labelledby="description-title">

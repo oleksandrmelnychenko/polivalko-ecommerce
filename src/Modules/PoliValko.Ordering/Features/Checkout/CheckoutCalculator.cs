@@ -81,6 +81,13 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
             && (settings.CheckoutPolicyWhenShort == CheckoutShortagePolicies.AwaitingConfirmation
                 || l.Quantity > l.Product.OwnFreeQuantity + l.Product.SupplierAvailableQuantity));
 
+    public static string DeliveryRestriction(IReadOnlyList<PricedLine> lines) =>
+        DeliveryRestrictions.Strictest(lines.Select(line => line.Product?.DeliveryRestriction ?? DeliveryRestrictions.Standard));
+
+    public static bool AllowsDelivery(string restriction, DeliveryMethod method, WarehouseType? warehouse = null) =>
+        method == DeliveryMethod.Pickup || (restriction != DeliveryRestrictions.PickupOnly &&
+            !(restriction == DeliveryRestrictions.NoPostomat && method == DeliveryMethod.NovaPoshta && warehouse == WarehouseType.Postomat));
+
     public static bool IsOffered(DeliveryAvailability availability, bool card, DeliveryMethod delivery, bool bankTransfer = false) =>
         DeliveryOptions(availability, card, null, bankTransfer).Any(o => o.Code == DeliveryCodes.From(delivery));
 

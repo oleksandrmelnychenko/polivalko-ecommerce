@@ -166,7 +166,8 @@ internal static class ConsoleProductQueries
         warehouseStoreTitle,
         p.Stock.AvailabilityMode,
         p.EditedAt,
-        p.EditedBy);
+        p.EditedBy,
+        p.DeliveryRestriction);
 
     private static async Task<Dictionary<Guid, ListEnrichmentRow>> LoadListEnrichmentAsync(PoliValkoDbContext db, IReadOnlyList<Guid> productIds, bool showCost, CancellationToken ct)
     {

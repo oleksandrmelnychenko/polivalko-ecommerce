@@ -517,6 +517,11 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("DeliveryRestriction")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("delivery_restriction");
+
                     b.Property<string>("DescriptionHtml")
                         .HasColumnType("text")
                         .HasColumnName("description_html");
@@ -2715,6 +2720,10 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("internal_note");
+
+                    b.Property<bool>("IsPostomat")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_postomat");
 
                     b.Property<DateTimeOffset?>("NavkoloCancellationRequestedAt")
                         .HasColumnType("timestamp with time zone")
