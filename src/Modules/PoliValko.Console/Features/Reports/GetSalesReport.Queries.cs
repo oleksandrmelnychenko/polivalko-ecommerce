@@ -8,6 +8,23 @@ namespace PoliValko.Console.Features.Reports;
 
 internal static partial class GetSalesReport
 {
+    private static async Task<HashSet<Guid>> LoadPosLinkedOrderIdsAsync(
+        OrderReportData data, PoliValkoDbContext db, CancellationToken ct)
+    {
+        if (data.Orders.Count == 0 && data.Refunds.Count == 0) return [];
+
+        // ANY ignores duplicates. Refunds can refer to orders outside the sale window.
+        var ids = new Guid[data.Orders.Count + data.Refunds.Count];
+        for (var i = 0; i < data.Orders.Count; i++) ids[i] = data.Orders[i].OrderId;
+        for (var i = 0; i < data.Refunds.Count; i++) ids[data.Orders.Count + i] = data.Refunds[i].OrderId;
+
+        return await db.Database.SqlQuery<Guid>($"""
+            SELECT DISTINCT linked_order_id AS "Value"
+            FROM accounting.sales_ledger
+            WHERE linked_order_id = ANY({ids})
+            """).ToHashSetAsync(ct);
+    }
+
     private static Task<List<AccountingDocRow>> LoadAccountingDocumentsAsync(
         DateOnly from,
         DateOnly to,
@@ -70,7 +87,9 @@ internal static partial class GetSalesReport
             LEFT JOIN LATERAL (
                 SELECT r.details::text AS details_json
                 FROM accounting.documents r
-                WHERE r.source_account = d.source_account
+                WHERE d.entity_type = 'customerReturn'
+                  AND (d.parent_ref IS NOT NULL OR d.details ? 'parent_document')
+                  AND r.source_account = d.source_account
                   AND lower(r.source_id) = lower(coalesce(
                       nullif(btrim(d.parent_ref), ''),
                       CASE jsonb_typeof(d.details->'parent_document')
@@ -84,7 +103,7 @@ internal static partial class GetSalesReport
                   ))
                   AND r.entity_type = 'receipt'
                 LIMIT 1
-            ) parent_rcpt ON d.entity_type = 'customerReturn' AND (d.parent_ref IS NOT NULL OR d.details ? 'parent_document')
+            ) parent_rcpt ON true
             WHERE d.day >= {from}
               AND d.day <= {to}
               AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
@@ -106,33 +125,35 @@ internal static partial class GetSalesReport
               )
             """).ToListAsync(ct);
 
-    private static async Task<DateOnly?> LoadLatestSaleDateAsync(
+    private sealed record SalesSummaryRow(DateOnly? LatestSaleDate, int DraftOutgoingInvoices);
+
+    private static async Task<SalesSummaryRow> LoadSalesSummaryAsync(
+        DateOnly? latest,
         DateOnly today,
-        string channel,
+        ResolvedReportQuery query,
         bool includesAccounting,
         PoliValkoDbContext db,
         IOrderReporting ordering,
         CancellationToken ct)
     {
-        var includeOnline = channel is ReportChannels.All or ReportChannels.Online;
-        var includePos = includesAccounting && channel is ReportChannels.All or ReportChannels.Pos;
-        var includeWholesale = includesAccounting && channel is ReportChannels.All or ReportChannels.Wholesale;
+        var includeOnline = query.Channel is ReportChannels.All or ReportChannels.Online;
+        var includePos = includesAccounting && query.Channel is ReportChannels.All or ReportChannels.Pos;
+        var includeWholesale = includesAccounting && query.Channel is ReportChannels.All or ReportChannels.Wholesale;
+        var needAccountingDate = latest is null && (includePos || includeWholesale);
 
-        DateOnly? latest = null;
-
-        if (includeOnline)
+        if (latest is null && includeOnline)
         {
             var latestOrderAt = await ordering.GetLatestRecognizedOrderAtAsync(KyivTime.StartOfDay(today.AddDays(1)), ct);
-            if (latestOrderAt is { } at)
-            {
-                latest = KyivTime.DateOf(at);
-            }
+            if (latestOrderAt is { } at) latest = KyivTime.DateOf(at);
         }
 
-        if (includePos || includeWholesale)
-        {
-            var accountingDays = await db.Database.SqlQuery<DateOnly>($"""
-                SELECT sl.day AS "Value"
+        if (!needAccountingDate && !includeWholesale) return new SalesSummaryRow(latest, 0);
+
+        // One round trip for the accounting summary. A current sale in the window
+        // already provides the date, so skip the ledger lookup in that case.
+        var summary = await db.Database.SqlQuery<SalesSummaryRow>($"""
+            SELECT CASE WHEN {needAccountingDate} THEN (
+                SELECT sl.day
                 FROM accounting.sales_ledger sl
                 WHERE sl.doc_kind = 'sale'
                   AND sl.counts_in_revenue
@@ -141,35 +162,25 @@ internal static partial class GetSalesReport
                   AND (({includePos} AND sl.channel = 'pos') OR ({includeWholesale} AND sl.channel = 'wholesale'))
                 ORDER BY sl.day DESC, sl.document_id DESC
                 LIMIT 1
-                """).ToListAsync(ct);
-
-            if (accountingDays.Count > 0 && (latest is null || accountingDays[0] > latest.Value))
-            {
-                latest = accountingDays[0];
-            }
-        }
-
-        return latest;
-    }
-
-    private static Task<int> CountDraftOutgoingInvoicesAsync(
-        DateOnly from,
-        DateOnly to,
-        PoliValkoDbContext db,
-        CancellationToken ct) =>
-        db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value"
-            FROM accounting.documents d
-            WHERE d.day >= {from}
-              AND d.day <= {to}
-              AND d.entity_type = 'invoice'
-              AND lower(btrim(coalesce(d.status, ''))) IN ('draft', 'чернетка')
-              AND lower(btrim(coalesce(d.kind, ''))) IN (
-                  'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                  'видаткова накладна', 'видаткованакладна'
-              )
-              AND coalesce(lower(d.details->>'origin'), '') <> 'pos'
+            ) END AS latest_sale_date,
+            CASE WHEN {includeWholesale} THEN (
+                SELECT count(*)::int
+                FROM accounting.documents d
+                WHERE d.day >= {query.From}
+                  AND d.day <= {query.To}
+                  AND d.entity_type = 'invoice'
+                  AND lower(btrim(coalesce(d.status, ''))) IN ('draft', 'чернетка')
+                  AND lower(btrim(coalesce(d.kind, ''))) IN (
+                      'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                      'видаткова накладна', 'видаткованакладна'
+                  )
+                  AND coalesce(lower(d.details->>'origin'), '') <> 'pos'
+            ) ELSE 0 END AS draft_outgoing_invoices
             """).SingleAsync(ct);
+
+        if (summary.LatestSaleDate is { } day && (latest is null || day > latest.Value)) latest = day;
+        return summary with { LatestSaleDate = latest };
+    }
 
     private sealed record ExternalCatalogResolution(
         Dictionary<string, AnalyticsCatalogMatch> ByExternalId,

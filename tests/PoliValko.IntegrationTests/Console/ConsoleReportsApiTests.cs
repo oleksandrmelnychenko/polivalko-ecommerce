@@ -9,6 +9,7 @@ using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
 using PoliValko.Ordering.Features.Checkout;
+using PoliValko.Ordering.Features.Reporting;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.IntegrationTests;
@@ -45,6 +46,61 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         var accountingDto = await admin.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=today&channel=pos");
         accountingDto.IncludesAccounting.ShouldBeTrue();
         accountingDto.Channel.ShouldBe("pos");
+    }
+
+    [Fact]
+    public async Task Sales_preserve_cancelled_headers_and_keep_refunds_in_their_completion_period()
+    {
+        var product = await api.AddProductAsync("ruchnyi-instrument", "Звірка повернень", 80m, stock: 20);
+        var first = await TestOrders.PlaceAsync(api, product.Id, 2, 80m, CheckoutApiTests.UniquePhone());
+        var second = await TestOrders.PlaceAsync(api, product.Id, 2, 80m, CheckoutApiTests.UniquePhone());
+        var day = new DateOnly(2018, 10, 28);
+        var start = KyivTime.StartOfDay(day);
+        var end = KyivTime.StartOfDay(day.AddDays(1));
+        await api.WithDbAsync(async db =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            var orderIds = await db.Set<Order>().Where(o => o.Number == first.Number || o.Number == second.Number)
+                .ToDictionaryAsync(o => o.Number, o => o.Id, Ct);
+            await db.Set<Order>().Where(o => o.Number == first.Number || o.Number == second.Number)
+                .ExecuteUpdateAsync(u => u.SetProperty(o => o.Status, OrderStatus.Cancelled)
+                    .SetProperty(o => o.CreatedAt, start), Ct);
+            foreach (var (number, id) in orderIds)
+            {
+                db.Add(new OrderStatusChange
+                {
+                    Id = Guid.NewGuid(), OrderId = id, To = OrderStatus.Confirmed, At = start, By = "Тест",
+                });
+                var item = await db.Set<OrderItem>().SingleAsync(i => i.OrderId == id, Ct);
+                var refundId = Guid.NewGuid();
+                db.Add(new OrderRefund
+                {
+                    Id = refundId, OrderId = id, Method = RefundMethod.Manual, Status = RefundStatus.Succeeded,
+                    Amount = 80m, Reason = "Тест повернення", RequestedBy = "Тест", CreatedAt = start, CompletedAt = end,
+                    Lines = number == first.Number ?
+                        [new OrderRefundLine { Id = Guid.NewGuid(), RefundId = refundId, OrderItemId = item.Id, Quantity = 1, Amount = 80m }] : [],
+                });
+            }
+            await db.SaveChangesAsync(Ct);
+
+            var source = new OrderReporting(db);
+            var normal = await source.GetReportDataAsync(start, end, Ct);
+            var all = await source.GetReportDataAsync(start, end, Ct, includeAllItems: true);
+            normal.Orders.Count(o => orderIds.ContainsValue(o.OrderId) && o.CountRevenueWhenCancelled).ShouldBe(2);
+            normal.Items.Single(i => i.ProductId == product.Id).OrderId.ShouldBe(orderIds[first.Number]);
+            all.Items.Count(i => i.ProductId == product.Id).ShouldBe(2);
+            normal.Refunds.ShouldNotContain(r => orderIds.ContainsValue(r.OrderId));
+            var later = await source.GetReportDataAsync(end, end.AddDays(1), Ct);
+            later.Orders.ShouldNotContain(o => orderIds.ContainsValue(o.OrderId));
+            var returned = later.Refunds.Single(r => r.OrderId == orderIds[first.Number]);
+            returned.Lines.ShouldHaveSingleItem().ProductId.ShouldBe(product.Id);
+            returned.Lines[0].Amount.ShouldBe(80m);
+            var amountOnly = later.Refunds.Single(r => r.OrderId == orderIds[second.Number]);
+            amountOnly.Lines.ShouldBeEmpty();
+            amountOnly.Amount.ShouldBe(80m);
+            await tx.RollbackAsync(Ct);
+            return true;
+        });
     }
 
     [Fact]

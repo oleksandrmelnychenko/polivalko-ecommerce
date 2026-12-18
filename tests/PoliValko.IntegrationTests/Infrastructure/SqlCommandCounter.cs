@@ -12,56 +12,61 @@ namespace PoliValko.IntegrationTests;
 public sealed class SqlCommandCounter(IHttpContextAccessor http) : DbCommandInterceptor
 {
     public const string Header = "X-Test-Sql-Count";
+    public const string FilterHeader = "X-Test-Sql-Contains";
 
     private static readonly ConcurrentDictionary<string, int> Counts = new();
 
     public static int Of(string key) => Counts.GetValueOrDefault(key);
 
-    private void Count()
+    private void Count(DbCommand command)
     {
-        var key = http.HttpContext?.Request.Headers[Header].ToString();
-        if (!string.IsNullOrEmpty(key)) Counts.AddOrUpdate(key, 1, (_, n) => n + 1);
+        var headers = http.HttpContext?.Request.Headers;
+        var key = headers?[Header].ToString();
+        if (string.IsNullOrEmpty(key)) return;
+        var filter = headers?[FilterHeader].ToString();
+        if (!string.IsNullOrEmpty(filter) && !command.CommandText.Contains(filter, StringComparison.OrdinalIgnoreCase)) return;
+        Counts.AddOrUpdate(key, 1, (_, n) => n + 1);
     }
 
     public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData,
         InterceptionResult<DbDataReader> result)
     {
-        Count();
+        Count(command);
         return result;
     }
 
     public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
         CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
-        Count();
+        Count(command);
         return ValueTask.FromResult(result);
     }
 
     public override InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData,
         InterceptionResult<object> result)
     {
-        Count();
+        Count(command);
         return result;
     }
 
     public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command,
         CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
     {
-        Count();
+        Count(command);
         return ValueTask.FromResult(result);
     }
 
     public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData,
         InterceptionResult<int> result)
     {
-        Count();
+        Count(command);
         return result;
     }
 
     public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
         CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
-        Count();
+        Count(command);
         return ValueTask.FromResult(result);
     }
 }

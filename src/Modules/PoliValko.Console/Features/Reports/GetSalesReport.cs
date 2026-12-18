@@ -327,10 +327,9 @@ internal static partial class GetSalesReport
                 }
             }
         }
-        if (productIds is null) latestSaleDate ??= await LoadLatestSaleDateAsync(today, query.Channel, includesAccounting, db, ordering, ct);
-        var draftOutgoingInvoices = productIds is null && includesAccounting && query.Channel is ReportChannels.All or ReportChannels.Wholesale
-            ? await CountDraftOutgoingInvoicesAsync(query.From, query.To, db, ct)
-            : 0;
+        var summary = productIds is null
+            ? await LoadSalesSummaryAsync(latestSaleDate, today, query, includesAccounting, db, ordering, ct)
+            : new SalesSummaryRow(latestSaleDate, 0);
 
         return TypedResults.Ok(new SalesReportDto(
             query.Preset,
@@ -353,9 +352,9 @@ internal static partial class GetSalesReport
             byPaymentMethod,
             byOrderStatus,
             topProducts,
-            latestSaleDate,
+            summary.LatestSaleDate,
             current.UnconfirmedOnlineOrders,
-            draftOutgoingInvoices));
+            summary.DraftOutgoingInvoices));
     }
 
     private static async Task<(WindowMetrics Current, WindowMetrics Previous)> LoadContiguousWindowsAsync(
@@ -385,24 +384,7 @@ internal static partial class GetSalesReport
 
             if (includesAccounting)
             {
-                var candidateOrderIds = allOrderData.Orders.Select(o => o.OrderId)
-                    .Concat(allOrderData.Refunds.Select(r => r.OrderId))
-                    .Distinct()
-                    .ToArray();
-
-                if (candidateOrderIds.Length > 0)
-                {
-                    var linkedIds = await db.Database.SqlQuery<Guid>($"""
-                        SELECT DISTINCT linked_order_id AS "Value"
-                        FROM accounting.sales_ledger
-                        WHERE linked_order_id = ANY({candidateOrderIds})
-                        """).ToListAsync(ct);
-
-                    foreach (var linkedId in linkedIds)
-                    {
-                        posLinkedOrderIds.Add(linkedId);
-                    }
-                }
+                posLinkedOrderIds = await LoadPosLinkedOrderIdsAsync(allOrderData, db, ct);
             }
         }
 
@@ -506,25 +488,23 @@ internal static partial class GetSalesReport
 
         if (orderData is not null)
         {
-            if (channel == ReportChannels.Online && posLinkedOrderIds.Count > 0)
-            {
-                foreach (var excluded in orderData.Orders.Where(o => posLinkedOrderIds.Contains(o.OrderId)))
-                {
-                    var excludedRecognized = IsRecognized(excluded.Status);
-                    if (excludedRecognized) metrics.PosLinkedPickupOrders++;
-                    if (excludedRecognized || excluded.CountRevenueWhenCancelled) metrics.PosLinkedPickupRevenue += excluded.Total;
-                }
-            }
-
-            var orders = orderData.Orders.Where(o => !posLinkedOrderIds.Contains(o.OrderId)).ToList();
-            var items = orderData.Items.Where(i => !posLinkedOrderIds.Contains(i.OrderId)).ToList();
-            var refunds = orderData.Refunds.Where(r => !posLinkedOrderIds.Contains(r.OrderId)).ToList();
-
-            var orderDayById = new Dictionary<Guid, DateOnly>(orders.Count);
+            var hasLinkedOrders = posLinkedOrderIds.Count > 0;
+            var orderDayById = new Dictionary<Guid, DateOnly>(orderData.Orders.Count);
             var onlineChannel = GetOrAdd(metrics.Channels, ReportChannels.Online);
 
-            foreach (var order in orders)
+            foreach (var order in orderData.Orders)
             {
+                if (hasLinkedOrders && posLinkedOrderIds.Contains(order.OrderId))
+                {
+                    if (channel == ReportChannels.Online)
+                    {
+                        var recognized = IsRecognized(order.Status);
+                        if (recognized) metrics.PosLinkedPickupOrders++;
+                        if (recognized || order.CountRevenueWhenCancelled) metrics.PosLinkedPickupRevenue += order.Total;
+                    }
+                    continue;
+                }
+
                 var local = KyivTime.ToLocal(order.CreatedAt);
                 var day = DateOnly.FromDateTime(local.DateTime);
                 orderDayById[order.OrderId] = day;
@@ -573,8 +553,9 @@ internal static partial class GetSalesReport
                 }
             }
 
-            foreach (var item in items)
+            foreach (var item in orderData.Items)
             {
+                if (hasLinkedOrders && posLinkedOrderIds.Contains(item.OrderId)) continue;
                 metrics.ItemsSold += item.Quantity;
                 if (orderDayById.TryGetValue(item.OrderId, out var day))
                 {
@@ -590,8 +571,9 @@ internal static partial class GetSalesReport
                 prod.Revenue += item.LineTotal;
             }
 
-            foreach (var refund in refunds)
+            foreach (var refund in orderData.Refunds)
             {
+                if (hasLinkedOrders && posLinkedOrderIds.Contains(refund.OrderId)) continue;
                 var local = KyivTime.ToLocal(refund.CompletedAt);
                 var day = DateOnly.FromDateTime(local.DateTime);
 
@@ -725,24 +707,7 @@ internal static partial class GetSalesReport
 
             if (includesAccounting)
             {
-                var candidateOrderIds = orderData.Orders.Select(o => o.OrderId)
-                    .Concat(orderData.Refunds.Select(r => r.OrderId))
-                    .Distinct()
-                    .ToArray();
-
-                if (candidateOrderIds.Length > 0)
-                {
-                    var linkedIds = await db.Database.SqlQuery<Guid>($"""
-                        SELECT DISTINCT linked_order_id AS "Value"
-                        FROM accounting.sales_ledger
-                        WHERE linked_order_id = ANY({candidateOrderIds})
-                        """).ToListAsync(ct);
-
-                    foreach (var linkedId in linkedIds)
-                    {
-                        posLinkedOrderIds.Add(linkedId);
-                    }
-                }
+                posLinkedOrderIds = await LoadPosLinkedOrderIdsAsync(orderData, db, ct);
             }
         }
 

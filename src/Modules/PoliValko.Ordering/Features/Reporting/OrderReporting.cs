@@ -78,56 +78,23 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
                 i.LineTotal)))
             .ToListAsync(ct);
 
-        var refundRows = await db.Set<Order>().AsNoTracking()
-            .Where(o => ProductSalesSource.SoldStatuses.Contains(o.Status)
-                || (o.Status == OrderStatus.Cancelled
-                    && (o.PaymentStatus == PaymentStatus.Refunded
-                        || o.PaymentStatus == PaymentStatus.PartiallyRefunded
-                        || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))))
-            .SelectMany(o => o.Refunds.Select(r => new
-            {
-                r.Id,
-                r.OrderId,
-                r.Status,
-                r.CompletedAt,
-                r.Amount,
-                OrderPaymentMethod = o.PaymentMethod,
-            }))
-            .Where(r => r.Status == RefundStatus.Succeeded && r.CompletedAt >= from && r.CompletedAt < to)
-            .ToListAsync(ct);
-
-        var refundIds = refundRows.Select(r => r.Id).ToList();
-        Dictionary<Guid, List<OrderReportRefundLineRow>> linesByRefund = [];
-        if (refundIds.Count > 0)
-        {
-            var rawLines = await db.Set<OrderRefundLine>().AsNoTracking()
-                .Where(l => refundIds.Contains(l.RefundId))
-                .Join(
-                    db.Set<OrderItem>().AsNoTracking(),
-                    l => l.OrderItemId,
-                    i => i.Id,
-                    (l, i) => new { l.RefundId, i.ProductId, i.Sku, i.Name, l.Quantity, l.Amount })
-                .ToListAsync(ct);
-
-            foreach (var line in rawLines)
-            {
-                if (!linesByRefund.TryGetValue(line.RefundId, out var list))
-                {
-                    linesByRefund[line.RefundId] = list = [];
-                }
-
-                list.Add(new OrderReportRefundLineRow(line.ProductId, line.Sku, line.Name, line.Quantity, line.Amount));
-            }
-        }
-
-        var refunds = refundRows
-            .Select(r => new OrderReportRefundRow(
-                r.OrderId,
-                r.CompletedAt!.Value,
-                r.Amount,
-                r.OrderPaymentMethod,
-                linesByRefund.TryGetValue(r.Id, out var list) ? list : []))
-            .ToList();
+        // Refunds belong to their completion window even if the sale was much earlier.
+        // A refund without lines still contributes its header amount.
+        var refunds = await (
+            from r in db.Set<OrderRefund>().AsNoTracking()
+            join o in db.Set<Order>() on r.OrderId equals o.Id
+            where r.Status == RefundStatus.Succeeded && r.CompletedAt >= @from && r.CompletedAt < to
+                && (ProductSalesSource.SoldStatuses.Contains(o.Status)
+                    || (o.Status == OrderStatus.Cancelled
+                        && (o.PaymentStatus == PaymentStatus.Refunded
+                            || o.PaymentStatus == PaymentStatus.PartiallyRefunded
+                            || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))))
+            select new OrderReportRefundRow(
+                o.Id, r.CompletedAt!.Value, r.Amount, o.PaymentMethod,
+                r.Lines.Join(db.Set<OrderItem>(), l => l.OrderItemId, i => i.Id,
+                    (l, i) => new OrderReportRefundLineRow(i.ProductId, i.Sku, i.Name, l.Quantity, l.Amount))
+                    .ToList()))
+            .AsSingleQuery().ToListAsync(ct);
 
         return new OrderReportData(orders, items, refunds);
     }

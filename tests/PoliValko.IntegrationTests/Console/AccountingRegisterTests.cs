@@ -870,6 +870,37 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         var grouped = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&groupBy=supplier");
         grouped.Items.Select(x => x.ProductId).ToArray().ShouldBe([p2.Id, p1.Id, p3.Id]);
 
+        async Task<(RegisterPage<WarehouseBalance> Page, int Commands)> ReadPage(string filters)
+        {
+            var key = Guid.NewGuid().ToString("N");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{Root}/warehouse?store={store.Id}&pageSize=2{filters}");
+            request.Headers.Add(SqlCommandCounter.Header, key);
+            request.Headers.Add(SqlCommandCounter.FilterHeader, "accounting.warehouse_stock");
+            using var response = await admin.SendAsync(request, Ct);
+            return (await response.ReadAsync<RegisterPage<WarehouseBalance>>(), SqlCommandCounter.Of(key));
+        }
+
+        var first = await ReadPage("&groupBy=supplier");
+        first.Commands.ShouldBe(1);
+        first.Page.Total.ShouldBe(3);
+        first.Page.Items.ShouldBe(grouped.Items.Take(2).ToList());
+        var last = await ReadPage("&groupBy=supplier&page=2");
+        last.Commands.ShouldBe(1);
+        last.Page.Total.ShouldBe(3);
+        last.Page.Items.ShouldHaveSingleItem().ProductId.ShouldBe(p3.Id);
+        var beyond = await ReadPage("&groupBy=supplier&page=3");
+        beyond.Commands.ShouldBe(2);
+        beyond.Page.Total.ShouldBe(3);
+        beyond.Page.Items.ShouldBeEmpty();
+        var searched = await ReadPage("&q=" + Uri.EscapeDataString("Товар") + "&supplier=" + supBeta.Id);
+        searched.Commands.ShouldBe(1);
+        searched.Page.Total.ShouldBe(1);
+        searched.Page.Items.ShouldHaveSingleItem().ShouldBe(row1);
+        var absent = await ReadPage("&supplier=" + Guid.NewGuid());
+        absent.Commands.ShouldBe(1);
+        absent.Page.Total.ShouldBe(0);
+        absent.Page.Items.ShouldBeEmpty();
+
         // 4. Filtering by supplier, "none", and stock availability.
         var onlyAlpha = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&supplier=" + supAlpha.Id);
         onlyAlpha.Items.ShouldHaveSingleItem().ProductId.ShouldBe(p2.Id);

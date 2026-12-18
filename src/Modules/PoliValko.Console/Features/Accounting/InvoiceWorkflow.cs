@@ -123,7 +123,7 @@ internal static class InvoiceWorkflow
         Guid OrgId, Guid StoreId, string Organization, string Store, Guid ProductId, string Product, string Sku,
         decimal Quantity, decimal Opening, decimal? ShopQuantity, decimal? Reserved, Guid? SourceOrgId, Guid? SourceStoreId,
         string? SourceOrganization, string? SourceStore, bool Visible, string? ImageUrl, Guid? SupplierId, string? Supplier,
-        int SearchRank, float FuzzyScore)
+        int SearchRank, float FuzzyScore, int TotalCount)
     {
         public WarehouseBalance ToDto() => new(OrgId, StoreId, Organization, Store, ProductId, Product, Sku, Quantity, Opening,
             ShopQuantity, Reserved, SourceOrgId, SourceStoreId, SourceOrganization, SourceStore, Visible, ImageUrl, SupplierId, Supplier);
@@ -201,7 +201,8 @@ internal static class InvoiceWorkflow
                     coalesce(li.supplier_id, os.supplier_id) AS supplier_id,
                     coalesce(li.supplier, os.supplier) AS supplier,
                     0::int AS search_rank,
-                    0::real AS fuzzy_score
+                    0::real AS fuzzy_score,
+                    count(*) OVER ()::int AS total_count
                 FROM accounting.warehouse_stock w
                 JOIN catalog.products p ON p.id = w.product_id
                 JOIN accounting.references org ON org.id = w.org_id
@@ -301,7 +302,7 @@ internal static class InvoiceWorkflow
                 WHERE NOT o.is_disabled
                 ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, o.id
             ),
-            prepared AS (
+            prepared AS MATERIALIZED (
                 SELECT w.org_id, w.store_id, org.title AS organization, s.title AS store,
                     p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS product, p.sku, w.quantity,
                     coalesce(op.quantity, 0) AS opening, c.quantity AS shop_quantity, c.reserved_quantity AS reserved,
@@ -482,7 +483,8 @@ internal static class InvoiceWorkflow
                     WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.code_partial_match THEN 1
                     ELSE 0
                 END::int AS search_rank,
-                s.fuzzy_score
+                s.fuzzy_score,
+                count(*) OVER ()::int AS total_count
             FROM scored s
             WHERE s.exact_barcode
                OR s.exact_code
@@ -695,11 +697,13 @@ internal static class InvoiceWorkflow
         };
         ordered = ordered.ThenBy(r => r.ProductId).ThenBy(r => r.OrgId).ThenBy(r => r.StoreId);
 
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var total = await rows.CountAsync(ct);
-        var items = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
-        await tx.CommitAsync(ct);
-        return Results.Ok(new RegisterPage<WarehouseBalance>(items, total));
+        // The window count uses the same snapshot and filters as the returned rows.
+        // Only an out-of-range page has no row to carry its count.
+        await using var tx = page > 1 ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var matches = await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct);
+        var total = matches.Count > 0 ? matches[0].TotalCount : page > 1 ? await rows.CountAsync(ct) : 0;
+        if (tx is not null) await tx.CommitAsync(ct);
+        return Results.Ok(new RegisterPage<WarehouseBalance>(matches.Select(r => r.ToDto()).ToList(), total));
     }
 
     private static async Task<IResult> WarehouseSuppliers(
