@@ -34,7 +34,8 @@ public sealed record CreateCatalogProductRequest(
     IReadOnlyList<ProductAttributeDto>? Attributes = null,
     IReadOnlyList<Guid>? LabelIds = null,
     string? SeoTitle = null,
-    string? SeoDescription = null);
+    string? SeoDescription = null,
+    string? DeliveryRestriction = null);
 public sealed record SetProductArchiveRequest(bool Archived);
 
 internal static class ProductLifecycle
@@ -83,6 +84,9 @@ internal static class ProductLifecycle
             else if (opVal <= price)
                 errors["oldPrice"] = ["Стара ціна має бути більшою за поточну ціну продажу."];
         }
+
+        if (input.DeliveryRestriction is { } restriction && !DeliveryRestrictions.IsValid(restriction))
+            errors["deliveryRestriction"] = ["Оберіть доступний режим доставки."];
 
         var normalizedMode = string.IsNullOrWhiteSpace(input.AvailabilityMode)
             ? ProductAvailabilityModes.Auto
@@ -157,6 +161,7 @@ internal static class ProductLifecycle
             CreatedAt = now,
             UpdatedAt = now,
             IsVisible = isVisible,
+            DeliveryRestriction = input.DeliveryRestriction ?? DeliveryRestrictions.Standard,
             Price = new ProductPrice
             {
                 ProductId = id,

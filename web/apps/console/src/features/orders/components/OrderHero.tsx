@@ -24,11 +24,11 @@ export function OrderHero({ order, printedAt }: { order: ConsoleOrder; printedAt
             <CopyText value={order.number} />
           </h1>
           <div className="order-hero-chips">
-            <OrderStatusChip size="lg" status={order.status} />
-            {showPaymentChip ? <PaymentStatusChip size="lg" status={order.paymentStatus} /> : null}
+            <OrderStatusChip size="md" status={order.status} />
+            {showPaymentChip ? <PaymentStatusChip size="md" status={order.paymentStatus} /> : null}
             {order.hasShortage && (
               <TableChip
-                size="lg"
+                size="md"
                 tone="warning"
                 value={order.shortageQuantity && order.shortageQuantity > 0 ? `Потрібна дозакупівля · ${order.shortageQuantity} шт.` : 'Потрібна дозакупівля'}
               />

@@ -16,6 +16,24 @@ public sealed class ConsoleProductLifecycleTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Created_product_preserves_delivery_limits_and_starts_without_stock_or_visibility()
+    {
+        const string path = "/api/v1/console/catalog/products";
+        var admin = await Staff.AdminAsync(api);
+        var category = (await admin.ReadAsync<List<ConsoleCategoryDto>>("/api/v1/console/catalog/categories")).First();
+        var request = new CreateCatalogProductRequest("Насіння", $"copy-{Guid.NewGuid():N}", category.Id,
+            Attributes: [new ProductAttributeDto("Колір", "Зелений")], DeliveryRestriction: DeliveryRestrictions.PickupOnly);
+        var invalid = await admin.PostAsJsonAsync(path, request with { DeliveryRestriction = "unknown" }, Ct);
+        invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var id = await (await admin.PostAsJsonAsync(path, request, Ct)).ReadAsync<Guid>(HttpStatusCode.Created);
+        var copy = await admin.ReadAsync<ConsoleProductDto>($"{path}/{id}");
+        copy.DeliveryRestriction.ShouldBe(DeliveryRestrictions.PickupOnly);
+        copy.Attributes.ShouldContain(a => a.Name == "Колір" && a.Value == "Зелений");
+        copy.Navkolo.Stock.ShouldBe(0);
+        copy.IsVisible.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Concurrent_storefront_edits_merge_independent_fields_and_reject_a_stale_overwrite()
     {
         const string path = "/api/v1/console/catalog/products";

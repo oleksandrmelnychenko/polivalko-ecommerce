@@ -39,11 +39,13 @@ import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import {
   createCatalogProduct,
   PRODUCT_AVAILABILITY_MODE_OPTIONS,
+  PRODUCT_DELIVERY_OPTIONS,
   uploadProductImage,
   type ProductAvailabilityMode,
 } from '../api/catalogApi'
 import type { CategoryOption } from '../lib/categoryTree'
-import type { AttributeRow } from '../lib/attributeRows'
+import type { ProductCopyDraft } from '../lib/productCopyDraft'
+import { attributeRows, type AttributeRow } from '../lib/attributeRows'
 import { CatalogEditorModal } from './CatalogEditorModal'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { ProductEditorAttributes } from './ProductEditorAttributes'
@@ -84,6 +86,7 @@ function sanitizeOptional(value: string): string | null {
 
 export function CreateProductModal({
   opened,
+  draft,
   categories,
   categoryMeta,
   brands,
@@ -93,6 +96,7 @@ export function CreateProductModal({
   onCreated,
 }: {
   opened: boolean
+  draft?: ProductCopyDraft
   categories: CategoryOption[]
   categoryMeta?: ReadonlyMap<string, string | readonly string[]>
   brands: Option[] | null
@@ -105,19 +109,20 @@ export function CreateProductModal({
     () => (categoryMeta ? createSmartOptionsFilter(categoryMeta) : smartOptionsFilter),
     [categoryMeta],
   )
-  const [name, setName] = useState('')
-  const [displayName, setDisplayName] = useState('')
+  const [name, setName] = useState(draft?.name ?? '')
+  const [displayName, setDisplayName] = useState(draft?.displayName ?? '')
   const [sku, setSku] = useState('')
   const [barcode, setBarcode] = useState('')
-  const [categoryId, setCategoryId] = useState<string | null>(defaultCategoryId || null)
-  const [brand, setBrand] = useState<string | null>(null)
+  const [categoryId, setCategoryId] = useState<string | null>(draft?.categoryId ?? (defaultCategoryId || null))
+  const [brand, setBrand] = useState<string | null>(draft?.brand ?? null)
   const [price, setPrice] = useState<string | number>('')
   const [oldPrice, setOldPrice] = useState<string | number>('')
-  const [descriptionHtml, setDescriptionHtml] = useState('')
-  const [attributes, setAttributes] = useState<AttributeRow[]>([])
+  const [descriptionHtml, setDescriptionHtml] = useState(draft?.descriptionHtml ?? '')
+  const [attributes, setAttributes] = useState<AttributeRow[]>(() => attributeRows(draft?.attributes ?? []))
   const [availabilityMode, setAvailabilityMode] = useState<ProductAvailabilityMode>('auto')
+  const [deliveryRestriction, setDeliveryRestriction] = useState(draft?.deliveryRestriction ?? 'standard')
   const [isVisible, setIsVisible] = useState(false)
-  const [labelIds, setLabelIds] = useState<string[]>([])
+  const [labelIds, setLabelIds] = useState<string[]>(draft?.labelIds ?? [])
   const [variantGroup, setVariantGroup] = useState('')
   const [variantLabel, setVariantLabel] = useState('')
   const [slug, setSlug] = useState('')
@@ -172,6 +177,7 @@ export function CreateProductModal({
       setBrand(null)
       setAvailabilityMode('auto')
     }
+    setDeliveryRestriction('standard')
     setPrice('')
     setOldPrice('')
     setDescriptionHtml('')
@@ -329,6 +335,7 @@ export function CreateProductModal({
           variantGroup: sanitizeOptional(variantGroup),
           variantLabel: sanitizeOptional(variantLabel),
           availabilityMode,
+          deliveryRestriction,
           isVisible,
           attributes: filledAttributes.length > 0 ? filledAttributes : null,
           labelIds: labelIds.length > 0 ? labelIds : null,
@@ -396,7 +403,7 @@ export function CreateProductModal({
       opened={opened}
       size="wide"
       className="create-product-modal"
-      title="Новий товар"
+      title={draft ? 'Копія товару' : 'Новий товар'}
       onClose={() => { if (!busy) onClose() }}
       dirty={dirty}
       onExitTransitionEnd={() => resetAll(false)}
@@ -431,6 +438,11 @@ export function CreateProductModal({
       }
     >
       <form id="new-product-form" onSubmit={handleSubmit} onPaste={handlePaste} className="create-product-form">
+        {draft && (
+          <Text size="xs" c="dimmed" mb="sm">
+            Введіть новий артикул і перевірте назву. Ціну, фото, штрихкод та залишки потрібно задати окремо.
+          </Text>
+        )}
         {error ? <Alert color="red" role="alert" mb="sm">{error}</Alert> : null}
 
         <div className="create-product-grid">
@@ -539,7 +551,8 @@ export function CreateProductModal({
                     filter={smartOptionsFilter}
                     label="Бренд"
                     placeholder={brands ? 'Оберіть бренд…' : 'Завантаження…'}
-                    data={brands ?? []}
+                    data={brand && !brands?.some((item) => item.value === brand)
+                      ? [{ value: brand, label: brand }, ...(brands ?? [])] : brands ?? []}
                     value={brand}
                     disabled={!brands}
                     nothingFoundMessage="Бренд не знайдено"
@@ -731,6 +744,14 @@ export function CreateProductModal({
                   error={errors.availabilityMode}
                 />
 
+                <Select
+                  label="Доставка товару"
+                  data={PRODUCT_DELIVERY_OPTIONS}
+                  value={deliveryRestriction}
+                  allowDeselect={false}
+                  onChange={(value) => { if (value) setDeliveryRestriction(value) }}
+                  error={errors.deliveryRestriction}
+                />
                 {labels ? (
                   <MultiSelect
                     label="Мітки"

@@ -21,15 +21,26 @@
   border: 1px solid var(--mantine-color-gray-2);
   border-radius: var(--app-panel-radius);
   display: grid;
-  gap: 16px 24px;
+  align-items: center;
+  gap: 8px 16px;
   grid-template-columns: minmax(0, 1fr) auto;
-  padding: 16px 18px;
+  padding: 9px 14px;
 }
 
 .order-hero-main {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
   min-width: 0;
+}
+
+@media print {
+  .order-hero-main {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0;
+  }
 }
 
 .order-eyebrow {
@@ -43,47 +54,45 @@
 
 .order-number {
   color: var(--brand-ink);
-  font-size: 26px;
+  font-size: 18px;
   font-variant-numeric: tabular-nums;
   font-weight: 550;
   letter-spacing: -.04em;
   line-height: 1.15;
-  margin: 4px 0 0;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
 .order-hero-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
+  gap: 4px;
 }
 
 .order-hero-created {
   color: var(--mantine-color-gray-7);
-  font-size: 12.5px;
-  margin-top: 8px;
+  font-size: 12px;
 }
 
 .order-metrics {
   align-content: end;
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 28px;
+  gap: 6px;
   justify-content: flex-end;
   margin: 0;
 }
 
 .order-metric {
   min-width: 0;
-  padding: 8px 12px;
-  border-radius: 12px;
+  padding: 5px 9px;
+  border-radius: 7px;
   background: var(--app-ground);
 }
 
 .order-metric dt {
   color: var(--mantine-color-gray-7);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
@@ -92,11 +101,11 @@
 
 .order-metric dd {
   color: var(--brand-ink);
-  font-size: 20px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   line-height: 1.15;
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   white-space: nowrap;
 }
 
@@ -1071,6 +1080,16 @@
   }
 }
 
+@media screen and (max-width: 56em) {
+  .order-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .order-metrics {
+    justify-content: flex-start;
+  }
+}
+
 @media (max-width: 36em) {
   .order-page {
     gap: 10px;
@@ -1078,20 +1097,15 @@
   }
 
   .order-hero {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 14px;
+    padding: 9px 10px;
   }
 
-  .order-number {
-    font-size: 22px;
+  .order-eyebrow {
+    display: none;
   }
 
-  .order-metrics {
-    justify-content: flex-start;
-  }
-
-  .order-metric dd {
-    font-size: 17px;
+  .order-metric {
+    flex: 1 1 auto;
   }
 
   .order-card .order-items-table thead {

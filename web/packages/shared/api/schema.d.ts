@@ -7609,6 +7609,7 @@ export interface components {
             labelIds?: null | string[];
             seoTitle?: null | string;
             seoDescription?: null | string;
+            deliveryRestriction?: null | string;
         };
         CreateCrossdockPurchaseDraftRequest: {
             /** Format: uuid */

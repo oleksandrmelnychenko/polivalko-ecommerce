@@ -28,6 +28,7 @@ import {
 } from '../api/catalogApi'
 import type { Brand, ProductLabel } from '../api/dictionariesApi'
 import type { CategoryOption } from '../lib/categoryTree'
+import { PRODUCT_DELIVERY_OPTIONS } from '../api/catalogApi'
 import { attributeRows, newAttributeRow, type AttributeRow } from '../lib/attributeRows'
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { ProductEditorAttributes } from './ProductEditorAttributes'
@@ -351,11 +352,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
               label="Доставка товару"
               description="Обмеження діє на все замовлення, зокрема на набори з цим товаром."
               allowDeselect={false}
-              data={[
-                { value: 'standard', label: 'Усі доступні способи' },
-                { value: 'no_postomat', label: 'Не для поштомата' },
-                { value: 'pickup_only', label: 'Лише самовивіз' },
-              ]}
+              data={PRODUCT_DELIVERY_OPTIONS}
               value={fields.deliveryRestriction}
               disabled={readOnly || disabled || busy || modeBusy}
               error={errors.deliveryRestriction}

@@ -32594,6 +32594,12 @@
               "null",
               "string"
             ]
+          },
+          "deliveryRestriction": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

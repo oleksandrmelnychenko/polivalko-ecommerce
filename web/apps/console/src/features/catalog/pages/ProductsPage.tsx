@@ -15,7 +15,8 @@ import type { LabelPrintItem } from '@/shared/ui/LabelPrintModal'
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setProductsAvailabilityMode, setProductsEdited, setProductsVisibility, type BulkProductsRequest, type ProductAvailabilityMode, type ProductRow } from '../api/catalogApi'
+import { productCopyDraft, type ProductCopyDraft } from '../lib/productCopyDraft'
+import { bulkUpdateProducts, getCategories, getProduct, getProductCounts, getProducts, setProductsAvailabilityMode, setProductsEdited, setProductsVisibility, type BulkProductsRequest, type ProductAvailabilityMode, type ProductRow } from '../api/catalogApi'
 import { getBrands, getLabels } from '../api/dictionariesApi'
 import { listEmptyText } from '../components/ListEmpty'
 import { ProductsBulkMenu, type BulkQuickAction } from '../components/ProductsBulkBar'
@@ -112,9 +113,27 @@ export function ProductsPage() {
   const [bulkAction, setBulkAction] = useState<BulkAction | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<'new' | ProductCopyDraft | null>(null)
   const [labelsOpen, setLabelsOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
+
+  async function copyProduct() {
+    if (!canEdit || selected.size !== 1 || pending) return
+    const [id] = selected
+    setPending('copy')
+    try {
+      const { data, error } = await getProduct(id, 'no-store')
+      if (!data || data.isArchived) {
+        notifyError(problemMessage(error, 'Не вдалося відкрити товар для копіювання. Оновіть список.'))
+        return
+      }
+      setCreating(productCopyDraft(data))
+    } catch {
+      notifyError(NETWORK_ERROR)
+    } finally {
+      setPending(null)
+    }
+  }
 
   const onRowClick = useCallback((row: ProductRow) => navigate({ pathname: productHref(row.id), search }, { state: { fromProductList: true } }), [navigate, search])
   const rowLabels = useMemo(() => new Map(rows.map((row) => [row.id, productName(row)])), [rows])
@@ -296,7 +315,7 @@ export function ProductsPage() {
             </Button>
           </Can>
           <Can permission={PermissionKeys.Catalog.EditProducts}>
-            <Button leftSection={<IconPlus size={16} />} onClick={() => setCreating(true)}>Новий товар</Button>
+            <Button leftSection={<IconPlus size={16} />} loading={pending === 'copy'} onClick={() => setCreating('new')}>Новий товар</Button>
           </Can>
           </>
         }
@@ -306,16 +325,19 @@ export function ProductsPage() {
         <Suspense fallback={null}>
           <CreateProductModal
             opened
+            draft={creating === 'new' ? undefined : creating}
             categories={categories}
             categoryMeta={categoryMeta}
             brands={brandOptions}
             labels={manualLabels}
             defaultCategoryId={state.categoryId || null}
-            onClose={() => setCreating(false)}
+            onClose={() => setCreating(null)}
             onCreated={(id, options) => {
               reloadAll()
-              if (!options?.keepAdding) {
-                setCreating(false)
+              if (options?.keepAdding) {
+                setCreating('new')
+              } else {
+                setCreating(null)
                 navigate(productHref(id))
               }
             }}
@@ -398,6 +420,7 @@ export function ProductsPage() {
           pending={pending}
           canEdit={canEdit}
           canDelete={canDelete}
+          onCopy={() => void copyProduct()}
           onMerge={openMerge}
           onRemove={(action) => setRemoval({
             action,

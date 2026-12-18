@@ -1,10 +1,10 @@
-import { IconGitMerge, IconArchive, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTrash, IconTruckDelivery, IconX } from '@tabler/icons-react'
+import { IconCopy, IconGitMerge, IconArchive, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTrash, IconTruckDelivery, IconX } from '@tabler/icons-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { BulkAction } from './ProductsBulkDialog'
 import './catalog.css'
 
-export type BulkQuickAction = 'show' | 'hide' | 'markEdited' | 'clearEdited'
+export type BulkQuickAction = 'show' | 'hide' | 'copy' | 'markEdited' | 'clearEdited'
 
 type ProductsBulkMenuProps = {
   position: { x: number; y: number }
@@ -12,6 +12,7 @@ type ProductsBulkMenuProps = {
   pending: BulkQuickAction | null
   canEdit: boolean
   canDelete: boolean
+  onCopy: () => void
   onMerge?: () => void
   onRemove: (action: 'archive' | 'delete') => void
   canBrand: boolean
@@ -30,6 +31,7 @@ export function ProductsBulkMenu({
   pending,
   canEdit,
   canDelete,
+  onCopy,
   onMerge,
   onRemove,
   canBrand,
@@ -94,6 +96,13 @@ export function ProductsBulkMenu({
         <IconPrinter size={15} stroke={1.8} />
         <span>Друк цінників</span>
       </button>
+
+      {canEdit && count === 1 && (
+        <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(onCopy)}>
+          <IconCopy size={15} stroke={1.8} />
+          <span>Копіювати</span>
+        </button>
+      )}
 
       {canEdit ? (
         <>

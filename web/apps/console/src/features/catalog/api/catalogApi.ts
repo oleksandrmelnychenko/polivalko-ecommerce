@@ -14,6 +14,12 @@ export type ProductFill = 'missing-photo' | 'missing-description' | 'short-descr
 
 export type ProductAvailabilityMode = 'auto' | 'warehouse_only' | 'force_in_stock' | 'force_out_of_stock'
 
+export const PRODUCT_DELIVERY_OPTIONS = [
+  { value: 'standard', label: 'Усі доступні способи' },
+  { value: 'no_postomat', label: 'Не для поштомата' },
+  { value: 'pickup_only', label: 'Лише самовивіз' },
+]
+
 export const PRODUCT_AVAILABILITY_MODE_OPTIONS: { value: ProductAvailabilityMode; label: string }[] = [
   { value: 'auto', label: 'Авто (наш склад + постачальники)' },
   { value: 'warehouse_only', label: 'Тільки власний склад' },
