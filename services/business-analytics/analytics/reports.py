@@ -1,6 +1,7 @@
 import json
 from bisect import bisect_left, bisect_right
 from collections import OrderedDict, defaultdict
+from concurrent.futures import Future
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import chain
@@ -86,10 +87,57 @@ def _strict_int(value, default, *, min_value=1, max_value=1000000):
 
 
 _cache_lock = Lock()
-_snap_meta_cache: OrderedDict = OrderedDict()
-_report_cache: OrderedDict = OrderedDict()
-_docs_cache: OrderedDict = OrderedDict()
-_forecasts_cache: OrderedDict = OrderedDict()
+
+
+class _ReportCache:
+    """Share one in-progress calculation per key. Only retain bounded, reusable results."""
+
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self.entries = OrderedDict()
+        self.pending = {}
+
+    def clear(self):
+        # Existing callers still own their futures. New callers must see a fresh generation.
+        self.entries.clear()
+        self.pending.clear()
+
+    def get_or_build(self, key, build, *, retain=True):
+        with _cache_lock:
+            if key in self.entries:
+                self.entries.move_to_end(key)
+                return self.entries[key]
+            future = self.pending.get(key)
+            owner = future is None
+            if owner:
+                future = self.pending[key] = Future()
+
+        # Never block with the cache lock held. Report builders also request snapshot metadata.
+        if not owner:
+            return future.result()
+        try:
+            value = build()
+            with _cache_lock:
+                if retain and self.pending.get(key) is future:
+                    self.entries[key] = value
+                    if len(self.entries) > self.capacity:
+                        self.entries.popitem(last=False)
+        except BaseException as exc:
+            future.set_exception(exc)
+            raise
+        else:
+            future.set_result(value)
+            return value
+        finally:
+            with _cache_lock:
+                if self.pending.get(key) is future:
+                    del self.pending[key]
+
+
+_snap_meta_cache = _ReportCache(4)
+_report_cache = _ReportCache(32)
+_docs_cache = _ReportCache(32)
+_forecasts_cache = _ReportCache(32)
 
 
 def clear_cache():
@@ -143,12 +191,10 @@ def _build_coverage_rows(cov_acc, first_month, as_of_month):
 
 
 def _snapshot_meta(snapshot):
-    sig = _snapshot_signature(snapshot)
-    with _cache_lock:
-        cached = _snap_meta_cache.get(sig)
-        if cached is not None:
-            _snap_meta_cache.move_to_end(sig)
-            return cached
+    return _snap_meta_cache.get_or_build(_snapshot_signature(snapshot), lambda: _build_snapshot_meta(snapshot))
+
+
+def _build_snapshot_meta(snapshot):
     categories = snapshot.get("categories") or {}
     parents = snapshot.get("categoryParents") or {}
     names, descendants, paths = build_category_tree(categories, parents)
@@ -242,12 +288,7 @@ def _snapshot_meta(snapshot):
             "product": frozenset(fact_prods),
         },
     }
-    meta = (names, descendants, paths, report_options, forecast_options, audits, index)
-    with _cache_lock:
-        _snap_meta_cache[sig] = meta
-        while len(_snap_meta_cache) > 4:
-            _snap_meta_cache.popitem(last=False)
-    return meta
+    return names, descendants, paths, report_options, forecast_options, audits, index
 
 
 def _category_context(snapshot):
@@ -560,13 +601,14 @@ def report(snapshot, q):
         search_text,
         raw_sort,
     )
-    with _cache_lock:
-        cached = _report_cache.get(cache_key)
-        if cached is not None:
-            _report_cache.move_to_end(cache_key)
-            base_payload, cached_products = cached
-            return {**base_payload, "products": page(cached_products, q)}
+    base, products = _report_cache.get_or_build(
+        cache_key, lambda: _build_report(snapshot, q, start, end, cat_filter, search_text, raw_sort),
+        retain=not search_text,
+    )
+    return {**base, "products": page(products, q)}
 
+
+def _build_report(snapshot, q, start, end, cat_filter, search_text, raw_sort):
     cat_names, cat_descendants, cat_paths, report_options, _, _, index = _snapshot_meta(snapshot)
     cat_ids = expand_category_filter(cat_filter or None, cat_names, cat_descendants, cat_paths)
     facts = snapshot["facts"]
@@ -784,12 +826,7 @@ def report(snapshot, q):
         "diagnostics": snapshot["diagnostics"],
         "options": report_options,
     }
-    if not search_text:
-        with _cache_lock:
-            _report_cache[cache_key] = (base_payload, products)
-            while len(_report_cache) > 32:
-                _report_cache.popitem(last=False)
-    return {**base_payload, "products": page(products, q)}
+    return base_payload, products
 
 
 def documents(snapshot, q):
@@ -812,12 +849,14 @@ def documents(snapshot, q):
         search_text,
         raw_sort,
     )
-    with _cache_lock:
-        cached = _docs_cache.get(cache_key)
-        if cached is not None:
-            _docs_cache.move_to_end(cache_key)
-            return page(cached, q)
+    data = _docs_cache.get_or_build(
+        cache_key, lambda: _build_documents(snapshot, q, start, end, cat_filter, origin_filter, search_text, raw_sort),
+        retain=not search_text,
+    )
+    return page(data, q)
 
+
+def _build_documents(snapshot, q, start, end, cat_filter, origin_filter, search_text, raw_sort):
     cat_names, cat_descendants, cat_paths, _, _, audits, index = _snapshot_meta(snapshot)
     cat_ids = expand_category_filter(cat_filter or None, cat_names, cat_descendants, cat_paths)
 
@@ -905,12 +944,7 @@ def documents(snapshot, q):
         data.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
         data.sort(key=lambda r: uk_sort_key(r["number"]), reverse=True)
 
-    if not search_text:
-        with _cache_lock:
-            _docs_cache[cache_key] = data
-            while len(_docs_cache) > 32:
-                _docs_cache.popitem(last=False)
-    return page(data, q)
+    return data
 
 
 def policy_key(row):
@@ -964,13 +998,14 @@ def forecasts(snapshot, q, policies, today):
         effective_sort,
         policies_sig,
     )
-    with _cache_lock:
-        fcached = _forecasts_cache.get(fcache_key)
-        if fcached is not None:
-            _forecasts_cache.move_to_end(fcache_key)
-            base_payload, cached_rows = fcached
-            return {**base_payload, **page(cached_rows, q)}
+    base, rows = _forecasts_cache.get_or_build(
+        fcache_key, lambda: _build_forecasts(snapshot, q, policies, today, kind, cat_filter, pq, effective_sort),
+        retain=not search_text,
+    )
+    return {**base, **page(rows, q)}
 
+
+def _build_forecasts(snapshot, q, policies, today, kind, cat_filter, pq, effective_sort):
     cat_names, cat_descendants, cat_paths, _, forecast_options, _, _ = _snapshot_meta(snapshot)
     cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
     matcher, is_unfiltered = _compile_matcher(q, cat_ids)
@@ -1090,9 +1125,4 @@ def forecasts(snapshot, q, policies, today):
         coverage=coverage,
         options=forecast_options,
     )
-    if not search_text:
-        with _cache_lock:
-            _forecasts_cache[fcache_key] = (base_payload, rows)
-            while len(_forecasts_cache) > 32:
-                _forecasts_cache.popitem(last=False)
-    return {**base_payload, **page(rows, q)}
+    return base_payload, rows

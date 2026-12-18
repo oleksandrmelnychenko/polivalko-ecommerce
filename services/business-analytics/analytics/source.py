@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import socket
@@ -499,16 +500,20 @@ FROM spans WHERE (minimum=0 OR sold_out) AND (CASE WHEN sold_out THEN next_day-1
 def read_register(as_of):
     from .register import reconcile
 
+    started = monotonic()
     with production() as conn:
+        connected = monotonic()
         categories_rows = conn.execute(CATEGORIES).fetchall()
         catalog = conn.execute(CATALOG).fetchall()
         refs = conn.execute(REFERENCES).fetchall()
         native = conn.execute(NATIVE, (as_of,)).fetchall()
         from itertools import chain
 
+        inputs_ready = monotonic()
         source = reconcile(chain(archived_rows(conn, ARCHIVE, (as_of,), limit=3000), native),
                            conn.execute(WEB, (as_of, as_of)), catalog, refs, as_of,
                            categories_rows=categories_rows)
+        reconciled = monotonic()
         source["stocks"] = conn.execute(STOCK).fetchall()
         stocked = {s["product"] for s in source["stocks"]}
         source["stockMeta"] = {p["id"]: p for p in catalog if p["id"] in stocked}
@@ -518,6 +523,14 @@ def read_register(as_of):
         ]
         from .register import apply_inventory_cost
 
+        stocks_ready = monotonic()
         cost_sql = COST_EVENTS_PROJECTED if has_purchase_lines(conn) else COST_EVENTS
         apply_inventory_cost(source["facts"], conn.execute(cost_sql, (as_of, as_of, as_of)))
-        return source
+    finished = monotonic()
+    if finished - started >= 1:
+        logging.getLogger("gunicorn.error").info(
+            "Slow register connect_ms=%.0f inputs_ms=%.0f archive_and_reconcile_ms=%.0f stock_ms=%.0f cost_and_close_ms=%.0f",
+            (connected - started) * 1000, (inputs_ready - connected) * 1000, (reconciled - inputs_ready) * 1000,
+            (stocks_ready - reconciled) * 1000, (finished - stocks_ready) * 1000,
+        )
+    return source

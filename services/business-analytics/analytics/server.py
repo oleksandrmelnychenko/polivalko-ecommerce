@@ -3,6 +3,7 @@ import hmac
 import logging
 import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -344,19 +345,19 @@ class Service:
             except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
                 logger.warning("Stock turnover startup warmup skipped (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
 
-        threads = [
-            Thread(target=warm_dashboard, daemon=True, name="warmup-dashboard"),
-            Thread(target=warm_month_yoy, daemon=True, name="warmup-month-yoy"),
-            Thread(target=warm_stock, daemon=True, name="warmup-stock"),
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        try:
-            self.current()
-        except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
-            logger.warning("Business register startup warmup skipped (%s)", type(exc).__name__)
+        def warm_register():
+            try:
+                snapshot = self.current()
+                if snapshot is not None:
+                    # A matching live request can join this build without recomputing the report.
+                    report(snapshot, {})
+            except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
+                logger.warning("Business register startup warmup skipped (%s)", type(exc).__name__)
+
+        # Start the common register immediately. Keep the existing three-connection warmup budget.
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="business-warmup") as pool:
+            for warm in (warm_register, warm_dashboard, warm_month_yoy, warm_stock):
+                pool.submit(warm)
 
     def current(self, models=False, force=False):
         if not hosted():
@@ -976,27 +977,40 @@ def dispatch(env):
             _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
         refresh = False
 
+    started = monotonic()
     prev_updated = (service.snapshot or {}).get("updated")
     if refresh:
         clear_reports_cache()
         if not hosted():
             service.refresh()
     snapshot = service.current(models=route[1] == "/forecast", force=refresh)
+    snapshot_ready = monotonic()
     if refresh and snapshot and snapshot.get("updated") != prev_updated:
         clear_yoy_cache()
     if not snapshot or (route[1] == "/forecast" and hosted() and not snapshot.get("modelsReady")):
         return 503, {"title": service.status.get("error") or "Триває перше завантаження облікових даних"}
-    if route[1] == "/forecast":
-        if supplier:
-            products = suppliers.selected_products(supplier, date.fromisoformat(snapshot["asOf"]), refresh)
-            snapshot = products.snapshot(snapshot)
-            if q.get("kind") == "category":
-                snapshot["models"] = build_models(snapshot, snapshot)
-        return 200, forecasts(snapshot, q, service.policies, now().date())
     if supplier:
-        through = supplier_cutoff(snapshot, q) if route[1].startswith("/yoy") else window(snapshot, q)[1]
+        if route[1] == "/forecast":
+            through = date.fromisoformat(snapshot["asOf"])
+        else:
+            through = supplier_cutoff(snapshot, q) if route[1].startswith("/yoy") else window(snapshot, q)[1]
         snapshot = suppliers.selected_products(supplier, through, refresh).snapshot(snapshot)
-    return 200, handlers[route[1]](snapshot, q)
+        if route[1] == "/forecast" and q.get("kind") == "category":
+            snapshot["models"] = build_models(snapshot, snapshot)
+    scoped = monotonic()
+    if route[1] == "/forecast":
+        result = forecasts(snapshot, q, service.policies, now().date())
+    else:
+        result = handlers[route[1]](snapshot, q)
+    finished = monotonic()
+    if finished - started >= 1:
+        # Only the validated route and phase durations. Query parameters may contain customer data.
+        logging.getLogger("gunicorn.error").info(
+            "Slow analytics route=%s snapshot_ms=%.0f supplier_ms=%.0f report_ms=%.0f",
+            route[1], (snapshot_ready - started) * 1000, (scoped - snapshot_ready) * 1000,
+            (finished - scoped) * 1000,
+        )
+    return 200, result
 
 
 def app(env, start_response):
