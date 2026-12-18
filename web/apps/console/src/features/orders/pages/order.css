@@ -152,7 +152,12 @@
 .order-card-aside {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.order-area-payments .order-card-body + .order-card-note {
+  margin-top: 0;
 }
 
 .order-card-meta {

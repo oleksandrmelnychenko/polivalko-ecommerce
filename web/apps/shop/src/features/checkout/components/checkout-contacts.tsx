@@ -3,23 +3,43 @@ import { UserIcon } from "@polivalko/shared/ui/icons";
 import type { FieldProps } from "../lib/field-props";
 import { CheckoutStep } from "./checkout-step";
 
+function ContactFields({ recipient = false, field, fieldError }: FieldProps & { recipient?: boolean }) {
+  const scope = recipient ? "recipient" : "customer";
+  const section = recipient ? "section-recipient shipping " : "section-customer ";
+  const phone = recipient ? "recipientPhone" : "phone";
+  return (
+    <div className="fields-2">
+      {[
+        { key: "lastName", label: "Прізвище", completion: "family-name", required: true },
+        { key: "firstName", label: "Ім’я", completion: "given-name", required: true },
+        { key: "middleName", label: "По батькові", completion: "additional-name", required: false },
+      ].map(({ key, label, completion, required }) => {
+        const id = scope + "." + key;
+        return (
+          <div key={key} className="field">
+            <label htmlFor={id}>{label}{!required && <span className="field__optional">(за наявності)</span>}</label>
+            <input id={id} name={id} autoComplete={section + completion} autoCapitalize="words" spellCheck={false}
+              required={required} maxLength={50} {...field(id)} />
+            {fieldError(id)}
+          </div>
+        );
+      })}
+      <div className="field">
+        <label htmlFor={phone}>{recipient ? "Телефон отримувача" : "Номер телефону"}</label>
+        <input id={phone} name={phone} type="tel" inputMode="tel" autoComplete={section + "tel"} spellCheck={false}
+          placeholder="+380 67 123 45 67" required maxLength={24} {...field(scope + ".phone")} />
+        {fieldError(scope + ".phone")}
+      </div>
+    </div>
+  );
+}
+
 export function CheckoutContacts({ field, fieldError, mailDelivers }: FieldProps & { mailDelivers: boolean }) {
   const [invoice, setInvoice] = useState(false);
   const [otherRecipient, setOtherRecipient] = useState(false);
   return (
-    <CheckoutStep id="contacts-title" icon={<UserIcon />} title="Ваші контакти" hint="Зв’яжемося з вами щодо замовлення">
-      <div className="fields-2">
-        <div className="field">
-          <label htmlFor="name">Ім’я та прізвище</label>
-          <input id="name" name="name" autoComplete="name" required maxLength={100} {...field("customer.name")} />
-          {fieldError("customer.name")}
-        </div>
-        <div className="field">
-          <label htmlFor="phone">Телефон</label>
-          <input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" spellCheck={false} placeholder="+380 67 123 45 67" required {...field("customer.phone")} />
-          {fieldError("customer.phone")}
-        </div>
-      </div>
+    <CheckoutStep id="contacts-title" icon={<UserIcon />} title="Ваші контакти" hint="Вкажіть прізвище та ім’я як у документі">
+      <ContactFields field={field} fieldError={fieldError} />
       <div className="field">
         <label htmlFor="email">Електронна пошта {invoice ? "(для рахунку)" : "(необов’язково)"}</label>
         <input id="email" name="email" type="email" autoComplete="email" spellCheck={false} required={invoice} maxLength={200} {...field("customer.email")} />
@@ -42,10 +62,7 @@ export function CheckoutContacts({ field, fieldError, mailDelivers }: FieldProps
         <fieldset id="recipient-fields" className="co-recipient__fields" hidden={!otherRecipient} disabled={!otherRecipient}>
           <legend>Контакти отримувача</legend>
           <p className="field__help">Ці дані використаємо для доставки або видачі замовлення.</p>
-          <div className="fields-2">
-            <div className="field"><label htmlFor="recipientName">Ім’я та прізвище отримувача</label><input id="recipientName" name="recipientName" autoComplete="section-recipient shipping name" required maxLength={100} {...field("recipient.name")} />{fieldError("recipient.name")}</div>
-            <div className="field"><label htmlFor="recipientPhone">Телефон отримувача</label><input id="recipientPhone" name="recipientPhone" type="tel" inputMode="tel" autoComplete="section-recipient shipping tel" required placeholder="+380 67 123 45 67" {...field("recipient.phone")} />{fieldError("recipient.phone")}</div>
-          </div>
+          <ContactFields recipient field={field} fieldError={fieldError} />
         </fieldset>
       </div>
     </CheckoutStep>

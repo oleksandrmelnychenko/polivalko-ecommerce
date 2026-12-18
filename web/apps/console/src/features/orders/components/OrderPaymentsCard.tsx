@@ -21,7 +21,7 @@ import {
   type OrderManualPayment,
 } from '../api/orderDetailApi'
 import { attemptLabel, outcomeTone } from '../lib/orderDetail'
-import { OrderCard, OrderLoadState } from './OrderCard'
+import { OrderCard, OrderCardBody, OrderLoadState } from './OrderCard'
 
 function todayKyiv() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
@@ -116,6 +116,7 @@ function ManualPaymentsCard({
   const manualTotal = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
   const paidTotal = order.receivedPayments ? Number(order.receivedPayments.value) : manualTotal
   const online = paidTotal - manualTotal
+  const fullPrepayment = order.codPrepayment && Number(order.codPrepayment.onDelivery.value) === 0
   const locked = Boolean(order.localWaybill && ['new', 'confirmed', 'paid'].includes(order.status))
   const orderTotal = Number(order.total.value) || 0
   const remaining = Math.max(0, Number((orderTotal - paidTotal).toFixed(2)))
@@ -148,7 +149,7 @@ function ManualPaymentsCard({
       <OrderCard
         icon={IconCreditCard}
         className="order-area-payments order-no-print"
-        title={order.paymentMethod === 'bank_transfer' ? 'Оплата за IBAN' : 'Оплата (готівка / післяплата)'}
+        title={fullPrepayment ? 'Повна передоплата' : order.paymentMethod === 'bank_transfer' ? 'Оплата за IBAN' : 'Оплата (готівка / післяплата)'}
         aside={
           <>
             <span className="order-card-meta">
@@ -162,16 +163,20 @@ function ManualPaymentsCard({
           </>
         }
       >
-        {payments.status === 'ready' && online > 0 && (
-          <Text size="sm" mb="xs">Онлайн зараховано {uah(online)}.</Text>
-        )}
-        {order.codPrepayment && (
-          <Alert mb="sm" color={order.codPrepayment.isDue ? 'orange' : 'green'}>
-            {order.codPrepayment.isDue
-              ? `До відправлення потрібно отримати ще ${formatMoney(order.codPrepayment.due)}.`
-              : 'Передоплату отримано.'}
-            {' '}Післяплата за товари — {formatMoney(order.codPrepayment.onDelivery)}.
-          </Alert>
+        {(order.codPrepayment || (payments.status === 'ready' && online > 0)) && (
+          <OrderCardBody>
+            <Stack gap="xs" align="stretch">
+              {payments.status === 'ready' && online > 0 && <Text size="sm">Онлайн зараховано {uah(online)}.</Text>}
+              {order.codPrepayment && (
+                <Alert color={order.codPrepayment.isDue ? 'orange' : 'green'}>
+                  {order.codPrepayment.isDue
+                    ? `До відправлення потрібно отримати ще ${formatMoney(order.codPrepayment.due)}.`
+                    : fullPrepayment ? 'Товари оплачено повністю. Без післяплати.' : 'Передоплату отримано.'}
+                  {!fullPrepayment && ` Післяплата за товари — ${formatMoney(order.codPrepayment.onDelivery)}.`}
+                </Alert>
+              )}
+            </Stack>
+          </OrderCardBody>
         )}
         <OrderLoadState
           state={payments}

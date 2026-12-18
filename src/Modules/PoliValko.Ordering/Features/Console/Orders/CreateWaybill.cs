@@ -14,7 +14,8 @@ using PoliValko.Ordering.Persistence;
 namespace PoliValko.Ordering.Features.Console.Orders;
 
 public sealed record WaybillRequest(bool Confirmed, decimal? ExpectedCod, decimal? ExpectedTotal,
-    decimal Weight, int Length, int Width, int Height, string Description, string FirstName, string LastName);
+    decimal Weight, int Length, int Width, int Height, string Description, string FirstName, string LastName,
+    string? MiddleName = null);
 public sealed record CreatedWaybill(string Number);
 
 internal static class CreateWaybill
@@ -43,8 +44,8 @@ internal static class CreateWaybill
         if (!request.Confirmed || request.Weight is <= 0 or > 30 || request.Length is <= 0 or > 120
             || request.Width is <= 0 or > 120 || request.Height is <= 0 or > 120
             || string.IsNullOrWhiteSpace(request.Description) || request.Description.Length > 36
-            || string.IsNullOrWhiteSpace(request.FirstName) || string.IsNullOrWhiteSpace(request.LastName)
-            || request.FirstName.Length > 50 || request.LastName.Length > 50)
+            || !OrderContact.IsNamePart(request.FirstName) || !OrderContact.IsNamePart(request.LastName)
+            || (!string.IsNullOrWhiteSpace(request.MiddleName) && !OrderContact.IsNamePart(request.MiddleName)))
             return Error("Перевірте одержувача, вагу, габарити та опис одного місця. Підтвердьте створення ТТН.");
 
         carrier.Configure(await settings.LoadAsync(ct));

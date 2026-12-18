@@ -107,11 +107,12 @@ export function SettlementPicker({
         setOpen(false);
       }}
     >
-      <label htmlFor={`${id}-input`}>Місто або село</label>
+      <label htmlFor={`${id}-input`}>Місто або село отримувача</label>
       <input
         id={`${id}-input`}
         ref={input}
         role="combobox"
+        required
         aria-expanded={open && visibleOptions.length > 0}
         aria-controls={open && visibleOptions.length ? `${id}-list` : undefined}
         aria-autocomplete="list"
@@ -119,7 +120,7 @@ export function SettlementPicker({
         aria-invalid={Boolean(error) || undefined}
         aria-describedby={error ? `${id}-error` : undefined}
         autoComplete="off"
-        placeholder="Почніть вводити назву…"
+        placeholder="Введіть назву й оберіть зі списку"
         value={text}
         onFocus={() => {
           if (!open) startSearch();
@@ -161,6 +162,7 @@ export function SettlementPicker({
           }
         }}
       />
+      {!open && value?.area && <p className="field__help">{value.area}</p>}
       {open && tooShort && <p role="status" className="field__help">Введіть щонайменше 2 літери для пошуку.</p>}
       {open && !tooShort && status === "loading" && <p role="status" className="field__help">Шукаємо населений пункт…</p>}
       {open && !tooShort && status === "done" && !visibleOptions.length && <p role="status" className="field__help">Населений пункт не знайдено.</p>}

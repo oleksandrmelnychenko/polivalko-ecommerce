@@ -60,10 +60,10 @@ internal static class ConsoleCreateOrder
         CheckoutCalculator.ValidateItems(request.Items, errors);
 
         var name = request.CustomerName?.Trim();
-        if (string.IsNullOrEmpty(name) || name.Length is < 2 or > 100 || name.Any(char.IsControl))
-            errors["customerName"] = ["Вкажіть ім'я та прізвище покупця (від 2 до 100 символів)."];
+        if (!OrderContact.IsFullName(name))
+            errors["customerName"] = ["Вкажіть прізвище та повне ім’я покупця, як у документі."];
 
-        if (!PhoneNumber.TryNormalizeUa(request.CustomerPhone, out var phone))
+        if (!OrderContact.TryPhone(request.CustomerPhone, out var phone))
             errors["customerPhone"] = ["Вкажіть український номер телефону, наприклад +380 67 123 45 67."];
 
         var email = string.IsNullOrWhiteSpace(request.CustomerEmail) ? null : request.CustomerEmail.Trim();
@@ -75,9 +75,9 @@ internal static class ConsoleCreateOrder
         if (request.Recipient is { } recipient && (!string.IsNullOrWhiteSpace(recipient.Name) || !string.IsNullOrWhiteSpace(recipient.Phone)))
         {
             recipientName = recipient.Name?.Trim();
-            if (string.IsNullOrEmpty(recipientName) || recipientName.Length is < 2 or > 100 || recipientName.Any(char.IsControl))
-                errors["recipient.name"] = ["Вкажіть ім'я та прізвище отримувача (від 2 до 100 символів)."];
-            if (!PhoneNumber.TryNormalizeUa(recipient.Phone, out var normRecPhone))
+            if (!OrderContact.IsFullName(recipientName))
+                errors["recipient.name"] = ["Вкажіть прізвище та повне ім’я отримувача, як у документі."];
+            if (!OrderContact.TryPhone(recipient.Phone, out var normRecPhone))
                 errors["recipient.phone"] = ["Вкажіть український номер телефону отримувача."];
             else recipientPhone = normRecPhone;
         }

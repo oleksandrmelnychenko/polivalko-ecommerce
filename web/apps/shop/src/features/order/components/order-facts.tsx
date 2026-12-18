@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Order, PickupPoint } from "@polivalko/shared/api/types";
 import { directionsUrl } from "@/shared/lib/directions-url";
+import { displayOrderName } from "@polivalko/shared/lib/orderContact";
 import { deliveryMethodLabel, paymentMethodLabel, paymentStatusLabel } from "@polivalko/shared/lib/labels";
 import { StoreIcon, TruckIcon, UserIcon, WalletIcon } from "@polivalko/shared/ui/icons";
 
@@ -37,10 +38,10 @@ export function OrderFacts({ order, where, pickupPoints }: { order: Order; where
       value: order.codPrepayment && Number(order.codPrepayment.onDelivery.value) === 0 ? "Повна передоплата" : paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod,
       sub: order.codPrepayment ? (order.codPrepayment.isDue ? "Очікуємо передоплату" : "Передоплату отримано") : paymentStatusLabel[order.paymentStatus],
     },
-    { label: "Покупець", icon: <UserIcon />, value: order.customer.name, sub: [order.customer.phone, order.customer.email].filter(Boolean).join(" · ") },
+    { label: "Покупець", icon: <UserIcon />, value: displayOrderName(order.customer.name), sub: [order.customer.phone, order.customer.email].filter(Boolean).join(" · ") },
   ];
   if (order.delivery.recipientName) {
-    rows.push({ label: "Отримувач", icon: <UserIcon />, value: order.delivery.recipientName, sub: order.delivery.recipientPhone ?? undefined });
+    rows.push({ label: "Отримувач", icon: <UserIcon />, value: displayOrderName(order.delivery.recipientName), sub: order.delivery.recipientPhone ?? undefined });
   }
   if (order.sellerName && !PENDING_SELLER.test(order.sellerName)) {
     rows.push({ label: "Продавець", icon: <StoreIcon />, value: order.sellerName });

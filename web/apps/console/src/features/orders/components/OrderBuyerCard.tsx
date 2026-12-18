@@ -3,6 +3,7 @@ import { IconCheck, IconCopy, IconMail, IconPhone, IconUserCircle } from '@table
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { deliveryMethodLabel, paymentMethodLabel } from '@polivalko/shared/lib/labels'
+import { displayOrderName } from '@polivalko/shared/lib/orderContact'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import type { ConsoleOrder } from '../api/orderDetailApi'
@@ -32,7 +33,7 @@ export function OrderBuyerCard({ order }: { order: ConsoleOrder }) {
     <OrderCard icon={IconUserCircle} className="order-area-buyer" title="Покупець" aside={aside}>
       <div className="order-buyer">
         <div className="order-buyer-person">
-          <p className="order-buyer-name">{order.customerName}</p>
+          <p className="order-buyer-name">{displayOrderName(order.customerName)}</p>
           {order.noCallback ? <span className="order-buyer-tag order-buyer-tag--warn">Просить не передзвонювати</span> : <span className="order-buyer-tag">Можна телефонувати</span>}
           <ul className="order-buyer-contacts">
             <BuyerContact icon={<IconPhone size={15} stroke={1.8} />} href={`tel:${order.phone}`} copy={order.phone} label="телефон">
@@ -47,7 +48,7 @@ export function OrderBuyerCard({ order }: { order: ConsoleOrder }) {
         </div>
 
         <dl className="order-buyer-facts">
-          {order.recipientName && <div><dt>Отримувач</dt><dd><strong>{order.recipientName}</strong><a href={`tel:${order.recipientPhone}`}>{formatPhone(order.recipientPhone ?? '')}</a></dd></div>}
+          {order.recipientName && <div><dt>Отримувач</dt><dd><strong>{displayOrderName(order.recipientName)}</strong><a href={`tel:${order.recipientPhone}`}>{formatPhone(order.recipientPhone ?? '')}</a></dd></div>}
           <div>
             <dt>Доставка</dt>
             <dd>

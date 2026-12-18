@@ -12513,6 +12513,7 @@ export interface components {
             description: string;
             firstName: string;
             lastName: string;
+            middleName?: null | string;
         };
         WorkCounts: {
             /** Format: int32 */

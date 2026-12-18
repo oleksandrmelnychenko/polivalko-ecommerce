@@ -30,7 +30,8 @@ public sealed class WaybillTests(ApiFactory api)
         var warehouse = Guid.NewGuid().ToString();
         await api.WithDbAsync(db => db.Database.ExecuteSqlAsync(
             $"UPDATE ordering.orders SET warehouse_ref={warehouse} WHERE number={order.Number}", Ct));
-        var request = new WaybillRequest(true, balance, total, 1, 20, 15, 10, "Садовий інвентар", "Олена", "Тестова");
+        var request = new WaybillRequest(true, balance, total, 1, 20, 15, 10, "Садовий інвентар", "Олена", "Тестова",
+            balance == 0 ? "Іванівна" : null);
         using var handler = new Carrier(warehouse, loseResponse);
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://example.invalid/") };
         var config = new ConfigurationBuilder().AddInMemoryCollection(
@@ -61,6 +62,9 @@ public sealed class WaybillTests(ApiFactory api)
         (await Create(request)).ShouldBe(loseResponse ? 503 : 200);
         (await Create(request)).ShouldBe(loseResponse ? 409 : 200);
         handler.Saves.ShouldBe(1);
+        handler.Recipient.GetProperty("LastName").GetString().ShouldBe("Тестова");
+        handler.Recipient.GetProperty("FirstName").GetString().ShouldBe("Олена");
+        handler.Recipient.GetProperty("MiddleName").GetString().ShouldBe(request.MiddleName ?? "");
         handler.Document.GetProperty("InfoRegClientBarcodes").GetString().ShouldBe(order.Number);
         handler.Document.GetProperty("RecipientAddress").GetString().ShouldBe(warehouse);
         handler.Document.GetProperty("OptionsSeat")[0].GetProperty("volumetricWidth").GetInt32().ShouldBe(15);
@@ -137,6 +141,7 @@ public sealed class WaybillTests(ApiFactory api)
         public string Number { get; } = Random.Shared.NextInt64(20000000000000, 21000000000000).ToString(System.Globalization.CultureInfo.InvariantCulture);
         public int Saves { get; private set; }
         public JsonElement Document { get; private set; }
+        public JsonElement Recipient { get; private set; }
         public Task<string[]?> FindAsync(string number, CancellationToken ct) =>
             Task.FromResult<string[]?>(Empty ? [] : [Number]);
 
@@ -151,7 +156,10 @@ public sealed class WaybillTests(ApiFactory api)
                     response = new { CanAfterpaymentOnGoodsCost = AllowControl };
                     break;
                 case "Address": response = new { Ref = warehouse, CityRef = "city" }; break;
-                case "Counterparty": response = new { Ref = "party", ContactPerson = new { data = new[] { new { Ref = "person" } } } }; break;
+                case "Counterparty":
+                    Recipient = body.GetProperty("methodProperties");
+                    response = new { Ref = "party", ContactPerson = new { data = new[] { new { Ref = "person" } } } };
+                    break;
                 default:
                     Saves++;
                     Document = body.GetProperty("methodProperties");

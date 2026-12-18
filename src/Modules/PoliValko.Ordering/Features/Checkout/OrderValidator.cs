@@ -24,12 +24,12 @@ internal static class OrderValidator
         }
 
         var name = request.Customer?.Name?.Trim();
-        if (string.IsNullOrEmpty(name) || name.Length is < 2 or > 100 || name.Any(char.IsControl))
+        if (!OrderContact.IsFullName(name))
         {
-            errors["customer.name"] = ["Вкажіть ім'я та прізвище (від 2 до 100 символів)."];
+            errors["customer.name"] = ["Вкажіть прізвище та повне ім’я, як у документі."];
         }
 
-        if (!PhoneNumber.TryNormalizeUa(request.Customer?.Phone, out var phone))
+        if (!OrderContact.TryPhone(request.Customer?.Phone, out var phone))
         {
             errors["customer.phone"] = ["Вкажіть український номер телефону, наприклад +380 67 123 45 67."];
         }
@@ -49,9 +49,9 @@ internal static class OrderValidator
         if (request.Recipient is { } recipient)
         {
             recipientName = recipient.Name?.Trim();
-            if (string.IsNullOrEmpty(recipientName) || recipientName.Length is < 2 or > 100 || HasControl(recipientName))
-                errors["recipient.name"] = ["Вкажіть ім'я та прізвище отримувача (від 2 до 100 символів)."];
-            if (!PhoneNumber.TryNormalizeUa(recipient.Phone, out var normalizedRecipientPhone))
+            if (!OrderContact.IsFullName(recipientName))
+                errors["recipient.name"] = ["Вкажіть прізвище та повне ім’я отримувача, як у документі."];
+            if (!OrderContact.TryPhone(recipient.Phone, out var normalizedRecipientPhone))
                 errors["recipient.phone"] = ["Вкажіть український номер телефону отримувача."];
             else recipientPhone = normalizedRecipientPhone;
         }

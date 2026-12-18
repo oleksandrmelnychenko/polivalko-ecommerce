@@ -1,4 +1,13 @@
 import type { CreateOrderRequest, Quote, Settlement } from "@polivalko/shared/api/types";
+import { orderName } from "@polivalko/shared/lib/orderContact";
+
+export function readContact(form: FormData, scope: "customer" | "recipient") {
+  return {
+    lastName: String(form.get(scope + ".lastName") ?? ""),
+    firstName: String(form.get(scope + ".firstName") ?? ""),
+    middleName: String(form.get(scope + ".middleName") ?? ""),
+  };
+}
 
 export function orderRequest(
   form: FormData,
@@ -23,12 +32,12 @@ export function orderRequest(
     items,
     expectedTotal: quote.total.value,
     customer: {
-      name: String(form.get("name") ?? "").trim(),
+      name: orderName(readContact(form, "customer")),
       phone: String(form.get("phone") ?? "").trim(),
       email: String(form.get("email") ?? "").trim(),
     },
     recipient: form.get("otherRecipient") === "on" ? {
-      name: String(form.get("recipientName") ?? "").trim(),
+      name: orderName(readContact(form, "recipient")),
       phone: String(form.get("recipientPhone") ?? "").trim(),
     } : null,
     delivery: {

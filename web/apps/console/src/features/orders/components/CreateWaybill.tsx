@@ -1,6 +1,7 @@
 import { Alert, Button, Group, Modal, Stack, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { formatMoney } from '@polivalko/shared/lib/format'
+import { cleanPart, contactParts, validNamePart } from '@polivalko/shared/lib/orderContact'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
@@ -21,19 +22,26 @@ export function CreateWaybill({ order, checked }: { order: ConsoleOrder; checked
       || order.hasShortage || order.navkoloShippedAt || order.navkoloCancelledAt
       || (order.codPrepayment ? order.codPrepayment.isDue : order.paymentStatus !== 'succeeded')) return null
 
-  const [first, ...last] = (order.recipientName || order.customerName).trim().split(/\s+/)
+  const recipient = contactParts(order.recipientName || order.customerName)
   const cod = order.codPrepayment?.onDelivery
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
     const data = new FormData(event.currentTarget)
     const field = (name: string) => String(data.get(name) ?? '').trim()
+    const firstName = cleanPart(field('firstName'))
+    const lastName = cleanPart(field('lastName'))
+    const middleName = cleanPart(field('middleName'))
+    if (!validNamePart(firstName) || !validNamePart(lastName) || (middleName && !validNamePart(middleName))) {
+      setError('Перевірте прізвище, ім’я та по батькові отримувача.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
       const result = await withCsrf(headers => createWaybill(headers, order.number, {
         confirmed: true, expectedCod: Number(cod?.value ?? 0), expectedTotal: Number(order.total.value),
-        firstName: field('firstName'), lastName: field('lastName'), description: field('description'),
+        firstName, lastName, middleName: middleName || null, description: field('description'),
         weight: Number(field('weight')), length: Number(field('length')), width: Number(field('width')), height: Number(field('height')),
       }))
       if (!result.data) return setError(problemMessage(result.error, 'Перевірте реєстр Нової пошти.'))
@@ -53,9 +61,10 @@ export function CreateWaybill({ order, checked }: { order: ConsoleOrder; checked
         <Stack gap="sm">
           <div>{order.settlementName} · {order.warehouseName}<br />{order.recipientPhone || order.phone}</div>
           <Group grow>
-            <TextInput required label="Ім’я" name="firstName" defaultValue={first} maxLength={50} />
-            <TextInput required label="Прізвище" name="lastName" defaultValue={last.join(' ')} maxLength={50} />
+            <TextInput required label="Прізвище" name="lastName" defaultValue={recipient.lastName} maxLength={50} />
+            <TextInput required label="Ім’я" name="firstName" defaultValue={recipient.firstName} maxLength={50} />
           </Group>
+          <TextInput label="По батькові (за наявності)" name="middleName" defaultValue={recipient.middleName} maxLength={50} />
           <TextInput required label="Опис вмісту" name="description" maxLength={36} />
           <TextInput required label="Вага, кг" name="weight" type="number" step="0.001" min={0.001} max={30} />
           <Group grow gap="xs">

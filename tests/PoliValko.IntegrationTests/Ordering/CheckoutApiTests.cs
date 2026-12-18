@@ -158,6 +158,8 @@ public sealed class CheckoutApiTests(ApiFactory api)
 
     [Theory]
     [InlineData("", "+380671234567", "recipient.name")]
+    [InlineData("Петренко", "+380671234567", "recipient.name")]
+    [InlineData("Петренко, 123", "+380671234567", "recipient.name")]
     [InlineData("Іван Отримувач", "123", "recipient.phone")]
     public async Task Invalid_recipient_is_rejected_without_creating_order(string name, string phone, string field)
     {
@@ -168,6 +170,32 @@ public sealed class CheckoutApiTests(ApiFactory api)
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await response.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.Keys.ShouldContain(field);
         (await api.WithDbAsync(db => db.Set<Order>().CountAsync(o => o.IdempotencyKey == key, Ct))).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Checkout_requires_both_names_and_keeps_the_patronymic_separate_for_the_waybill()
+    {
+        var product = await api.AddProductAsync("ruchnyi-instrument", "Товар для перевірки імені", 100m);
+        var phone = UniquePhone();
+        var request = Order(product.Id, 1, "100.00", phone);
+        foreach (var badName in new[] { "Петренко", "І., Петренко", "Тестова, , Іванівна", "Олена 123" })
+        {
+            var invalid = request with { Customer = new CustomerRequest(badName, phone, null) };
+            var result = await PostOrderAsync(invalid, Guid.NewGuid().ToString());
+            result.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await result.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.Keys.ShouldContain("customer.name");
+        }
+        var valid = request with
+        {
+            Customer = new CustomerRequest("Петренко-Коваль, Мар’яна, Іванівна", phone, null),
+            Recipient = new RecipientRequest("О’Браєн, Анна Марія", "067 123 45 67"),
+        };
+        var response = await PostOrderAsync(valid, Guid.NewGuid().ToString());
+        var created = await response.ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
+        var order = await api.WithDbAsync(db => db.Set<Order>().SingleAsync(o => o.Number == created.Number, Ct));
+        order.CustomerName.ShouldBe(valid.Customer.Name);
+        order.RecipientName.ShouldBe(valid.Recipient.Name);
+        order.RecipientPhone.ShouldBe("+380671234567");
     }
 
     [Fact]

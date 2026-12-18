@@ -55,7 +55,7 @@ internal sealed partial class NovaWaybillClient(HttpClient http, IConfiguration 
         var recipient = await CallAsync("Counterparty", "save", new
         {
             CounterpartyProperty = "Recipient", CounterpartyType = "PrivatePerson", CityRef = city,
-            box.FirstName, box.LastName, MiddleName = "", Phone = phone, Email = "",
+            box.FirstName, box.LastName, MiddleName = box.MiddleName?.Trim() ?? "", Phone = phone, Email = "",
         }, ct);
         if (recipient is null) return null;
         var weight = box.Weight.ToString(CultureInfo.InvariantCulture);

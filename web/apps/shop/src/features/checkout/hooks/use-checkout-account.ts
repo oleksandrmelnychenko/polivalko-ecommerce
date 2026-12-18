@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { getAddresses, postAddress, useCustomer, withAccountCsrf, withActiveSession, type CustomerAddress } from "@/features/customer";
 import type { CreateOrderRequest } from "@polivalko/shared/api/types";
+import { contactParts } from "@polivalko/shared/lib/orderContact";
 
 const ADDRESS_LIMIT = 10;
 
@@ -22,7 +23,8 @@ export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, h
     const form = formRef.current;
     const me = customer.me;
     if (!hasForm || !form || !me) return;
-    fillEmpty(form, "name", me.name);
+    const parts = contactParts(me.name ?? "");
+    for (const [key, part] of Object.entries(parts)) fillEmpty(form, "customer." + key, part);
     fillEmpty(form, "phone", me.phone);
     fillEmpty(form, "email", me.email);
   }, [formRef, hasForm, customer.me]);

@@ -9,6 +9,7 @@ import {
   NumberInput,
   SegmentedControl,
   Select,
+  SimpleGrid,
   Stack,
   Table,
   Text,
@@ -19,6 +20,7 @@ import { IconPlus, IconShoppingBag, IconTrash } from '@tabler/icons-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { newIdempotencyKey } from '@polivalko/shared/api/browser'
 import { formatMoney } from '@polivalko/shared/lib/format'
+import { contactErrors, orderName } from '@polivalko/shared/lib/orderContact'
 import { api } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
@@ -59,17 +61,21 @@ export function CreateOrderModal({
   const [opened, setOpened] = useState(true)
   const [idempotencyKey] = useState(() => newIdempotencyKey())
 
-  const [customerName, setCustomerName] = useState('')
-  const [customerPhone, setCustomerPhone] = useState('+380')
+  const [name, setName] = useState({ lastName: '', firstName: '', middleName: '' })
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [checked, setChecked] = useState(false)
+  const issues = contactErrors(name, customerPhone)
   const [customerEmail, setCustomerEmail] = useState('')
   const [invoiceRequested, setInvoiceRequested] = useState(false)
   const [noCallback, setNoCallback] = useState(false)
 
   const [deliveryMethod, setDeliveryMethod] = useState<'pickup' | 'nova_poshta' | 'nova_poshta_courier'>('pickup')
   const [selectedSettlement, setSelectedSettlement] = useState<DeliveryRef | null>(null)
-  const [settlementRef, setSettlementRef] = useState<string | null>(null)
+  const settlementRef = selectedSettlement?.ref ?? null
   const [warehouses, setWarehouses] = useState<DeliveryRef[]>([])
   const [warehousesLoading, setWarehousesLoading] = useState(false)
+  const [warehouseError, setWarehouseError] = useState(false)
+  const [retry, setRetry] = useState(0)
   const [warehouseRef, setWarehouseRef] = useState<string | null>(null)
   const [street, setStreet] = useState('')
   const [house, setHouse] = useState('')
@@ -110,7 +116,7 @@ export function CreateOrderModal({
   const searchSettlements = useCallback(async (q: string, signal: AbortSignal): Promise<DeliveryRef[]> => {
     const res = await api.GET('/api/v1/delivery/np/settlements', { params: { query: { q } }, signal })
     if (!res.data) throw new Error('Не вдалося знайти населений пункт.')
-    return res.data.map((s) => ({ ref: s.ref, label: s.name }))
+    return res.data.map((s) => ({ ref: s.ref, label: [s.name, s.area].filter(Boolean).join(' · ') }))
   }, [])
 
   const settlementSearch = useAsyncSelectSearch({
@@ -118,6 +124,7 @@ export function CreateOrderModal({
     minLength: 2,
     debounceMs: 250,
     enabled: deliveryMethod !== 'pickup',
+    fetchWhenEmpty: true,
   })
 
   // Load warehouses for selected settlement
@@ -128,13 +135,15 @@ export function CreateOrderModal({
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setWarehousesLoading(true)
+      setWarehouseError(false)
       void api
         .GET('/api/v1/delivery/np/warehouses', { params: { query: { settlementRef } }, signal: controller.signal })
         .then((res) => {
-          if (controller.signal.aborted || !res.data) return
+          if (controller.signal.aborted) return
+          if (!res.data) throw new Error()
           setWarehouses(res.data.map((w) => ({ ref: w.ref, label: `${w.name} (${w.address})` })))
         })
-        .catch(() => {})
+        .catch(() => { if (!controller.signal.aborted) setWarehouseError(true) })
         .finally(() => {
           if (!controller.signal.aborted) setWarehousesLoading(false)
         })
@@ -143,7 +152,7 @@ export function CreateOrderModal({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [deliveryMethod, settlementRef])
+  }, [deliveryMethod, settlementRef, retry])
 
   const existingIds = useMemo(() => new Set(lines.map((l) => l.productId)), [lines])
   const selectableHits = useMemo(() => {
@@ -156,10 +165,10 @@ export function CreateOrderModal({
   }, [existingIds, pickedHit, productSearch.items])
   const settlementOptions = useMemo(() => {
     const map = new Map<string, string>()
-    if (selectedSettlement) map.set(selectedSettlement.ref, selectedSettlement.label)
+    if (selectedSettlement && settlementSearch.query === selectedSettlement.label) map.set(selectedSettlement.ref, selectedSettlement.label)
     for (const s of settlementSearch.items) map.set(s.ref, s.label)
     return Array.from(map, ([value, label]) => ({ value, label }))
-  }, [selectedSettlement, settlementSearch.items])
+  }, [selectedSettlement, settlementSearch.items, settlementSearch.query])
   const total = useMemo(() => lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0), [lines])
 
   function addProduct() {
@@ -181,13 +190,23 @@ export function CreateOrderModal({
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (busy || lines.length === 0) return
+    setChecked(true)
+    if (Object.keys(issues).length) return
+    if (deliveryMethod !== 'pickup' && (!settlementRef || settlementSearch.query !== selectedSettlement?.label)) {
+      setError('Оберіть населений пункт зі списку Нової пошти.')
+      return
+    }
+    if (deliveryMethod === 'nova_poshta' && !warehouses.some(w => w.ref === warehouseRef)) {
+      setError('Оберіть відділення або поштомат для цього населеного пункту.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
       const result = await withCsrf((headers) =>
         createConsoleOrder(headers, idempotencyKey, {
           items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity })),
-          customerName,
+          customerName: orderName(name),
           customerPhone,
           customerEmail: customerEmail.trim() || null,
           delivery: {
@@ -232,16 +251,19 @@ export function CreateOrderModal({
     >
       <form onSubmit={onSubmit}>
         <Stack gap="sm">
-          <Group grow>
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
+            {([['lastName', 'Прізвище'], ['firstName', 'Ім’я'], ['middleName', 'По батькові (за наявності)']] as const).map(([key, label]) => (
+              <TextInput key={key} label={label} required={key !== 'middleName'} autoComplete="off" maxLength={50}
+                value={name[key]} error={checked && issues[key]}
+                onChange={(event) => setName({ ...name, [key]: event.currentTarget.value })} />
+            ))}
+          </SimpleGrid>
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
             <TextInput
-              label="Ім’я та прізвище покупця"
-              required
-              maxLength={100}
-              value={customerName}
-              onChange={(e) => setCustomerName(e.currentTarget.value)}
-            />
-            <TextInput
-              label="Телефон (+380...)"
+              label="Номер телефону"
+              placeholder="+380 67 123 45 67"
+              type="tel"
+              error={checked && issues.phone}
               required
               maxLength={20}
               value={customerPhone}
@@ -254,9 +276,10 @@ export function CreateOrderModal({
               value={customerEmail}
               onChange={(e) => setCustomerEmail(e.currentTarget.value)}
             />
-          </Group>
+          </SimpleGrid>
 
           <SegmentedControl
+            fullWidth
             value={deliveryMethod}
             onChange={changeDelivery}
             data={[
@@ -267,15 +290,19 @@ export function CreateOrderModal({
           />
 
           {deliveryMethod !== 'pickup' && (
-            <Group grow align="start">
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
               <Select
                 label="Населений пункт (Нова пошта)"
-                placeholder="Введіть назву міста…"
+                placeholder="Виберіть місто або село"
                 searchable
+                clearable
                 filter={serverPassthroughFilter}
                 required
                 searchValue={settlementSearch.query}
-                onSearchChange={settlementSearch.onSearchChange}
+                onSearchChange={(text) => {
+                  if (selectedSettlement && text !== selectedSettlement.label) setWarehouseRef(null)
+                  settlementSearch.onSearchChange(text)
+                }}
                 value={settlementRef}
                 rightSection={settlementSearch.loading ? <Loader size={14} /> : undefined}
                 error={settlementSearch.error || undefined}
@@ -287,12 +314,12 @@ export function CreateOrderModal({
                       : 'Нічого не знайдено'
                 }
                 onChange={(val, opt) => {
-                  setSettlementRef(val)
                   setSelectedSettlement(val && opt ? { ref: val, label: opt.label } : null)
                   if (opt) settlementSearch.suppressNextLabelSearch(opt.label)
                   setWarehouseRef(null)
                   setWarehouses([])
                   setWarehousesLoading(false)
+                  setWarehouseError(false)
                 }}
                 data={settlementOptions}
               />
@@ -303,7 +330,8 @@ export function CreateOrderModal({
                   searchable
                   filter={smartOptionsFilter}
                   required
-                  disabled={!settlementRef}
+                  disabled={!settlementRef || warehousesLoading || settlementSearch.query !== selectedSettlement?.label}
+                  error={warehouseError && <>Не вдалося завантажити відділення. <Button size="compact-xs" variant="subtle" type="button" onClick={() => setRetry(n => n + 1)}>Повторити</Button></>}
                   rightSection={warehousesLoading ? <Loader size={14} /> : undefined}
                   nothingFoundMessage={warehousesLoading ? 'Завантаження…' : 'Відділень не знайдено'}
                   value={warehouseRef}
@@ -311,7 +339,7 @@ export function CreateOrderModal({
                   data={warehouses.map((w) => ({ value: w.ref, label: w.label }))}
                 />
               ) : null}
-            </Group>
+            </SimpleGrid>
           )}
 
           {deliveryMethod === 'nova_poshta_courier' && (
@@ -442,7 +470,7 @@ export function CreateOrderModal({
 
           <Group justify="end">
             <Button variant="default" disabled={busy} onClick={() => setOpened(false)}>Скасувати</Button>
-            <Button type="submit" loading={busy} disabled={lines.length === 0 || !customerName.trim() || !customerPhone.trim()}>
+            <Button type="submit" loading={busy} disabled={lines.length === 0}>
               Створити замовлення
             </Button>
           </Group>

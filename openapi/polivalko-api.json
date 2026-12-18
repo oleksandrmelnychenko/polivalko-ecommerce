@@ -51463,6 +51463,12 @@
           },
           "lastName": {
             "type": "string"
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
