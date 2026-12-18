@@ -166,7 +166,7 @@ function ManualPaymentsCard({
         {(order.codPrepayment || (payments.status === 'ready' && online > 0)) && (
           <OrderCardBody>
             <Stack gap="xs" align="stretch">
-              {payments.status === 'ready' && online > 0 && <Text size="sm">Онлайн зараховано {uah(online)}.</Text>}
+              {payments.status === 'ready' && online > 0 && <Text size="sm">Покупець сплатив онлайн {uah(online)}.</Text>}
               {order.codPrepayment && (
                 <Alert color={order.codPrepayment.isDue ? 'orange' : 'green'}>
                   {order.codPrepayment.isDue

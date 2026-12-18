@@ -1,4 +1,5 @@
 import { Button, CopyButton } from '@mantine/core'
+import { IconRefresh } from '@tabler/icons-react'
 import { useRef } from 'react'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { CreateWaybill } from './CreateWaybill'
@@ -35,10 +36,23 @@ export function OrderWaybills({ order }: { order: ConsoleOrder }) {
             {copied ? 'Скопійовано' : 'Скопіювати'}
           </Button>}</CopyButton>
       </div>)}
-      <Button variant="subtle" size="compact-xs" disabled={query.isFetching} onClick={() => {
-        refresh.current = true
-        query.reload()
-      }}>Перевірити ТТН</Button>
+      <Button
+        type="button"
+        size="xs"
+        color="dark"
+        radius="sm"
+        mt={4}
+        style={{ alignSelf: 'flex-start' }}
+        leftSection={<IconRefresh size={14} aria-hidden />}
+        loading={query.isFetching}
+        aria-busy={query.isFetching}
+        onClick={() => {
+          refresh.current = true
+          query.reload()
+        }}
+      >
+        Перевірити ТТН
+      </Button>
     </dd>
   </div>
 }
