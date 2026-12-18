@@ -35,11 +35,11 @@ internal static class OrderValidator
         }
 
         var email = request.Customer?.Email?.Trim() ?? string.Empty;
-        if (email.Length == 0)
+        if (email.Length == 0 && request.InvoiceRequested)
         {
-            errors["customer.email"] = ["Вкажіть електронну пошту."];
+            errors["customer.email"] = ["Вкажіть електронну пошту для рахунку."];
         }
-        else if (!EmailAddress.IsValid(email))
+        else if (email.Length > 0 && !EmailAddress.IsValid(email))
         {
             errors["customer.email"] = ["Перевірте електронну пошту, наприклад name@example.com."];
         }

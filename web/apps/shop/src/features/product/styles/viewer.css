@@ -34,7 +34,7 @@ html:has(.viewer[open]) { overflow: hidden; }
 .viewer__thumbs button { position: relative; width: 64px; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: var(--radius); background: rgb(255 255 255 / 0.08); overflow: hidden; cursor: pointer; opacity: 0.55; transition: opacity 0.25s var(--ease-out), border-color 0.25s var(--ease-out); }
 .viewer__thumbs button:hover { opacity: 1; }
 .viewer__thumbs button[aria-pressed="true"] { border-color: var(--color-brand); opacity: 1; }
-.viewer__thumbs img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.viewer__thumbs img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
 
 @media (prefers-reduced-motion: reduce) {
   .viewer { transition: none; }

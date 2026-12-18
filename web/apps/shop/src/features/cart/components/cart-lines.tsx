@@ -8,7 +8,7 @@ import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartRow } from "../lib/cart-rows";
 
 const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }: Pick<CartRow,
-  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "supplierSku" | "unit" | "quantity" | "total"
+  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "internalCode" | "byMetre" | "oldPrice" | "unit" | "quantity" | "total"
 > & {
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -30,7 +30,7 @@ const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }:
         <p className="line__name">
           {row.slug ? <Link href={`/product/${row.slug}`}>{row.name}</Link> : row.name}
         </p>
-        {row.supplierSku && (
+        {row.internalCode && (
           <p className="code line__sku" translate="no">
             <ProductCodes product={row} />
           </p>
@@ -40,7 +40,8 @@ const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }:
       </div>
       <p className="cart-line__price">
         <span className="cart-line__label">Ціна: </span>
-        <span className="money">{row.unit}</span>
+        {row.oldPrice && <span className="line__note">Акція <s>{row.oldPrice}</s> </span>}
+        <span className="money">{row.byMetre && `${row.quantity} м × `}{row.unit}</span>
       </p>
       <div className="cart-line__qty">
         <QuantityStepper small disabled={unavailable} value={row.quantity} onChange={(q) => setQuantity(row.productId, q)} label={`Кількість: ${row.name}`} />
@@ -105,7 +106,9 @@ export function CartLines({
             imageUrl={row.imageUrl}
             name={row.name}
             sku={row.sku}
-            supplierSku={row.supplierSku}
+            byMetre={row.byMetre}
+            oldPrice={row.oldPrice}
+            internalCode={row.internalCode}
             unit={row.unit}
             quantity={row.quantity}
             total={row.total}

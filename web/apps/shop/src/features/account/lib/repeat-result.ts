@@ -34,7 +34,7 @@ export function planRepeat(items: Quote["items"], original: Order["items"], quan
     }
     if (quantity < line.quantity) reduced.push(name);
     additions.push({
-      productId: line.productId, name: line.name, slug: line.slug, sku: line.sku,
+      productId: line.productId, name: line.name, slug: line.slug, sku: line.sku, internalCode: line.internalCode,
       price: line.unitPrice.value, imageUrl: line.imageUrl ?? null, quantity,
     });
   }

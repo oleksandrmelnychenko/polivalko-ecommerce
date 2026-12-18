@@ -1,3 +1,4 @@
+export { purchaseConsent } from "./lib/meta-pixel";
 export { track } from "./lib/track";
 export { TrackPurchase } from "./components/track-purchase";
 export { TrackViewItem } from "./components/track-view-item";

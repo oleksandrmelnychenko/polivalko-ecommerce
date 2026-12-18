@@ -8,7 +8,7 @@ import type { ExtendedProductSearch } from "../lib/search-types";
 
 async function _getCategoryTree() {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "categories");
   const { data } = await api.GET("/api/v1/categories");
   if (!data) throw new Error("API: не вдалося завантажити категорії");
@@ -19,7 +19,7 @@ export const getCategoryTree = cache(_getCategoryTree);
 
 async function _getCategory(slug: string) {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "categories", `category:${slug}`);
   const { data, response } = await api.GET("/api/v1/categories/{slug}", { params: { path: { slug } } });
   if (response.status === 404) return null;
@@ -49,10 +49,10 @@ export type ProductQuery = {
 export const PAGE_SIZE = 24;
 
 // The mode changes when the console saves it (invalidating the "catalog" / "storefront-mode" tags) or when a
-// scheduled mode ends; cacheLife("minutes") revalidates every 60 seconds without forcing dynamic connection().
+// scheduled mode ends; revalidate after 20 seconds and expire within a minute.
 async function storefrontMode() {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "storefront-mode");
   const { data } = await api.GET("/api/v1/catalog/storefront-mode");
   if (!data) throw new Error("Не вдалося завантажити режим вітрини");
@@ -89,7 +89,7 @@ export async function countSaleProducts(): Promise<number | null> {
 // Include the effective mode and revision in the cache key, including after a scheduled expiry.
 async function searchSortedProducts({ query }: { query: ProductQuery; modeRevision?: string }): Promise<ExtendedProductSearch | null> {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "products", "stock");
   const paramsQuery = { pageSize: PAGE_SIZE, ...query } as unknown as NonNullable<
     operations["SearchProducts"]["parameters"]["query"]
@@ -104,7 +104,7 @@ async function searchSortedProducts({ query }: { query: ProductQuery; modeRevisi
 
 export async function getBrandPages() {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "products", "brands");
   return loaded(await api.GET("/api/v1/catalog/brands"), "бренди") ?? [];
 }
@@ -112,7 +112,7 @@ export async function getBrandPages() {
 /** A brand with its own page; null when it has none (fewer than five products with a photo, or no such brand). */
 async function _getBrandPage(slug: string) {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "products", "brands", `brand:${slug}`);
   const { data, response } = await api.GET("/api/v1/catalog/brands/{slug}", { params: { path: { slug } } });
   if (response.status === 404) return null;
@@ -124,14 +124,14 @@ export const getBrandPage = cache(_getBrandPage);
 
 export async function getCollections() {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "collections", "stock");
   return loaded(await api.GET("/api/v1/collections"), "колекції") ?? [];
 }
 
 export async function getSitemap() {
   "use cache";
-  cacheLife("hours");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "products", "categories");
   const data = loaded(await api.GET("/api/v1/catalog/sitemap"), "карту сайту");
   if (!data) throw new Error("API: не вдалося завантажити карту сайту");
@@ -141,7 +141,7 @@ export async function getSitemap() {
 /** Products for the feed a shopping service fetches; it throws when the catalog does not answer. */
 export async function getMerchantFeed() {
   "use cache";
-  cacheLife("hours");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "products", "categories", "stock");
   const data = loaded(await api.GET("/api/v1/catalog/merchant-feed"), "товарний фід");
   if (!data) throw new Error("API: не вдалося завантажити товарний фід");
@@ -152,7 +152,7 @@ export { resolveRedirect } from "@/features/seo/server";
 
 export async function getBestsellers(take: number) {
   "use cache";
-  cacheLife("minutes");
+  cacheLife({ stale: 0, revalidate: 20, expire: 50 });
   cacheTag("catalog", "products", "bestsellers", "stock");
   return loaded(await api.GET("/api/v1/bestsellers", { params: { query: { take } } }), "хіти продажів");
 }

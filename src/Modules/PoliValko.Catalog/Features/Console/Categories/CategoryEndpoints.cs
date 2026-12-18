@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using PoliValko.Catalog.Features.Storefront;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using PoliValko.Infrastructure.Security;
@@ -11,6 +12,10 @@ internal static class CategoryEndpoints
     public static RouteGroupBuilder Map(RouteGroupBuilder catalog)
     {
         var categories = catalog.MapGroup("/categories").RequireStaff();
+        categories.MapGet("/{id:guid}/complements", CartSuggestions.GetAsync)
+            .RequirePermission(PermissionKeys.CategoriesManage).WithName("GetCategoryComplements");
+        categories.MapPut("/{id:guid}/complements", CartSuggestions.SaveAsync)
+            .RequirePermission(PermissionKeys.CategoriesManage).WithName("SaveCategoryComplements");
         categories.MapGet(string.Empty, ListCategories.HandleAsync)
             .RequirePermission(PermissionKeys.ProductsView, PermissionKeys.CategoriesManage)
             .WithName("ConsoleListCategories")

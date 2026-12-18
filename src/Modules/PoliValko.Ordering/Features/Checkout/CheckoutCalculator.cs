@@ -125,7 +125,8 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         line.InStock,
         MoneyDto.Hryvnia(line.LineTotal),
         line.Issue,
-        line.DeliveryNote, null, line.Product?.SupplierSku);
+        line.DeliveryNote, line.Product?.InternalCode, line.Product?.SupplierSku, line.Product?.ByMetre == true,
+        line.Product?.OldPrice is { } old ? MoneyDto.Hryvnia(old) : null);
 
     /// <summary>Online payment, with the banks and wallets the buyer picks from when they are known.</summary>
     private static PaymentMethodOptionDto CardOption(IReadOnlyList<CardPaymentOption>? options) => new(

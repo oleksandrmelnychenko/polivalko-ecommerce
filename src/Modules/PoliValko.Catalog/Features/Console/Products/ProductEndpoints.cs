@@ -20,6 +20,12 @@ internal static class ProductEndpoints
             .WithName("ConsoleProductCodes");
 
         var products = catalog.MapGroup("/products").RequireStaff(PermissionKeys.ProductsView);
+        var cards = products.MapGroup("/cards").RequireAuthorization(
+            PermissionRequirement.PolicyName([PermissionKeys.ProductsEdit]), PermissionRequirement.PolicyName([PermissionKeys.CatalogImportRun]));
+        cards.MapGet("/", ProductCardFile.ExportAsync).WithName("ConsoleExportCards").Produces<List<CardRow>>();
+        cards.MapPost("/", ProductCardFile.ImportAsync).WithName("ConsoleImportCards").Produces<CardPreview>();
+        cards.MapGet("/latest", ProductCardFile.LatestAsync).WithName("ConsoleLatestCards");
+        cards.MapPost("/{id:guid}/undo", ProductCardFile.UndoAsync).WithName("ConsoleUndoCards");
         products.MapPost(string.Empty, ProductLifecycle.CreateAsync)
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleCreateProduct");

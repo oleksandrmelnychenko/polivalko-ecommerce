@@ -3,7 +3,7 @@ import { MAX_QUANTITY } from "@/shared/lib/quantity";
 import { CartWriteUnavailable, openCart, saveCart, type ServerCart } from "../api/server-cart";
 
 export type CartLine = {
-  productId: string; quantity: number; name: string; slug: string; sku: string; supplierSku?: string | null; price: string; imageUrl: string | null;
+  productId: string; quantity: number; name: string; slug: string; sku: string; byMetre?: boolean; oldPrice?: string; internalCode?: string | null; supplierSku?: string | null; price: string; imageUrl: string | null;
 };
 export type CartProduct = Omit<CartLine, "quantity">;
 type Change = (lines: CartLine[]) => CartLine[];
@@ -138,8 +138,8 @@ function accept(cart: ServerCart) {
   writeCartHint(cart.items.length > 0);
   publish({ ...snapshot, ready: true, saving: desired.size > 0, error: failedWrite ? snapshot.error : null, cart, lines: withDesired(cart.items.map((i) => ({
     productId: i.productId, quantity: i.quantity, name: i.name, slug: i.slug, sku: i.sku,
-    supplierSku: i.supplierSku,
-    price: i.unitPrice.value, imageUrl: i.imageUrl ?? null,
+    internalCode: i.internalCode, supplierSku: i.supplierSku,
+    price: i.unitPrice.value, byMetre: i.byMetre, oldPrice: i.oldPrice?.value, imageUrl: i.imageUrl ?? null,
   }))) });
   rememberQuantities();
   if (opening && desired.size > 0) flushQuantities();

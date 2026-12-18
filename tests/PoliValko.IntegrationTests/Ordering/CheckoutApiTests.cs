@@ -114,7 +114,7 @@ public sealed class CheckoutApiTests(ApiFactory api)
             TestJson.Options,
             Ct);
         view!.Items.ShouldHaveSingleItem().Quantity.ShouldBe(2);
-        view.Items[0].InternalCode.ShouldBeNull();
+        view.Items[0].InternalCode.ShouldBe("004411");
         view.Items[0].SupplierSku.ShouldBe(product.Sku);
         view.Customer.Phone.ShouldStartWith("+380 67 *** **");
         view.Delivery.SettlementName.ShouldBe("Буча");
@@ -129,13 +129,15 @@ public sealed class CheckoutApiTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Order_requires_email_and_mails_the_order_link()
+    public async Task Order_accepts_empty_email_except_for_invoices_and_mails_only_valid_addresses()
     {
         var product = await api.AddProductAsync("ruchnyi-instrument", "Рукавиці для листа", 150m, stock: 5);
         var phone = UniquePhone();
 
         var withoutEmail = Order(product.Id, 1, "150.00", phone) with { Customer = new CustomerRequest("Олена Тестова", phone, " ") };
-        var rejected = await PostOrderAsync(withoutEmail, Guid.NewGuid().ToString());
+        var accepted = await PostOrderAsync(withoutEmail, Guid.NewGuid().ToString());
+        accepted.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var rejected = await PostOrderAsync(withoutEmail with { InvoiceRequested = true }, Guid.NewGuid().ToString());
         rejected.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await rejected.Content.ReadAsStringAsync(Ct)).ShouldContain("customer.email");
 

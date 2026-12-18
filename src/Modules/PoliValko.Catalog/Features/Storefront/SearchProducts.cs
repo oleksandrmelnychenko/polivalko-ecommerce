@@ -196,7 +196,7 @@ internal static class SearchProducts
 
         if (query.OnSale == true)
         {
-            products = products.Where(p => p.Price.Amount > 0m && p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount);
+            products = products.Where(p => p.Price.Amount > 0m && p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount && (p.Price.SaleUntil == null || p.Price.SaleUntil >= StorefrontProduct.Today));
         }
 
         if (parsedBrands.Count > 0)

@@ -186,7 +186,8 @@ public sealed record NavkoloProductFieldsDto(
     DateTimeOffset PriceUpdatedAt,
     DateTimeOffset StockUpdatedAt,
     string? VariantGroup,
-    string? VariantLabel);
+    string? VariantLabel,
+    DateOnly? SaleUntil = null);
 
 public sealed record ConsoleProductImageDto(Guid Id, string Url, string Alt, int SortOrder, string? Credit);
 

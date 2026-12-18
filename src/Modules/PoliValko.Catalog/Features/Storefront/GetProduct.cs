@@ -38,7 +38,7 @@ internal static class GetProduct
                 p.Brand,
                 p.DescriptionHtml,
                 p.Price.Amount,
-                p.Price.OldAmount,
+                OldAmount = p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
                 Quantity = (p.Stock.Quantity - p.Stock.ReservedQuantity),
                 p.Stock.AvailabilityMode,
                 p.IsVisible,
@@ -148,6 +148,8 @@ internal static class GetProduct
             seoDescription,
             ProductListing.Badges(labels.For(row.Id, row.Amount, row.OldAmount, row.CreatedAt)),
             await BrandPages.SlugForAsync(db, visibleProducts, row.Brand, ct),
-            mainAvailability.DeliveryNote, null, codes.Article));
+            mainAvailability.DeliveryNote, codes.Code, codes.Article, GetSitemap.HasLongDescription(row.DescriptionHtml),
+            StorefrontProduct.ByMetre(row.Attributes.FirstOrDefault(a => a.Name.Trim().ToLowerInvariant() is
+                "одиниця виміру" or "од. виміру" or "unit")?.Value)));
     }
 }

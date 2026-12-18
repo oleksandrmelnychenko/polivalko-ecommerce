@@ -4,26 +4,39 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Settings;
+using PoliValko.Infrastructure.Text.Search;
+using PoliValko.Catalog.Features.Pricing;
 
 namespace PoliValko.Catalog.Features.Storefront;
 
 internal static class GetSitemap
 {
-    public static async Task<Ok<SitemapDto>> HandleAsync(PoliValkoDbContext db, CancellationToken ct)
+    internal static bool HasLongDescription(string? html) => SearchTextNormalizer.StripHtml(html).Trim().Length > 300;
+
+    public static async Task<Ok<SitemapDto>> HandleAsync(PoliValkoDbContext db, ISettingsStore settings, TimeProvider time, CancellationToken ct)
     {
         var categories = await CategoryQueries.LoadVisibleCategoriesAsync(db, ct);
         var visibleProducts = CatalogVisibility.Products(db, categories.Select(c => c.Id).ToArray());
-        var products = await visibleProducts
-            .AsNoTracking()
-            .Where(p => p.IsVisible)
-            // Search engines are offered a product once it has a photo; neither stock nor price matters. A product
-            // without a photo stays reachable on the site, and the storefront marks its page noindex by the same rule
-            // (isIndexableProduct in web/apps/shop). The storefront caches this list for hours, so a product that has
-            // just lost its only photo can be listed and noindex until the cache refreshes.
-            .Where(p => p.Images.Any())
+        var rows = await visibleProducts.AsNoTracking().Where(p => p.IsVisible)
             .OrderBy(p => p.Slug)
-            .Select(p => new SitemapEntryDto(p.Slug, p.UpdatedAt > p.Price.UpdatedAt ? p.UpdatedAt : p.Price.UpdatedAt))
-            .ToListAsync(ct);
+            .Select(p => new
+            {
+                p.Id, p.Slug, p.Price.Amount, p.Stock.AvailabilityMode,
+                Quantity = p.Stock.Quantity - p.Stock.ReservedQuantity,
+                Description = p.Images.Any() ? null : p.DescriptionHtml,
+                HasPhoto = p.Images.Any(),
+                Updated = p.UpdatedAt > p.Price.UpdatedAt ? p.UpdatedAt : p.Price.UpdatedAt,
+            }).ToListAsync(ct);
+
+        var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var checkIds = rows.Where(r => !r.HasPhoto && SupplierAvailability.NeedsStorefrontSupplierSummary(
+            r.Amount, true, r.Quantity, r.AvailabilityMode)).Select(r => r.Id).ToArray();
+        var summaries = await SupplierAvailability.LoadProductSummariesAsync(db, checkIds, supplierSettings, time.GetUtcNow(), ct);
+        var products = rows.Where(r => r.HasPhoto || (HasLongDescription(r.Description) &&
+                SupplierAvailability.Evaluate(r.Amount, true, r.Quantity, r.AvailabilityMode, supplierSettings,
+                    summaries.GetValueOrDefault(r.Id)).InStock))
+            .Select(r => new SitemapEntryDto(r.Slug, r.Updated)).ToList();
 
         // A category page lists the visible products of the category and of everything under it, with or without a
         // photo, so it changed when the latest of them did. One date for every category would tell search engines

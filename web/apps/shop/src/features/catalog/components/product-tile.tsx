@@ -23,7 +23,7 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
   const packs = product.packSizes ?? 0;
   const priceFrom = packs > 1 && product.priceFrom?.value === product.price.value;
   return (
-    <li className="tile tile--product tile--shop" data-sku={product.sku}>
+    <li className="tile tile--product tile--shop" data-sku={product.internalCode || product.id}>
       <figure className="tile__photo">
         {image ? (
           <span className="tile__image">
@@ -51,7 +51,7 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
       </figure>
       <div className="tile__body">
         <div className="tile__info-row">
-          {product.supplierSku && <span className="tile__sku" translate="no"><ProductCodes product={product} /></span>}
+          {product.internalCode && <span className="tile__sku" translate="no"><ProductCodes product={product} /></span>}
           <LiveAvailability productId={product.id} packIds={product.packIds} inStock={product.inStock} deliveryNote={product.deliveryNote} className="tile__availability" />
         </div>
         <p className="tile__name">
@@ -63,7 +63,7 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
             <strong className={discount ? "price-sale" : undefined}>
               {discount && <span className="visually-hidden">Нова ціна </span>}
               {priceFrom && "від "}
-              <span className="money">{formatMoney(product.price)}</span>
+              <span className="money">{formatMoney(product.price)}{product.byMetre && " / м"}</span>
             </strong>
             {product.oldPrice && discount && (
               <span className="tile__price-history">
@@ -71,7 +71,7 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
                   <span className="visually-hidden">Попередня ціна </span>
                   <span className="money">{formatMoney(product.oldPrice)}</span>
                 </s>
-                {showDiscount && <span className="tile__discount">−{discount}%</span>}
+                {showDiscount && <span className="tile__discount">Акція −{discount}%</span>}
               </span>
             )}
           </p>

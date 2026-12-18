@@ -17,6 +17,7 @@ export function ProductPriceDialog({ product, onClose, onReload, onSaved }: Prod
   const [current] = useState(() => product.navkolo)
   const [input, setInput] = useState(() => String(current.price.value))
   const [compareInput, setCompareInput] = useState(() => String(current.oldPrice?.value ?? ''))
+  const [until, setUntil] = useState(current.saleUntil ?? '')
   const [error, setError] = useState<string | null>(null)
   const [needsReload, setNeedsReload] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -27,7 +28,8 @@ export function ProductPriceDialog({ product, onClose, onReload, onSaved }: Prod
   const expectedOldPrice = current.oldPrice ? Number(current.oldPrice.value) : null
 
   const invalidCompare = Boolean(compareInput.trim()) && oldPrice === null
-  const unchanged = price === expectedPrice && oldPrice === expectedOldPrice
+  const saleUntil = price !== null && oldPrice !== null && oldPrice > price ? until || null : null
+  const unchanged = price === expectedPrice && oldPrice === expectedOldPrice && saleUntil === (current.saleUntil ?? null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -45,6 +47,8 @@ export function ProductPriceDialog({ product, onClose, onReload, onSaved }: Prod
         expectedPriceUpdatedAt: current.priceUpdatedAt,
         price,
         replaceOldPrice: true,
+        replaceSaleUntil: true,
+        saleUntil,
         oldPrice,
       }))
 
@@ -54,6 +58,7 @@ export function ProductPriceDialog({ product, onClose, onReload, onSaved }: Prod
         if (!updated || updated.id !== product.id || !verified || verified.sku !== current.sku ||
           verified.price.currency !== current.price.currency || Number(verified.price.value) !== price ||
           (verified.oldPrice ? Number(verified.oldPrice.value) : null) !== oldPrice ||
+          (verified.saleUntil ?? null) !== saleUntil ||
           verified.priceUpdatedAt === current.priceUpdatedAt) {
           setNeedsReload(true)
           setError('Результат збереження потребує перевірки. Оновіть картку.')
@@ -96,6 +101,11 @@ export function ProductPriceDialog({ product, onClose, onReload, onSaved }: Prod
             value={compareInput} disabled={busy || needsReload}
             error={invalidCompare ? 'Введіть суму з точністю до двох знаків після коми.' : undefined}
             onChange={event => setCompareInput(event.currentTarget.value)} />
+          {oldPrice !== null && price !== null && oldPrice > price && (
+            <TextInput label="Акція до (включно)" type="date" value={until}
+              description="За київським часом. Залиште порожнім для акції без кінцевої дати."
+              disabled={busy || needsReload} onChange={event => setUntil(event.currentTarget.value)} />
+          )}
           {error ? <Alert color="red" role="alert">{error}</Alert> : null}
         </Stack>
         <AppModalFooter>

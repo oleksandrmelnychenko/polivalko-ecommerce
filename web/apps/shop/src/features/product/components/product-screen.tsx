@@ -52,7 +52,7 @@ export function ProductScreen({ product, deliveryFacts, askPhone }: {
 }) {
   const discount = discountPercent(product.price, product.oldPrice);
   const overview = (
-    <div className="product" data-sku={product.sku}>
+    <div className="product" data-sku={product.internalCode || product.id}>
       <Gallery key={product.id} images={product.images} name={product.name}
         labels={<ProductLabels labels={withoutSaleLabel(product.labels, discount !== null)} className="gallery__labels" />}
       />
@@ -82,7 +82,7 @@ export function ProductScreen({ product, deliveryFacts, askPhone }: {
   return (
     <div className="container product-page">
       <ProductJsonLd product={product} />
-      <TrackViewItem item={{ item_id: product.sku, item_name: product.name, price: Number(product.price.value), quantity: 1 }} />
+      <TrackViewItem item={{ item_id: product.internalCode || product.id, item_name: product.name, price: Number(product.price.value), quantity: 1 }} />
       <Suspense fallback={<Breadcrumbs current={product.name} parents={productParents(product)} />}>
         <ProductBreadcrumbs product={product} />
       </Suspense>

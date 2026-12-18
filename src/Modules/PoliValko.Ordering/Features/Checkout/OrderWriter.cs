@@ -66,9 +66,10 @@ internal sealed class OrderWriter(
             if (!string.IsNullOrWhiteSpace(address)) pickup = pickup with { Address = address.Trim() };
         }
 
-        var seller = await ShopSettingsStore.LoadSellerAsync(settings, sellerOptions.Value, ct);
+        var shop = await ShopSettingsStore.LoadAsync(settings, sellerOptions.Value, ct);
+        var seller = shop.Seller!;
         var customerId = http.HttpContext.User.CustomerId()
-            ?? await customers.FindConfirmedIdByEmailAsync(valid.Email, ct);
+            ?? (valid.Email.Length == 0 ? null : await customers.FindConfirmedIdByEmailAsync(valid.Email, ct));
 
         await reservations.LockAsync(request.Items!.Select(i => i.ProductId).ToArray(), ct);
         var (lines, subtotal) = await calculator.PriceAsync(request.Items!, ct);
@@ -126,7 +127,7 @@ internal sealed class OrderWriter(
             DeliveryMethod = valid.Delivery,
             CustomerName = valid.Name,
             CustomerPhone = valid.Phone,
-            CustomerEmail = valid.Email,
+            CustomerEmail = valid.Email.Length == 0 ? null : valid.Email,
             RecipientName = valid.RecipientName,
             RecipientPhone = valid.RecipientPhone,
             SettlementRef = valid.Settlement?.Ref,
@@ -177,9 +178,18 @@ internal sealed class OrderWriter(
 
         db.Add(order);
         outbox.Enqueue(new OrderPlaced(order.Id));
+        if (shop.MetaPixelEnabled == true && shop.MetaPixelId is { Length: >= 10 and <= 20 } pixel &&
+            request.ConsentedPixelId == pixel && pixel.All(char.IsAsciiDigit) &&
+            request.MetaBrowserId is { Length: > 0 and <= 100 } browser &&
+            System.Text.RegularExpressions.Regex.IsMatch(browser, @"\Afb\.[0-9]\.[0-9]{13}\.[0-9]{1,32}\z") &&
+            http.Headers.UserAgent.ToString() is { Length: > 0 and <= 512 } agent)
+        {
+            outbox.Enqueue(new MetaPurchase(pixel, browser, agent, order.Number, now.ToUnixTimeSeconds(), subtotal,
+                order.Items.Select(i => new ConversionItem(i.InternalCode ?? i.ProductId.ToString(), i.Quantity, i.UnitPrice)).ToArray()));
+        }
         outbox.Enqueue(new OrderExportRequested(order.Id));
         await db.SaveChangesAsync(ct);
-        mail.Queue(order, token);
+        mail.Queue(order, token, pricedByProduct.Where(x => x.Value.ByMetre).Select(x => x.Key).ToHashSet());
 
         return TypedResults.Created(
             $"/api/v1/orders/{order.Number}",

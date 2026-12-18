@@ -69,6 +69,16 @@ export function setPixel(id: string) {
   } catch { /* Tracking is optional. */ }
 }
 
+export function purchaseConsent() {
+  if (!pixelAllowed(active)) return {};
+  try {
+    if (window.localStorage.getItem("pv-meta-consent-v2-" + active) !== "yes") return {};
+    const browser = document.cookie.match(/(?:^|;\s*)_fbp=(fb\.\d\.\d{13}\.\d{1,32})(?:;|$)/)?.[1];
+    if (browser) return { consentedPixelId: active, metaBrowserId: browser };
+  } catch { /* Consent not available. */ }
+  return {};
+}
+
 export function trackPixel(event: AnalyticsEvent, params: Record<string, unknown>) {
   if (!pixelAllowed(active)) return;
   if (event === "generate_lead") {

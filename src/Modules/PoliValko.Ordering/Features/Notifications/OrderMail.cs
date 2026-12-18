@@ -10,7 +10,7 @@ internal sealed class OrderMail(ICustomerMailer mailer, IOptions<SiteOptions> si
 {
     private readonly List<Placed> _queued = [];
 
-    public void Queue(Order order, string token)
+    public void Queue(Order order, string token, IReadOnlySet<Guid>? metres = null)
     {
         if (string.IsNullOrWhiteSpace(order.CustomerEmail))
         {
@@ -18,7 +18,10 @@ internal sealed class OrderMail(ICustomerMailer mailer, IOptions<SiteOptions> si
         }
 
         var link = site.Value.Url($"/order/{Uri.EscapeDataString(order.Number)}?token={Uri.EscapeDataString(token)}");
-        _queued.Add(new Placed(order.CustomerEmail, order.CustomerName, order.Number, link));
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("uk-UA");
+        var summary = string.Join("\n", order.Items.Select(i =>
+            $"{i.Name} · {i.Quantity} {(metres?.Contains(i.ProductId) == true ? "м" : "шт.")} × {i.UnitPrice.ToString("0.##", culture)} ₴"));
+        _queued.Add(new Placed(order.CustomerEmail, order.CustomerName, order.Number, link, summary));
     }
 
     public async Task SendQueuedAsync()
@@ -29,7 +32,7 @@ internal sealed class OrderMail(ICustomerMailer mailer, IOptions<SiteOptions> si
         {
             try
             {
-                await mailer.SendOrderPlacedAsync(mail.To, mail.Name, mail.Number, mail.Link, CancellationToken.None);
+                await mailer.SendOrderSummaryAsync(mail.To, mail.Name, mail.Number, mail.Link, mail.Summary, CancellationToken.None);
             }
             catch (Exception ex)
             {
@@ -38,5 +41,5 @@ internal sealed class OrderMail(ICustomerMailer mailer, IOptions<SiteOptions> si
         }
     }
 
-    private sealed record Placed(string To, string Name, string Number, string Link);
+    private sealed record Placed(string To, string Name, string Number, string Link, string Summary);
 }

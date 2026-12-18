@@ -15,4 +15,4 @@ public sealed record ProductPricing(
     string? DeliveryNote = null,
     string AvailabilityMode = ProductAvailabilityModes.Auto,
     string? InternalCode = null,
-    string? SupplierSku = null);
+    string? SupplierSku = null, bool ByMetre = false, decimal? OldPrice = null);

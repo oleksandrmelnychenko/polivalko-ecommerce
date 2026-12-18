@@ -58,8 +58,8 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     ];
     const catalogHtmlCache = [
-      { key: "CDN-Cache-Control", value: "public, s-maxage=300, stale-while-revalidate=14400" },
-      { key: "Vercel-CDN-Cache-Control", value: "public, s-maxage=300, stale-while-revalidate=14400" },
+      { key: "CDN-Cache-Control", value: "no-store" },
+      { key: "Vercel-CDN-Cache-Control", value: "no-store" },
     ];
     const editorialHtmlCache = [
       { key: "CDN-Cache-Control", value: "public, s-maxage=1800, stale-while-revalidate=86400" },
@@ -107,7 +107,7 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return {
-      beforeFiles: [],
+      beforeFiles: [{ source: "/feeds/google.xml", destination: "/feeds/google-merchant.xml" }],
       afterFiles: [
         {
           source: `/api/v1/:area(${storefrontAreas.join("|")})/:path*`,

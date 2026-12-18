@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
-import { track } from "@/features/analytics";
+import { purchaseConsent, track } from "@/features/analytics";
 import { cartRows, useCart, useCartQuote } from "@/features/cart";
 import { withActiveSession, type CustomerAddress } from "@/features/customer";
 import { checkoutCart } from "@/features/cart";
@@ -68,7 +68,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     track("begin_checkout", {
       currency: "UAH",
       value: Number(quote.total.value),
-      items: quote.items.map((i) => ({ item_id: i.sku, item_name: i.name, price: Number(i.unitPrice.value), quantity: i.quantity })),
+      items: quote.items.map((i) => ({ item_id: i.internalCode || i.productId, item_name: i.name, price: Number(i.unitPrice.value), quantity: i.quantity })),
     });
   }, [quote]);
 
@@ -102,7 +102,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
       const { data, error, response } = await withActiveSession(async (assertActive) => {
         const serverCart = await cartState.settled();
         assertActive();
-        const result = await checkoutCart(serverCart, request);
+        const result = await checkoutCart(serverCart, { ...request, ...purchaseConsent() });
         if (result.data) {
           assertActive();
           await account.saveAfterOrder(form, request.delivery);
@@ -127,7 +127,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
             payment_type: effectivePayment,
             shipping_tier: delivery,
             transport_type: "beacon",
-            items: quote.items.map((i) => ({ item_id: i.sku, item_name: i.name, price: Number(i.unitPrice.value), quantity: i.quantity })),
+            items: quote.items.map((i) => ({ item_id: i.internalCode || i.productId, item_name: i.name, price: Number(i.unitPrice.value), quantity: i.quantity })),
           });
         }
         const pay = cardProvider ? `&pay=${encodeURIComponent(cardProvider)}` : "";

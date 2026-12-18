@@ -6,6 +6,7 @@ import { memo, useEffect, useEffectEvent, useRef } from "react";
 import { formatPrice } from "@polivalko/shared/lib/format";
 import { thumb } from "@/shared/lib/images";
 import { CloseIcon } from "@polivalko/shared/ui/icons";
+import { CartSuggestions } from "./cart-suggestions";
 import { CartEmpty } from "./cart-empty";
 import { RemoveCartItem } from "./remove-cart-item";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
@@ -27,11 +28,13 @@ const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, 
             {line.name}
           </Link> : line.name}
         </p>
-        {line.supplierSku && (
+        {line.internalCode && (
           <p className="code line__sku" translate="no">
             <ProductCodes product={line} />
           </p>
         )}
+        {line.oldPrice && <p className="line__note">Акція <s>{formatPrice(line.oldPrice)}</s></p>}
+        {line.byMetre && <p className="line__note">{line.quantity} м × {formatPrice(line.price)}</p>}
         {deliveryNote && <p className="line__note">{deliveryNote}</p>}
         {unavailable && (
           <p className="line__issue" role="status">Немає в наявності</p>
@@ -133,6 +136,7 @@ export function CartDrawerBody() {
               const deliveryNote = !unavailable && quotedItem?.deliveryNote?.trim() ? quotedItem.deliveryNote.trim() : null;
               return <DrawerLine key={line.productId} {...line} unavailable={unavailable} deliveryNote={deliveryNote} total={amount(line)} />;
             })}
+            {isOpen && lines.length > 0 && <li style={{ minWidth: 0 }}><CartSuggestions /></li>}
           </ul>
         )}
 

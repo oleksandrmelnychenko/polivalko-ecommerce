@@ -8,6 +8,7 @@ export function cartRows(quote: Quote | null, lines: CartLine[]) {
     return quote.items.map((i) => ({
       ...i,
       quantity: quantities.get(i.productId) ?? i.quantity,
+      oldPrice: i.oldPrice ? formatMoney(i.oldPrice) : null,
       unit: formatMoney(i.unitPrice),
       total: formatMoney(i.lineTotal),
     }));
@@ -17,6 +18,7 @@ export function cartRows(quote: Quote | null, lines: CartLine[]) {
     inStock: true,
     issue: null as string | null,
     deliveryNote: null as string | null,
+    oldPrice: l.oldPrice ? formatPrice(l.oldPrice) : null,
     unit: formatPrice(l.price),
     total: formatPrice(Number(l.price) * l.quantity),
   }));

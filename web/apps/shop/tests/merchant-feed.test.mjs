@@ -52,8 +52,16 @@ test("a product goes into the feed with everything a shopping service asks for",
   assert.equal(count(xml, "g:identifier_exists"), 0);
 });
 
-test("a sold-out product stays in the feed as out of stock", () => {
-  assert.ok(one({ ...hose, inStock: false }).includes("<g:availability>out_of_stock</g:availability>"));
+test("only products in stock with photos and prices go into the feed, identified by product code", () => {
+  const xml = merchantFeedXml([
+    { ...hose, internalCode: "11180", sku: "ELIT blue" },
+    { ...hose, id: "b", internalCode: "11181", sku: "ELIT blue" },
+    { ...hose, id: "c", inStock: false },
+    { ...hose, id: "d", images: [] },
+    { ...hose, id: "e", price: money("0.00") },
+  ], shop);
+  assert.equal(count(xml, "g:id"), 2);
+  assert.ok(xml.includes("<g:id>11180</g:id>") && xml.includes("<g:id>11181</g:id>"));
 });
 
 test("a discounted product shows the old price as the price and the current one as the sale price", () => {

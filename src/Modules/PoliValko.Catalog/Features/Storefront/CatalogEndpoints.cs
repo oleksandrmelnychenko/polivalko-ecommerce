@@ -29,6 +29,8 @@ internal static class CatalogEndpoints
             .WithSummary("Пошук, фільтри, сортування й пагінація товарів із фасетами")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/products/cart-suggestions/list", CartSuggestions.ListAsync).WithName("CartSuggestions");
+
         group.MapGet("/products/{slug}", GetProduct.HandleAsync)
             .WithName("GetProduct")
             .WithSummary("Картка товару")

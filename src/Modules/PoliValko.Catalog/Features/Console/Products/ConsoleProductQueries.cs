@@ -143,7 +143,7 @@ internal static class ConsoleProductQueries
             p.Price.UpdatedAt,
             p.Stock.UpdatedAt,
             p.VariantGroup,
-            p.VariantLabel),
+            p.VariantLabel, p.Price.SaleUntil),
         p.DisplayName,
         p.Slug,
         p.CategoryId,

@@ -14,7 +14,7 @@ export function ProductSpecs({ product }: { product: ProductDetails }) {
   const attributes = displayAttributes(product);
   return (
         <dl className="specs">
-          {product.supplierSku && <div><dt>Артикул</dt><dd className="code" translate="no">{product.supplierSku}</dd></div>}
+          {product.internalCode && <div><dt>Код товару</dt><dd className="code" translate="no">{product.internalCode}</dd></div>}
           <div>
             <dt>Розділ</dt>
             <dd><Link href={`/catalog/${product.category.slug}`} className="link">{product.category.name}</Link></dd>

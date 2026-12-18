@@ -27,7 +27,7 @@ public sealed record QuoteLineDto(
     string? Issue,
     string? DeliveryNote = null,
     string? InternalCode = null,
-    string? SupplierSku = null);
+    string? SupplierSku = null, bool ByMetre = false, MoneyDto? OldPrice = null);
 
 public sealed record PaymentMethodOptionDto(string Code, string Name, IReadOnlyList<CardPaymentOptionDto>? Providers = null);
 
@@ -70,7 +70,9 @@ public sealed record CreateOrderRequest(
     bool AcceptOffer,
     RecipientRequest? Recipient = null,
     bool NoCallback = false,
-    bool InvoiceRequested = false);
+    bool InvoiceRequested = false,
+    string? ConsentedPixelId = null,
+    string? MetaBrowserId = null);
 
 public sealed record OrderCreatedDto(
     string Number,

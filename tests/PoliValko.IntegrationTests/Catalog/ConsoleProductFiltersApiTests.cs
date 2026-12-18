@@ -20,6 +20,75 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Cart_suggestions_use_configured_category_skip_cart_and_expired_promotions()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var seed = await api.AddProductAsync("hospodarchi-tovary", "Насіння для кошика", 25m, stock: 4);
+        var tray = await api.AddProductAsync("novyi-rik", "Касета для кошика", 0.01m, stock: 5);
+        var route = $"/api/v1/console/catalog/categories/{seed.CategoryId}/complements";
+        (await admin.PutAsJsonAsync(route, new[] { tray.CategoryId }, Ct)).EnsureSuccessStatusCode();
+        (await admin.ReadAsync<Guid[]>(route)).ShouldBe(new[] { tray.CategoryId });
+        await api.WithDbAsync(db => db.Set<ProductPrice>().Where(p => p.ProductId == tray.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.OldAmount, 25m)
+                .SetProperty(p => p.SaleUntil, new DateOnly(2024, 1, 1)), Ct));
+        var items = await admin.ReadAsync<List<PoliValko.Catalog.Features.Storefront.ProductListItemDto>>(
+            $"/api/v1/products/cart-suggestions/list?products={seed.Id}");
+        items.Count.ShouldBeInRange(1, 6);
+        items[0].Id.ShouldBe(tray.Id);
+        items[0].OldPrice.ShouldBeNull();
+        items.Any(x => x.Id == seed.Id).ShouldBeFalse();
+        await api.WithDbAsync(db => db.Set<ProductPrice>().Where(p => p.ProductId == tray.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.SaleUntil, new DateOnly(2099, 1, 1)), Ct));
+        var details = await admin.ReadAsync<PoliValko.Catalog.Features.Storefront.ProductDetailsDto>($"/api/v1/products/{tray.Slug}");
+        details.OldPrice.ShouldNotBeNull();
+        (await admin.PutAsJsonAsync(route, Array.Empty<Guid>(), Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Card_file_round_trip_updates_twenty_by_code_preserves_stock_and_can_be_undone_once()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        const string url = Products + "/cards";
+        var marker = Guid.NewGuid().ToString("N")[..7];
+        var ids = new List<Guid>();
+        Guid categoryId = default;
+        for (var i = 1; i <= 20; i++)
+        {
+            var product = await api.AddProductAsync("hospodarchi-tovary", $"Картка {marker} {i}", 110m, stock: 7);
+            ids.Add(product.Id);
+            categoryId = product.CategoryId;
+            var code = $"00{marker}{i}";
+            await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == product.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.SourceCode, code).SetProperty(p => p.SeoTitle, "Зберегти"), Ct));
+        }
+        var rows = (await admin.ReadAsync<List<CardRow>>($"{url}?categoryId={categoryId}"))
+            .Where(x => x.Code.StartsWith("00" + marker)).ToList();
+        rows.Count.ShouldBe(20);
+        var invalid = await (await admin.PostAsJsonAsync(url, new CardFile([rows[0], rows[0]]), Ct)).ReadAsync<CardPreview>();
+        invalid.Errors.Count.ShouldBe(2);
+        invalid.Confirmation.ShouldBeNull();
+        var file = new CardFile(rows.Select(x => x with { DisplayName = "Нова " + x.Code, SeoTitle = " ", DescriptionHtml = "<p>Опис</p>" }).ToList());
+        var preview = await (await admin.PostAsJsonAsync(url, file, Ct)).ReadAsync<CardPreview>();
+        preview.Changes.ShouldBe(20);
+        preview.Confirmation.ShouldNotBeNull();
+        var saved = await (await admin.PostAsJsonAsync(url, file with { Confirmation = preview.Confirmation }, Ct)).ReadAsync<CardPreview>();
+        saved.Changes.ShouldBe(20);
+        await api.WithDbAsync(async db =>
+        {
+            (await db.Set<Product>().CountAsync(p => ids.Contains(p.Id) && p.DisplayName!.StartsWith("Нова ")
+                && p.SeoTitle == "Зберегти" && p.Price.Amount == 110m && p.Stock.Quantity == 7m, Ct)).ShouldBe(20);
+            return true;
+        });
+        var latest = await admin.GetFromJsonAsync<System.Text.Json.JsonElement>(url + "/latest", Ct);
+        var undo = $"{url}/{latest.GetProperty("id").GetGuid()}/undo";
+        (await admin.PostAsync(undo, null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsync(undo, null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var restored = (await admin.ReadAsync<List<CardRow>>($"{url}?categoryId={categoryId}"))
+            .Where(x => x.Code.StartsWith("00" + marker)).ToList();
+        System.Text.Json.JsonSerializer.Serialize(restored).ShouldBe(System.Text.Json.JsonSerializer.Serialize(rows));
+    }
+
+    [Fact]
     public async Task Archive_code_is_not_a_supplier_article_and_preserves_leading_zeroes()
     {
         using var admin = await Staff.AdminAsync(api);
@@ -55,10 +124,10 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
         using var guest = api.CreateClient();
         var tile = (await guest.ReadAsync<PoliValko.Catalog.Features.Storefront.ProductSearchResponse>(
             $"/api/v1/products?q={code}")).Items.First();
-        tile.InternalCode.ShouldBeNull();
+        tile.InternalCode.ShouldBe(code);
         tile.SupplierSku.ShouldBe(fresh);
         var details = await guest.ReadAsync<PoliValko.Catalog.Features.Storefront.ProductDetailsDto>($"/api/v1/products/{tile.Slug}");
-        details.InternalCode.ShouldBeNull();
+        details.InternalCode.ShouldBe(code);
         var endpoint = $"/api/v1/console/catalog/product-codes?ids={tile.Id}";
         (await guest.GetAsync(endpoint, Ct)).IsSuccessStatusCode.ShouldBeFalse();
         (await admin.ReadAsync<Dictionary<Guid, string?>>(endpoint))[tile.Id].ShouldBe(code);

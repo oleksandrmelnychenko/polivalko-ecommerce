@@ -52,7 +52,7 @@ export async function OrderScreen({ params, searchParams, mailDelivers, getPicku
       {(paid || (order.paymentMethod !== "card" && order.status !== "cancelled")) && (
         <TrackPurchase
           orderNumber={order.number}
-          items={order.items.map((i) => ({ item_id: i.sku, item_name: i.name, price: Number(i.unitPrice.value), quantity: i.quantity }))}
+          items={order.items.map((i) => ({ item_id: i.internalCode || i.productId, item_name: i.name, price: Number(i.unitPrice.value), quantity: i.quantity }))}
         />
       )}
       <OrderHead order={order} heading={orderHeading(order)} mailDelivers={mail} />

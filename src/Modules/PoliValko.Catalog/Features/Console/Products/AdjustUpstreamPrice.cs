@@ -21,7 +21,9 @@ public sealed record AdjustUpstreamPriceChange(
     [property: JsonRequired] DateTimeOffset ExpectedPriceUpdatedAt,
     [property: JsonRequired] decimal Price,
     bool ReplaceOldPrice = false,
-    decimal? OldPrice = null);
+    decimal? OldPrice = null,
+    DateOnly? SaleUntil = null,
+    bool? ReplaceSaleUntil = null);
 
 public sealed record AdjustUpstreamPriceResult(int Updated);
 
@@ -52,6 +54,7 @@ internal static class AdjustUpstreamPrice
         if (changes.Any(change => change is null || change.ProductId == Guid.Empty ||
             string.IsNullOrWhiteSpace(change.ExpectedSku) || change.ExpectedSku.Length > 100 || change.ExpectedSku.Any(char.IsControl) ||
             change.ExpectedPriceUpdatedAt == default || !IsRetailPrice(change.ExpectedPrice) || !IsRetailPrice(change.Price) ||
+            (change.SaleUntil is not null && (change.ReplaceSaleUntil != true || !change.ReplaceOldPrice || change.OldPrice is null || change.OldPrice <= change.Price)) ||
             (change.OldPrice is { } newOldPrice && (!change.ReplaceOldPrice || !IsRetailPrice(newOldPrice))) ||
             (change.ExpectedOldPrice is { } oldPrice && (oldPrice < -MaxPrice || oldPrice > MaxPrice || decimal.Round(oldPrice, 2) != oldPrice))))
         {
@@ -108,8 +111,12 @@ internal static class AdjustUpstreamPrice
             var product = products[change.ProductId];
             var before = product.Price.Amount;
             var previousCompareAt = product.Price.OldAmount;
-            if (ProductFieldWriter.SetPrice(product, change.Price, change.ReplaceOldPrice ? change.OldPrice : previousCompareAt, now))
+            var previousEnd = product.Price.SaleUntil;
+            var changed = ProductFieldWriter.SetPrice(product, change.Price, change.ReplaceOldPrice ? change.OldPrice : previousCompareAt, now);
+            if (change.ReplaceSaleUntil == true) product.Price.SaleUntil = change.SaleUntil;
+            if (changed || previousEnd != product.Price.SaleUntil)
             {
+                product.Price.UpdatedAt = now;
                 updated.Add(new(product.Id, product.Sku, product.NavkoloId, before, change.Price, product.Price.OldAmount, previousCompareAt));
             }
         }

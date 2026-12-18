@@ -32,13 +32,13 @@ internal static class GetMerchantFeed
             {
                 p.Id,
                 p.Slug,
-                p.Sku,
+                p.Sku, p.NavkoloId, p.SourceCode,
                 Name = p.DisplayName ?? p.Name,
                 p.Brand,
                 p.DescriptionHtml,
                 p.CategoryId,
                 p.Price.Amount,
-                p.Price.OldAmount,
+                OldAmount = p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
                 Quantity = p.Stock.Quantity - p.Stock.ReservedQuantity,
                 p.Stock.AvailabilityMode,
                 p.IsVisible,
@@ -94,7 +94,7 @@ internal static class GetMerchantFeed
                 CachedPath(r.CategoryId),
                 r.Images,
                 r.Attributes,
-                effective.DeliveryNote);
+                effective.DeliveryNote, ProductIdentifiers.Resolve(r.Id, r.NavkoloId, r.SourceCode, r.Sku, null).Code ?? r.Id.ToString());
         }).ToList());
     }
 

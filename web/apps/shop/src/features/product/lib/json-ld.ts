@@ -100,7 +100,7 @@ export function productJsonLd(product: ProductDetails, options?: ProductJsonLdOp
     "@id": `${url}#product`,
     url,
     name: product.name,
-    sku: product.sku,
+    sku: product.internalCode || product.id,
     ...(gtin ? { [gtin.property]: gtin.value } : {}),
     ...(mpn ? { mpn } : {}),
     description,

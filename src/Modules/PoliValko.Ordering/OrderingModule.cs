@@ -31,6 +31,8 @@ public static class OrderingModule
             http.BaseAddress = new Uri("https://api.novaposhta.ua/v2.0/json/");
             http.Timeout = TimeSpan.FromSeconds(20);
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHttpClient(nameof(SendMetaPurchase), client => client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.Configure<SellerOptions>(configuration.GetSection("Seller"));
         services.Configure<OrderingOptions>(configuration.GetSection("Ordering"));
         return services
@@ -48,6 +50,7 @@ public static class OrderingModule
             .AddScoped<IWebsiteProductSales, WebsiteProductSales>()
             .AddScoped<ICustomerEmailConfirmedHandler, LinkGuestOrders>()
             .AddScoped<ICustomerOrderHistory, CustomerOrderHistory>()
+            .AddOutboxHandler<MetaPurchase, SendMetaPurchase>()
             .AddOutboxHandler<OrderPlaced, NotifyManagerOnOrderPlaced>()
             .AddOutboxHandler<PaymentSucceeded, NotifyManagerOnPaymentSucceeded>()
             .AddOutboxHandler<OrderPaidAfterCancel, NotifyManagerOnOrderPaidAfterCancel>();

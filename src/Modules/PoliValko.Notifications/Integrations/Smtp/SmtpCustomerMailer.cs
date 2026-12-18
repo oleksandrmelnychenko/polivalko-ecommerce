@@ -22,6 +22,10 @@ internal sealed class SmtpCustomerMailer(IOptions<SmtpOptions> options) : ICusto
         SendAsync(to, name, $"Замовлення № {orderNumber}",
             $"Ми отримали ваше замовлення. Деталі й поточний статус:\n{link}", cancellationToken);
 
+    public Task SendOrderSummaryAsync(string to, string name, string orderNumber, string link, string summary, CancellationToken cancellationToken) =>
+        SendAsync(to, name, $"Замовлення № {orderNumber}",
+            $"Ми отримали ваше замовлення.\n\n{summary}\n\nДеталі й поточний статус\n{link}", cancellationToken);
+
     private async Task SendAsync(string to, string name, string subject, string body, CancellationToken cancellationToken)
     {
         var settings = options.Value;

@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useHydrated } from "@/shared/hooks/use-hydrated";
 import { useCartQuote } from "../hooks/use-cart-quote";
 import { cartRows } from "../lib/cart-rows";
+import { CartSuggestions } from "./cart-suggestions";
 import { CartEmpty } from "./cart-empty";
 import { CartLines } from "./cart-lines";
 import { useCart } from "./cart-provider";
@@ -28,6 +29,7 @@ export function CartView() {
       <p role="status" className="visually-hidden">{saving ? "Зберігаємо кошик…" : ""}</p>
       <CartLines rows={rows} quote={quote} failed={failed} retryQuote={() => void refreshQuote()} setQuantity={setQuantity} remove={remove} clear={clear} />
       <CartSummary quote={quote} count={count} blocking={blocking} />
+      <CartSuggestions />
     </div>
   );
 }

@@ -170,9 +170,9 @@ export function SearchSuggestions({ term, onSelect }: { term: string; onSelect: 
                     <HighlightText text={product.name} query={highlightQuery} />
                   </span>
                   <span className="header-search__meta">
-                    {product.supplierSku && (
+                    {product.internalCode && (
                       <span translate="no">
-                        Арт. <HighlightText text={product.supplierSku} query={highlightQuery} />
+                        Код <HighlightText text={product.internalCode} query={highlightQuery} />
                       </span>
                     )}
                     {product.brand && (

@@ -1,5 +1,6 @@
 import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconChevronRight, IconExternalLink, IconFolders, IconPackage, IconPencil } from '@tabler/icons-react'
+import { CategoryComplements } from './CategoryComplements'
 import { Fragment, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
@@ -128,6 +129,8 @@ function CategoryDetail({ category, all, attributes, onEdit, onSelect }: Categor
           </dd>
         </div>
       </dl>
+
+      {can(PermissionKeys.Catalog.ManageCategories) && <CategoryComplements key={category.id} id={category.id} all={all} />}
 
       <section className="app-split-card" aria-labelledby="category-filters-title">
         <header className="app-split-card-head">

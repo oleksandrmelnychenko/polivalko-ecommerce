@@ -50,6 +50,7 @@ export function BuyForm({
           </button>
         ) : inStockNow ? (
           <>
+            {product.byMetre && <span className="line__note">Метрів</span>}
             <QuantityStepper max={MAX_QUANTITY} value={quantity} onChange={setQuantity} label={`Кількість: ${product.name}`} />
             <button type="submit" className="btn btn--graphite cart-purchase">
               <PurchaseIcon />

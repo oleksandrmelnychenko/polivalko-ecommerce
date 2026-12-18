@@ -4,6 +4,7 @@ import type { FieldProps } from "../lib/field-props";
 import { CheckoutStep } from "./checkout-step";
 
 export function CheckoutContacts({ field, fieldError, mailDelivers }: FieldProps & { mailDelivers: boolean }) {
+  const [invoice, setInvoice] = useState(false);
   const [otherRecipient, setOtherRecipient] = useState(false);
   return (
     <CheckoutStep id="contacts-title" icon={<UserIcon />} title="Ваші контакти" hint="Зв’яжемося з вами щодо замовлення">
@@ -20,14 +21,14 @@ export function CheckoutContacts({ field, fieldError, mailDelivers }: FieldProps
         </div>
       </div>
       <div className="field">
-        <label htmlFor="email">Електронна пошта</label>
-        <input id="email" name="email" type="email" autoComplete="email" spellCheck={false} required maxLength={200} {...field("customer.email")} />
+        <label htmlFor="email">Електронна пошта {invoice ? "(для рахунку)" : "(необов’язково)"}</label>
+        <input id="email" name="email" type="email" autoComplete="email" spellCheck={false} required={invoice} maxLength={200} {...field("customer.email")} />
         {fieldError("customer.email")}
         <p className="field__help">{mailDelivers ? "Надішлемо посилання на сторінку замовлення: там статус, оплата й чеки." : "Для зв’язку щодо замовлення."}</p>
       </div>
       <div className="co-recipient">
         <label className="consent co-recipient__toggle">
-          <input type="checkbox" name="invoiceRequested" />
+          <input type="checkbox" name="invoiceRequested" checked={invoice} onChange={e => setInvoice(e.target.checked)} />
           <span>Потрібен рахунок на оплату</span>
         </label>
         <label className="consent co-recipient__toggle">

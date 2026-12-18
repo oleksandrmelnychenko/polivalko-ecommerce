@@ -8,5 +8,7 @@ public sealed class ProductPrice
 
     public decimal? OldAmount { get; set; }
 
+    public DateOnly? SaleUntil { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 }

@@ -811,6 +811,10 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("old_amount");
 
+                    b.Property<DateOnly?>("SaleUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("sale_until");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");

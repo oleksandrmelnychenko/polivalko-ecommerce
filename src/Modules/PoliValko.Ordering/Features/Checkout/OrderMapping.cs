@@ -36,7 +36,7 @@ internal static class OrderMapping
         i.ImageUrl,
         MoneyDto.Hryvnia(i.UnitPrice),
         i.Quantity,
-        MoneyDto.Hryvnia(i.LineTotal), null, i.SupplierSku);
+        MoneyDto.Hryvnia(i.LineTotal), i.InternalCode, i.SupplierSku);
 
     public static async Task<OrderDto> CustomerViewAsync(PoliValkoDbContext db, Order order, ICardPayments cards, CancellationToken ct)
     {

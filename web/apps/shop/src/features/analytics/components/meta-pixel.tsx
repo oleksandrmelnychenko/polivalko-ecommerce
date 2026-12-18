@@ -6,7 +6,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { pixelAllowed, setPixel } from "../lib/meta-pixel";
 import "./meta-pixel.css";
 
-const KEY = "pv-meta-consent-v1";
+const KEY = "pv-meta-consent-v2";
 function subscribe(update: () => void) {
   window.addEventListener("storage", update);
   window.addEventListener(KEY, update);
@@ -40,8 +40,8 @@ export function MetaPixel({ id }: { id: string }) {
   return (
     <aside className={choice === "ask" ? "meta-choice" : "meta-choice meta-choice--settings"} aria-label="Рекламні cookies">
       <p>
-        <span className="meta-choice__short">Дозволити Meta Pixel для реклами? <Link href="/privacy">Деталі</Link></span>
-        <span className="meta-choice__full">Дозволити Meta Pixel використовувати cookies та передавати Meta дані про перегляди, кошик, покупки й заявки на послуги для оцінки реклами у Facebook та Instagram? Вибір можна змінити в <Link href="/privacy">політиці конфіденційності</Link>.</span>
+        <span className="meta-choice__short">Дозволити Meta Pixel і передачу покупок із сервера для реклами? <Link href="/privacy">Деталі</Link></span>
+        <span className="meta-choice__full">Дозволити рекламні cookies Meta Pixel? Для оцінки реклами передаємо Meta перегляди, кошик, покупки й заявки. Сервер також передає відомості про покупку, ідентифікатор cookie та тип браузера. Вибір можна змінити в <Link href="/privacy">політиці конфіденційності</Link>.</span>
       </p>
       <div>
         <button className="btn btn--quiet" type="button" aria-pressed={choice === "no"} onClick={() => choose("no")}>Відхилити</button>

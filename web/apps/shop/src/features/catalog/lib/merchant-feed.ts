@@ -174,23 +174,23 @@ function tag(name: string, value: string | null | undefined): string {
 const amount = (money: { value: string; currency: string }) => `${money.value} ${money.currency}`;
 
 /**
- * The feed id of every product: its article number. Should one ever repeat, the product with the smallest id keeps
+ * The feed id of every product: its product code. Should one ever repeat, the product with the smallest id keeps
  * it and the others go by their own id, so the ids a shopping service already knows do not depend on list order.
  */
 function feedIds(items: readonly MerchantFeedItem[]): Map<string, string> {
   const keeper = new Map<string, string>();
   for (const item of items) {
-    const held = keeper.get(item.sku);
-    if (held === undefined || item.id < held) keeper.set(item.sku, item.id);
+    const held = keeper.get((item.internalCode || item.sku));
+    if (held === undefined || item.id < held) keeper.set((item.internalCode || item.sku), item.id);
   }
-  return new Map(items.map((item) => [item.id, item.sku && keeper.get(item.sku) === item.id ? item.sku : item.id]));
+  return new Map(items.map((item) => [item.id, (item.internalCode || item.sku) && keeper.get((item.internalCode || item.sku)) === item.id ? (item.internalCode || item.sku) : item.id]));
 }
 
 function itemXml(item: MerchantFeedItem, id: string, shop: FeedShop, brand: string | undefined): string {
   const title = clip(item.name.trim(), TITLE_MAX);
   // A description is required; a product without its own text is described by its name.
   const description = clip(plainText(item.descriptionHtml).join(" "), DESCRIPTION_MAX) || title;
-  const gtin = gtinFromAttributes(item.attributes)?.value;
+  const gtin = gtinFromAttributes(item.attributes.filter(a => /^\d{13}$/.test(a.value.trim())))?.value;
   const model = extractProductModel(item.attributes);
   const [image, ...more] = item.images;
   return [
@@ -222,7 +222,7 @@ function itemXml(item: MerchantFeedItem, id: string, shop: FeedShop, brand: stri
  * An empty list is an error: served as a valid empty feed it would tell the service to drop every product.
  */
 export function merchantFeedXml(items: readonly MerchantFeedItem[], shop: FeedShop): string {
-  const eligible = items.filter(isMerchantFeedEligible);
+  const eligible = items.filter(item => item.inStock && item.images[0]?.trim() && Number(item.price.value) > 0 && isMerchantFeedEligible(item));
   if (eligible.length === 0) throw new Error("Товарний фід порожній: порожній файл прибрав би всі товари з сервісу покупок");
   const ids = feedIds(eligible);
   const brands = resolveBrands(eligible);

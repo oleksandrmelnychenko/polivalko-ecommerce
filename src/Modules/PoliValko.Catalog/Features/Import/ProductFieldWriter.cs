@@ -57,6 +57,7 @@ internal static class ProductFieldWriter
         }
 
         product.Price.Amount = amount;
+        if (product.Price.OldAmount != oldAmount) product.Price.SaleUntil = null;
         product.Price.OldAmount = oldAmount;
         product.Price.UpdatedAt = now;
         return true;

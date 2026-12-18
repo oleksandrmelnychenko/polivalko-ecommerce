@@ -73,11 +73,13 @@ test("a priced product page with a photo is indexable, in stock or sold out", ()
   assert.equal(isIndexableProduct({ ...thinProduct, images: [photo] }), true);
 });
 
-test("a product without a photo is not offered to search engines, even when it is in stock", () => {
+test("a photo-free product needs both available stock and over 300 visible characters", () => {
   const { isIndexableProduct } = src("features/product/lib/indexable.ts");
 
   assert.equal(isIndexableProduct({ ...thinProduct, inStock: true }), false);
   assert.equal(isIndexableProduct(thinProduct), false);
+  assert.equal(isIndexableProduct({ ...thinProduct, hasLongDescription: true }), false);
+  assert.equal(isIndexableProduct({ ...thinProduct, hasLongDescription: true, inStock: true }), true);
 });
 
 test("a product with a photo is offered to search engines even while it has no price", () => {

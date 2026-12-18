@@ -46,7 +46,7 @@ internal static class ProductFacetBuilder
                 p.CategoryId,
                 p.Brand,
                 p.Price.Amount,
-                p.Price.OldAmount,
+                p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
                 p.Stock.Quantity - p.Stock.ReservedQuantity,
                 p.Stock.AvailabilityMode,
                 p.VariantGroup,

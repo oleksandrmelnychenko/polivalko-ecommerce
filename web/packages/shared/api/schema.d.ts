@@ -88,6 +88,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/cart-suggestions/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CartSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/{slug}": {
         parameters: {
             query?: never;
@@ -4292,6 +4308,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog/products/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleExportCards"];
+        put?: never;
+        post: operations["ConsoleImportCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/products/cards/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleLatestCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/products/cards/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleUndoCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/catalog/products": {
         parameters: {
             query?: never;
@@ -4638,6 +4702,22 @@ export interface paths {
         /** Назви характеристик товарів розділу (для налаштування фільтрів) */
         get: operations["ConsoleListAttributeNames"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/categories/{id}/complements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetCategoryComplements"];
+        put: operations["SaveCategoryComplements"];
         post?: never;
         delete?: never;
         options?: never;
@@ -6234,6 +6314,9 @@ export interface components {
             replaceOldPrice: boolean;
             /** Format: double */
             oldPrice?: null | number;
+            /** Format: date */
+            saleUntil?: null | string;
+            replaceSaleUntil?: null | boolean;
         };
         AdjustUpstreamPriceConflict: {
             conflicts: components["schemas"]["AdjustUpstreamPriceConflictItem"][];
@@ -6552,10 +6635,37 @@ export interface components {
             token: null | string;
             reason?: null | string;
         };
+        CardFile: {
+            rows: components["schemas"]["CardRow"][];
+            confirmation?: null | string;
+        };
+        CardIssue: {
+            /** Format: int32 */
+            row: number;
+            code: string;
+            message: string;
+        };
         CardPaymentOptionDto: {
             code: string;
             name: string;
             hint: string;
+        };
+        CardPreview: {
+            /** Format: int32 */
+            changes: number;
+            errors: components["schemas"]["CardIssue"][];
+            confirmation: null | string;
+        };
+        CardRow: {
+            code: string;
+            displayName?: null | string;
+            descriptionHtml?: null | string;
+            seoTitle?: null | string;
+            seoDescription?: null | string;
+            brand?: null | string;
+            category?: null | string;
+            attributes?: null | components["schemas"]["ProductAttributeDto"][];
+            photos?: null | string[];
         };
         CartCheckoutRequest: {
             /** Format: uuid */
@@ -7553,6 +7663,8 @@ export interface components {
             noCallback: boolean;
             /** @default false */
             invoiceRequested: boolean;
+            consentedPixelId?: null | string;
+            metaBrowserId?: null | string;
         };
         CreatePosCashOperationRequest: {
             /** Format: uuid */
@@ -8500,6 +8612,7 @@ export interface components {
             images: string[];
             attributes: components["schemas"]["ProductAttributeDto"][];
             deliveryNote?: null | string;
+            internalCode?: null | string;
         };
         MergeBrandRequest: {
             /** Format: uuid */
@@ -8632,6 +8745,8 @@ export interface components {
             stockUpdatedAt: string;
             variantGroup: null | string;
             variantLabel: null | string;
+            /** Format: date */
+            saleUntil?: null | string;
         };
         NavkoloStatusDto: {
             /** Format: int32 */
@@ -10498,6 +10613,10 @@ export interface components {
             deliveryNote?: null | string;
             internalCode?: null | string;
             supplierSku?: null | string;
+            /** @default false */
+            hasLongDescription: boolean;
+            /** @default false */
+            byMetre: boolean;
         };
         ProductFacets: {
             brands: components["schemas"]["BrandFacet"][];
@@ -10552,6 +10671,8 @@ export interface components {
             packIds?: null | string[];
             internalCode?: null | string;
             supplierSku?: null | string;
+            /** @default false */
+            byMetre: boolean;
         };
         ProductMovement: {
             /** Format: uuid */
@@ -10674,6 +10795,9 @@ export interface components {
             deliveryNote?: null | string;
             internalCode?: null | string;
             supplierSku?: null | string;
+            /** @default false */
+            byMetre: boolean;
+            oldPrice?: null | components["schemas"]["MoneyDto"];
         };
         QuoteRequest: {
             items: null | components["schemas"]["CartLineRequest"][];
@@ -12524,6 +12648,28 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CartSuggestions: {
+        parameters: {
+            query: {
+                products: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductListItemDto"][];
                 };
             };
         };
@@ -25376,6 +25522,148 @@ export interface operations {
             };
         };
     };
+    ConsoleExportCards: {
+        parameters: {
+            query?: {
+                categoryId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRow"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleImportCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardFile"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleLatestCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUndoCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleListProducts: {
         parameters: {
             query?: {
@@ -26676,6 +26964,81 @@ export interface operations {
                     "application/json": components["schemas"]["AttributeNameDto"][];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCategoryComplements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SaveCategoryComplements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": string[];
+            };
+        };
+        responses: {
             /** @description Unauthorized */
             401: {
                 headers: {

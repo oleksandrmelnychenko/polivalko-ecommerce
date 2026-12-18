@@ -53,6 +53,9 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
                 Name = p.DisplayName ?? p.Name,
                 ImageUrl = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
                 p.Price.Amount,
+                OldPrice = p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
+                Unit = p.Attributes.Where(a => a.Name.Trim().ToLower() == "одиниця виміру" || a.Name.Trim().ToLower() == "од. виміру" || a.Name.Trim().ToLower() == "unit")
+                .OrderBy(a => a.SortOrder).ThenBy(a => a.Id).Select(a => a.Value).FirstOrDefault(),
                 FreeStock = p.Stock.Quantity - p.Stock.ReservedQuantity,
                 p.Stock.AvailabilityMode,
                 p.IsVisible,
@@ -104,7 +107,8 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
                     effective.SupplierAvailableQuantity,
                     effective.InStock,
                     effective.DeliveryNote,
-                    effective.AvailabilityMode, r.Codes.Code, r.Codes.Article);
+                    effective.AvailabilityMode, r.Codes.Code, r.Codes.Article, StorefrontProduct.ByMetre(r.Unit),
+                    r.OldPrice > r.Amount ? r.OldPrice : null);
             });
     }
 }

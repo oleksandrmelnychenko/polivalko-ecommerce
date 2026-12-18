@@ -9,7 +9,7 @@ import { refreshSession, useCustomer } from "@/features/customer";
 type CartActionsValue = {
   settled: typeof settledCart;
   addMany: (lines: readonly CartLine[]) => void;
-  add: (product: CartProduct, quantity?: number) => void;
+  add: (product: CartProduct, quantity?: number, showCart?: boolean) => void;
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
   clear: () => void;
@@ -52,21 +52,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(watchCart, []);
   const [isOpen, setOpen] = useState(false);
 
-  const addMany = useCallback((additions: readonly CartLine[]) => {
+  const addMany = useCallback((additions: readonly CartLine[], showCart = true) => {
     if (!additions.length) return;
     addLines(additions);
     track("add_to_cart", {
       currency: "UAH",
       value: additions.reduce((sum, line) => sum + Number(line.price) * line.quantity, 0),
       items: additions.map(line => ({
-        item_id: line.sku, item_name: line.name, price: Number(line.price), quantity: line.quantity,
+        item_id: line.internalCode || line.productId, item_name: line.name, price: Number(line.price), quantity: line.quantity,
       })),
     });
-    setOpen(true);
+    if (showCart) setOpen(true);
   }, []);
 
-  const add = useCallback((product: CartProduct, quantity = 1) => {
-    addMany([{ ...product, quantity }]);
+  const add = useCallback((product: CartProduct, quantity = 1, showCart = true) => {
+    addMany([{ ...product, quantity }], showCart);
   }, [addMany]);
 
   const open = useCallback(() => {

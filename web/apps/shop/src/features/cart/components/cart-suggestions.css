@@ -1,0 +1,8 @@
+.cart-suggestions { grid-column: 1 / -1; min-width: 0; padding-block: 12px; }
+.cart-suggestions h3 { font-size: 1rem; margin: 0 0 10px; }
+.cart-suggestions > div { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
+.cart-suggestions article { flex: 0 0 min(290px, 94%); display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid #e5e7eb; border-radius: 10px; scroll-snap-align: start; }
+.cart-suggestions img { object-fit: contain; background: white; flex: none; }
+.cart-suggestions article div { min-width: 0; flex: 1; font-size: .875rem; }
+.cart-suggestions p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 4px; }
+.cart-suggestions .btn { padding: 8px 10px; min-height: 40px; font-size: .875rem; }

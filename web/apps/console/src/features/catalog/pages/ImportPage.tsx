@@ -12,6 +12,7 @@ import { PageState } from '@/shared/ui/PageState'
 import { getImportRuns, type ImportRun } from '../api/catalogApi'
 import { ImportRunReport, ImportRunsTable } from '../components/ImportRunReport'
 import { StockImportForm } from '../components/StockImportForm'
+import { ProductCardFile } from '../components/ProductCardFile'
 import { CatalogImportForm } from '../components/CatalogImportForm'
 import '../components/catalog.css'
 import '../components/catalog-import.css'
@@ -52,8 +53,8 @@ export function ImportPage() {
         {canImportStock ? (
           <>
             <SegmentedControl size="sm" radius="sm" value={mode} onChange={value => { setMode(value); setResult(null) }}
-              data={[{ value: 'catalog', label: 'Товари' }, { value: 'stock', label: 'Залишки' }]} />
-            {mode === 'stock' ? <StockImportForm /> : (
+              data={[{ value: 'catalog', label: 'Товари' }, { value: 'stock', label: 'Залишки' }, ...(can(PermissionKeys.Catalog.EditProducts) ? [{ value: 'cards', label: 'Картки JSON' }] : [])]} />
+            {mode === 'cards' && can(PermissionKeys.Catalog.EditProducts) ? <ProductCardFile /> : mode === 'stock' ? <StockImportForm /> : (
               <CatalogImportForm
                 canLink={can(PermissionKeys.Accounting.View) && can(PermissionKeys.Accounting.Edit) && can(PermissionKeys.Analytics.ViewProducts)}
                 onResult={run => { setResult(run); if (run && canViewRuns) runs.reload() }}
@@ -74,7 +75,7 @@ export function ImportPage() {
           </section>
         ) : null}
 
-        <section className="catalog-card catalog-runs" aria-labelledby="runs-title">
+        {mode !== 'cards' && <section className="catalog-card catalog-runs" aria-labelledby="runs-title">
           <div className="catalog-card-head import-runs-head">
             <h2 id="runs-title" className="import-heading">
               <IconHistory aria-hidden="true" />Попередні імпорти
@@ -136,7 +137,7 @@ export function ImportPage() {
           ) : (
             <ImportRunsTable runs={filteredRuns} />
           )}
-        </section>
+        </section>}
       </div>
     </>
   )

@@ -6,6 +6,7 @@
 .tiles--rail > li { scroll-snap-align: start; }
 .tile { position: relative; display: flex; flex-direction: column; gap: var(--space-sm); }
 .tile__photo { position: relative; aspect-ratio: 3 / 4; margin: 0; background: var(--color-paper-2); overflow: hidden; }
+.tile--shop .tile__photo img { object-fit: contain; background: #fff; }
 .tile__photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur-long) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
 .tile__photo-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-lg); text-align: center; font-size: var(--text-sm); color: var(--color-muted); }
 .tile__body { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
@@ -109,7 +110,7 @@
 .tile__buy--off:hover { border-color: var(--color-ink); background: #fff; color: var(--color-ink); }
 @media (hover: hover) {
   .tile--shop:hover .tile__photo { border-color: var(--color-control); }
-  .tile--shop:hover .tile__photo img { transform: scale(1.03); }
+  .tile--shop:hover .tile__photo img { transform: none; }
   .tile--shop:hover .tile__name a { text-decoration-line: underline; }
 }
 @media (prefers-reduced-motion: reduce) {
