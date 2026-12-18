@@ -31,6 +31,7 @@ internal static class GetProduct
             {
                 p.Id,
                 p.Slug,
+                p.IsBundle,
                 p.Sku,
                 p.NavkoloId,
                 p.SourceCode,
@@ -39,8 +40,9 @@ internal static class GetProduct
                 p.DescriptionHtml,
                 p.Price.Amount,
                 OldAmount = p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
-                Quantity = (p.Stock.Quantity - p.Stock.ReservedQuantity),
-                p.Stock.AvailabilityMode,
+                Quantity = ((p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity)),
+                AvailabilityMode = p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                    ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
                 p.IsVisible,
                 p.VariantGroup,
                 p.SeoTitle,
@@ -67,8 +69,9 @@ internal static class GetProduct
                     p.Id,
                     p.Slug,
                     Label = p.VariantLabel!,
-                    Quantity = (p.Stock.Quantity - p.Stock.ReservedQuantity),
-                    p.Stock.AvailabilityMode,
+                    Quantity = ((p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity)),
+                    AvailabilityMode = p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                    ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
                     p.IsVisible,
                     p.Price.Amount,
                 })
@@ -129,6 +132,22 @@ internal static class GetProduct
         var codes = ProductIdentifiers.Resolve(row.Id, row.NavkoloId, row.SourceCode, row.Sku,
             row.Attributes.FirstOrDefault(a => a.Name.Trim().Equals("Артикул DNTrade", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(a.Value))?.Value);
+        List<BundlePartDto>? bundle = null;
+        MoneyDto? savings = null;
+        if (row.IsBundle)
+        {
+            var parts = await BundleParts.LoadAsync(db, [row.Id], ct);
+            var ids = parts.Select(x => x.PartId).ToArray();
+            var goods = await visibleProducts.Where(p => ids.Contains(p.Id) && p.IsVisible)
+                .Select(p => new { p.Id, Name = p.DisplayName ?? p.Name, p.Price.Amount }).ToDictionaryAsync(p => p.Id, ct);
+            if (goods.Count == parts.Count)
+            {
+                bundle = parts.Select(x => new BundlePartDto(goods[x.PartId].Name, x.Units)).ToList();
+                var difference = parts.Sum(x => goods[x.PartId].Amount * x.Units) - row.Amount;
+                if (difference > 0) savings = MoneyDto.Hryvnia(difference);
+            }
+            else mainAvailability = mainAvailability with { InStock = false };
+        }
         return TypedResults.Ok(new ProductDetailsDto(
             row.Id,
             row.Slug,
@@ -150,6 +169,6 @@ internal static class GetProduct
             await BrandPages.SlugForAsync(db, visibleProducts, row.Brand, ct),
             mainAvailability.DeliveryNote, codes.Code, codes.Article, GetSitemap.HasLongDescription(row.DescriptionHtml),
             StorefrontProduct.ByMetre(row.Attributes.FirstOrDefault(a => a.Name.Trim().ToLowerInvariant() is
-                "одиниця виміру" or "од. виміру" or "unit")?.Value)));
+                "одиниця виміру" or "од. виміру" or "unit")?.Value), bundle, savings));
     }
 }

@@ -101,10 +101,16 @@ internal sealed class OrderWriter(
             .SingleAsync(ct);
         var (token, tokenHash) = OrderTokens.Create();
         var orderId = Guid.CreateVersion7(now);
-        var splitReservations = await reservations.ReserveSplitAsync(
-            orderId,
-            request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity),
-            ct);
+        IReadOnlyList<OrderProductReservationDto> splitReservations;
+        try
+        {
+            splitReservations = await reservations.ReserveSplitAsync(
+                orderId, request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity), ct);
+        }
+        catch (StockShortageException ex)
+        {
+            return Problems.Create(StatusCodes.Status409Conflict, "checkout.insufficient_stock", "Недостатньо складових набору", ex.Message);
+        }
         var pricedByProduct = lines.ToDictionary(l => l.ProductId, l => l.Product!);
         var requiresConfirmation = !fresh || splitReservations.Any(r =>
             r.ShortageQuantity > 0

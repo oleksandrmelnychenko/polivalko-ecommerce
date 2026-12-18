@@ -56,8 +56,9 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
                 OldPrice = p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
                 Unit = p.Attributes.Where(a => a.Name.Trim().ToLower() == "одиниця виміру" || a.Name.Trim().ToLower() == "од. виміру" || a.Name.Trim().ToLower() == "unit")
                 .OrderBy(a => a.SortOrder).ThenBy(a => a.Id).Select(a => a.Value).FirstOrDefault(),
-                FreeStock = p.Stock.Quantity - p.Stock.ReservedQuantity,
-                p.Stock.AvailabilityMode,
+                FreeStock = (p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity),
+                AvailabilityMode = p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                    ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
                 p.IsVisible,
             })
             .ToListAsync(ct);

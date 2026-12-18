@@ -84,3 +84,10 @@
 @container (max-width: 25rem) {
   .pinfo__policy { grid-template-columns: 1fr; gap: 3px; }
 }
+
+.bundle-list { padding: 14px; border: 1px solid #e2e5e7; border-radius: 12px; font-size: .95rem; }
+.bundle-list h3 { font-size: 1rem; }
+.bundle-list ul { padding: 0; margin: 10px 0; list-style: none; }
+.bundle-list li { display: flex; justify-content: space-between; gap: 12px; padding-block: 4px; }
+.bundle-list li strong { flex: none; }
+.bundle-list > strong { color: #12613c; }

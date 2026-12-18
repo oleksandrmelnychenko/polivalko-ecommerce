@@ -27,7 +27,7 @@ internal static class MonthlySalesLeader
         if (sales.Length == 0) return null;
         var eligible = from p in products
                        join m in SeasonalPurpose.Calendar(db, matches) on p.Id equals m.ProductId
-                       where p.Stock.Quantity - p.Stock.ReservedQuantity >= 1 && p.Price.Amount > 0
+                       where (p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity) >= 1 && p.Price.Amount > 0
                        select new { p.Id, m.MonthMask };
         var masks = await eligible.ToDictionaryAsync(p => p.Id, p => p.MonthMask, ct);
         var byMonth = sales.Where(s => (masks.GetValueOrDefault(s.ProductId) & (1 << (s.Month - 1))) != 0)

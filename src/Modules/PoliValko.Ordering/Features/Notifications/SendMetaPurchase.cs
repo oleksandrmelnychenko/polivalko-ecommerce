@@ -3,17 +3,10 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.Configuration;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Settings;
+using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Features.Shop;
 
 namespace PoliValko.Ordering.Features.Notifications;
-
-internal sealed record ConversionItem(string Id, int Quantity, decimal Price);
-
-internal sealed record MetaPurchase(
-    string Pixel, string BrowserId, string UserAgent, string Number, long At, decimal Total, ConversionItem[] Items) : IOutboxMessage
-{
-    public static string Type => "ordering.meta-purchase";
-}
 
 internal sealed class SendMetaPurchase(
     ISettingsStore settings, IConfiguration configuration, IHttpClientFactory clients) : IOutboxHandler<MetaPurchase>

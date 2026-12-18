@@ -32,9 +32,9 @@ internal static class ProductListing
     public static Expression<Func<Product, bool>> PurchasableFor(Guid[] supplierEligibleIds) =>
         p => p.Price.Amount > 0
              && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
-             && (p.Stock.AvailabilityMode == ProductAvailabilityModes.ForceInStock
-                 || (p.Stock.Quantity - p.Stock.ReservedQuantity) >= 1
-                 || (p.Stock.AvailabilityMode == ProductAvailabilityModes.Auto && supplierEligibleIds.Contains(p.Id)));
+             && (!p.IsBundle && p.Stock.AvailabilityMode == ProductAvailabilityModes.ForceInStock
+                 || ((p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity)) >= 1
+                 || (!p.IsBundle && p.Stock.AvailabilityMode == ProductAvailabilityModes.Auto && supplierEligibleIds.Contains(p.Id)));
 
     public static readonly Expression<Func<Product, bool>> Purchasable = PurchasableFor([]);
 
@@ -61,8 +61,9 @@ internal static class ProductListing
             p.Brand,
             p.Price.Amount,
             p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
-            (p.Stock.Quantity - p.Stock.ReservedQuantity),
-            p.Stock.AvailabilityMode,
+            ((p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity)),
+            p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                    ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
             p.IsVisible,
             p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
             p.CreatedAt,

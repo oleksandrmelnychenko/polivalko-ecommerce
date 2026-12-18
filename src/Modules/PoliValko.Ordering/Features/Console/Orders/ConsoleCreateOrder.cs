@@ -177,10 +177,16 @@ internal static class ConsoleCreateOrder
         var (_, tokenHash) = OrderTokens.Create();
         var orderId = Guid.CreateVersion7(now);
         var supplierSettings = await pricing.GetSupplierAvailabilitySettingsAsync(ct);
-        var splitReservations = await reservations.ReserveSplitAsync(
-            orderId,
-            request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity),
-            ct);
+        IReadOnlyList<OrderProductReservationDto> splitReservations;
+        try
+        {
+            splitReservations = await reservations.ReserveSplitAsync(
+                orderId, request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity), ct);
+        }
+        catch (StockShortageException ex)
+        {
+            return Problems.Create(StatusCodes.Status409Conflict, "checkout.insufficient_stock", "Недостатньо складових набору", ex.Message);
+        }
         var pricedByProduct = priced.ToDictionary(p => p.Line.ProductId, p => p.Product);
         var requiresConfirmation = splitReservations.Any(r =>
             r.ShortageQuantity > 0

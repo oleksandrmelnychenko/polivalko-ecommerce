@@ -52,7 +52,7 @@ internal static class GetAvailability
         // Only follow the requested paths, using a primary-key lookup for each parent.
         var rows = await db.Database.SqlQuery<StockRow>($"""
             WITH RECURSIVE requested AS (
-                SELECT id, category_id FROM catalog.products
+                SELECT id, category_id, is_bundle FROM catalog.products
                 WHERE id = ANY({wanted}) AND is_visible AND NOT is_archived
             ), ancestors(leaf, id) AS (
                 SELECT DISTINCT category_id, category_id FROM requested
@@ -63,7 +63,10 @@ internal static class GetAvailability
                     SELECT parent_id FROM catalog.categories WHERE id = a.id AND is_visible LIMIT 1
                 ) c
             )
-            SELECT p.id, pp.amount, s.quantity - s.reserved_quantity AS free, s.availability_mode
+            SELECT p.id, pp.amount,
+                CASE WHEN p.is_bundle THEN catalog.bundle_stock(p.id) ELSE s.quantity - s.reserved_quantity END AS free,
+                CASE WHEN p.is_bundle AND s.availability_mode <> 'force_out_of_stock' THEN 'warehouse_only'
+                     ELSE s.availability_mode END AS availability_mode
             FROM requested p
             JOIN catalog.product_prices pp ON pp.product_id = p.id
             JOIN catalog.product_stock s ON s.product_id = p.id

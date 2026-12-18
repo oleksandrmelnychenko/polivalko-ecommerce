@@ -4308,6 +4308,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog/products/{id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetBundle"];
+        put: operations["SetBundle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/catalog/products/cards": {
         parameters: {
             query?: never;
@@ -6627,6 +6643,22 @@ export interface components {
             /** Format: int32 */
             skipped: number;
             conflicts: string[];
+        };
+        BundleConfig: {
+            parts: components["schemas"]["BundleLine"][];
+            frozen: boolean;
+            /** Format: double */
+            available: number;
+        };
+        BundleLine: {
+            code: string;
+            /** Format: int32 */
+            units: number;
+        };
+        BundlePartDto: {
+            name: string;
+            /** Format: int32 */
+            units: number;
         };
         CancelAccountOrderRequest: {
             reason?: null | string;
@@ -10617,6 +10649,8 @@ export interface components {
             hasLongDescription: boolean;
             /** @default false */
             byMetre: boolean;
+            bundle?: null | components["schemas"]["BundlePartDto"][];
+            bundleSavings?: null | components["schemas"]["MoneyDto"];
         };
         ProductFacets: {
             brands: components["schemas"]["BrandFacet"][];
@@ -25500,6 +25534,90 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleConfig"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SetBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleLine"][];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleConfig"];
                 };
             };
             /** @description Unauthorized */

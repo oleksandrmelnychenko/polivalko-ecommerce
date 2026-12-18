@@ -39,8 +39,9 @@ internal static class GetMerchantFeed
                 p.CategoryId,
                 p.Price.Amount,
                 OldAmount = p.Price.SaleUntil < StorefrontProduct.Today ? null : p.Price.OldAmount,
-                Quantity = p.Stock.Quantity - p.Stock.ReservedQuantity,
-                p.Stock.AvailabilityMode,
+                Quantity = (p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity),
+                AvailabilityMode = p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                    ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
                 p.IsVisible,
                 Images = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).ToList(),
                 Attributes = p.Attributes.OrderBy(a => a.SortOrder).Select(a => new ProductAttributeDto(a.Name, a.Value)).ToList(),

@@ -10,6 +10,8 @@ internal sealed class CatalogModelConfigurator : IModelConfigurator
 {
     public void Configure(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasDbFunction(typeof(StorefrontProduct).GetMethod(nameof(StorefrontProduct.BundleStock))!)
+            .HasSchema(Schemas.Catalog).HasName("bundle_stock");
         modelBuilder.Entity<StockReservation>(b =>
         {
             b.ToTable("stock_reservations", Schemas.Catalog, table =>

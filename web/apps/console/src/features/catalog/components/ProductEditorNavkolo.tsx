@@ -8,6 +8,7 @@ import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { TableChip } from '@/shared/ui/TableChip'
 import type { Product } from '../api/catalogApi'
+import { BundleEditor } from './BundleEditor'
 import { ProductPriceDialog } from './ProductPriceDialog'
 import { ProductStockDialog } from './ProductStockDialog'
 
@@ -40,6 +41,7 @@ export function ProductEditorNavkolo({ product, canUpdatePrice, priceLoading, on
         {canUpdatePrice && <Tooltip label="Змінити роздрібну ціну"><ActionIcon variant="light" color="gray" aria-label="Змінити роздрібну ціну" disabled={priceLoading} onClick={() => setEditingPrice(true)}><IconPencil size={16} /></ActionIcon></Tooltip>}
         <div className="product-metric-value">{formatMoney(n.price)} {n.oldPrice && <s aria-label="Попередня ціна">{formatMoney(n.oldPrice)}</s>}</div>
         <small>Оновлено {formatDateTime(n.priceUpdatedAt)}</small>
+        {n.navkoloId.startsWith('local:') && can(PermissionKeys.Catalog.EditProducts) && can(PermissionKeys.Catalog.RunImport) && <BundleEditor key={product.id} id={product.id} />}
       </section>
       <section className="catalog-card product-metric" aria-labelledby="stock-title">
         <CatalogSectionTitle id="stock-title" icon={IconPackages}>Залишок</CatalogSectionTitle>

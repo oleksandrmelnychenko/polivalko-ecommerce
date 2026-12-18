@@ -176,7 +176,7 @@ test("shared safe-url helpers reject javascript:, credentialed URLs, and protoco
 });
 
 test("Meta Pixel only sends consented storefront events with SKU and amount", (t) => {
-  const { setPixel, trackPixel } = load("../src/features/analytics/lib/meta-pixel.ts");
+  const { setPixel, trackPixel, purchaseConsent } = load("../src/features/analytics/lib/meta-pixel.ts");
   const id = "123456789012345";
   const scripts = [];
   const location = { hostname: "poli-valko.com", pathname: "/checkout", search: "" };
@@ -206,6 +206,12 @@ test("Meta Pixel only sends consented storefront events with SKU and amount", (t
   setPixel(id);
   assert.equal(scripts.length, 1);
   assert.equal(scripts[0].src, "https://connect.facebook.net/en_US/fbevents.js");
+  document.cookie = "_fbp=fb.1.1700000000000.12345";
+  assert.deepEqual(purchaseConsent(), {});
+  window.localStorage = { getItem: key => key === "pv-meta-consent-v2-" + id ? "yes" : null };
+  assert.deepEqual(purchaseConsent(), { consentedPixelId: id, metaBrowserId: "fb.1.1700000000000.12345" });
+  document.cookie = "_fbp=invalid";
+  assert.deepEqual(purchaseConsent(), {});
   location.pathname = "/contacts";
   location.hash = "#request";
   location.search = "?direction=irrigation";

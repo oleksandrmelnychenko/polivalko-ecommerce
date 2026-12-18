@@ -73,6 +73,10 @@ internal static class AdjustUpstreamStock
             {
                 conflicts.Add(new(change.ProductId, "missing_product"));
             }
+            else if (product.IsBundle)
+            {
+                return Invalid("Залишок набору залежить від його складових.");
+            }
             else if (product.Stock.WarehouseStoreId.HasValue)
             {
                 conflicts.Add(new(change.ProductId, "warehouse_managed"));

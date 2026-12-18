@@ -52,6 +52,8 @@ public sealed record ProductVariantDto(
     Guid Id,
     string? DeliveryNote = null);
 
+public sealed record BundlePartDto(string Name, int Units);
+
 public sealed record ProductDetailsDto(
     Guid Id,
     string Slug,
@@ -73,7 +75,8 @@ public sealed record ProductDetailsDto(
     string? DeliveryNote = null,
     string? InternalCode = null,
     string? SupplierSku = null,
-    bool HasLongDescription = false, bool ByMetre = false);
+    bool HasLongDescription = false, bool ByMetre = false,
+    List<BundlePartDto>? Bundle = null, MoneyDto? BundleSavings = null);
 
 public sealed record BrandFacet(string Name, int Count);
 

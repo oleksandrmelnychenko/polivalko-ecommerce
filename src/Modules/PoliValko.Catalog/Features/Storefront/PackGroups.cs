@@ -1,3 +1,4 @@
+using PoliValko.Catalog.Contracts;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
 
@@ -33,8 +34,9 @@ internal static class PackGroups
             .Select(p => new PackMember(
                 p.Id,
                 p.VariantGroup!,
-                p.Stock.Quantity - p.Stock.ReservedQuantity,
-                p.Stock.AvailabilityMode,
+                (p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity),
+                p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                    ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
                 p.Price.Amount))
             .ToListAsync(ct);
 

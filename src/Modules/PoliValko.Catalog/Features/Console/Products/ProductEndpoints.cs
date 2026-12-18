@@ -20,6 +20,10 @@ internal static class ProductEndpoints
             .WithName("ConsoleProductCodes");
 
         var products = catalog.MapGroup("/products").RequireStaff(PermissionKeys.ProductsView);
+        var bundles = products.MapGroup("/{id:guid}/bundle").RequireAuthorization(
+            PermissionRequirement.PolicyName([PermissionKeys.ProductsEdit]), PermissionRequirement.PolicyName([PermissionKeys.CatalogImportRun]));
+        bundles.MapGet("/", BundleEditor.ReadAsync).WithName("GetBundle");
+        bundles.MapPut("/", BundleEditor.SaveAsync).WithName("SetBundle").Produces<BundleConfig>();
         var cards = products.MapGroup("/cards").RequireAuthorization(
             PermissionRequirement.PolicyName([PermissionKeys.ProductsEdit]), PermissionRequirement.PolicyName([PermissionKeys.CatalogImportRun]));
         cards.MapGet("/", ProductCardFile.ExportAsync).WithName("ConsoleExportCards").Produces<List<CardRow>>();

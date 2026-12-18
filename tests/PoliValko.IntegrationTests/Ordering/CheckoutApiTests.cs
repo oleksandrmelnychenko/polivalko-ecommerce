@@ -1,4 +1,7 @@
 using System.Data.Common;
+using PoliValko.Infrastructure.Settings;
+using PoliValko.Ordering.Features.Shop;
+using PoliValko.Ordering.Features.Notifications;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -23,6 +26,110 @@ public sealed class CheckoutApiTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly HttpClient _client = api.CreateClient();
+
+    [Fact]
+    public async Task Only_a_consented_checkout_enqueues_one_matching_purchase_without_customer_details()
+    {
+        await using var scope = api.Services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ISettingsStore>();
+        const string pixel = "123456789012345";
+        var original = await settings.GetAsync<ShopSettingsDto>(ShopSettingsStore.SettingsKey, Ct);
+        var shop = original ?? new ShopSettingsDto(new ShopSellerDto("Магазин", null, null, null, null, null), []);
+        await settings.SaveAsync(ShopSettingsStore.SettingsKey, shop with { MetaPixelId = pixel, MetaPixelEnabled = true }, "test", Ct);
+        try
+        {
+            var item = await api.AddProductAsync("hospodarchi-tovary", "Горщик", 80m, stock: 10);
+            using var browser = api.CreateClient();
+            browser.DefaultRequestHeaders.UserAgent.ParseAdd("TestBrowser/1.0");
+            var request = Order(item.Id, 2, "160.00", UniquePhone()) with { MetaBrowserId = "fb.1.1700000000000.123456" };
+            Task<List<string>> Events() => api.WithDbAsync(db => db.OutboxMessages
+                .Where(m => m.Type == MetaPurchase.Type).Select(m => m.Payload).ToListAsync(Ct));
+            var before = (await Events()).Count;
+            (await PostOrderAsync(request, Guid.NewGuid().ToString(), browser)).EnsureSuccessStatusCode();
+            (await Events()).Count.ShouldBe(before);
+            var consented = request with { ConsentedPixelId = pixel };
+            var key = Guid.NewGuid().ToString();
+            var response = await PostOrderAsync(consented, key, browser);
+            var order = (await response.Content.ReadFromJsonAsync<OrderCreatedDto>(TestJson.Options, Ct))!;
+            (await PostOrderAsync(consented, key, browser)).EnsureSuccessStatusCode();
+            var events = await Events();
+            events.Count.ShouldBe(before + 1);
+            var payload = events.Single(s => s.Contains(order.Number, StringComparison.Ordinal));
+            payload.ShouldNotContain(request.Customer!.Phone!);
+            var message = System.Text.Json.JsonSerializer.Deserialize<MetaPurchase>(payload, TestJson.Options)!;
+            message.Total.ShouldBe(160m);
+            message.Items.Single().Quantity.ShouldBe(2);
+            var fake = new CaptureMeta();
+            var config = new Microsoft.Extensions.Configuration.ConfigurationManager { ["MetaConversions:AccessToken"] = "test-only" };
+            await new SendMetaPurchase(settings, config, fake).HandleAsync(message, Ct);
+            using var result = System.Text.Json.JsonDocument.Parse(fake.Body!);
+            var purchase = result.RootElement.GetProperty("data")[0];
+            purchase.GetProperty("event_id").GetString().ShouldBe("order-" + order.Number);
+            purchase.GetProperty("custom_data").GetProperty("value").GetDecimal().ShouldBe(160m);
+        }
+        finally
+        {
+            await settings.SaveAsync(ShopSettingsStore.SettingsKey, original, "test", Ct);
+        }
+    }
+
+    private sealed class CaptureMeta : HttpMessageHandler, IHttpClientFactory
+    {
+        public string? Body { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, false);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Body = await request.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task Bundle_has_own_price_and_reserves_consumes_and_returns_components()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var bundle = await api.AddProductAsync("hospodarchi-tovary", "Для розсади", 90m, stock: 0);
+        var a = await api.AddProductAsync("hospodarchi-tovary", "Субстрат", 40m, stock: 2);
+        var b = await api.AddProductAsync("hospodarchi-tovary", "Касета", 20m, stock: 4);
+        var aCode = a.Id.ToString("N");
+        var bCode = b.Id.ToString("N");
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == bundle.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.NavkoloId, "local:" + bundle.Id.ToString("N")), Ct));
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == a.Id || p.Id == b.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.SourceCode, p => p.Id == a.Id ? aCode : bCode), Ct));
+        var route = $"/api/v1/console/catalog/products/{bundle.Id}/bundle";
+        var parts = new[] { new { code = aCode, units = 2 }, new { code = bCode, units = 1 } };
+        (await admin.PutAsJsonAsync(route, parts, Ct)).EnsureSuccessStatusCode();
+        var url = $"/api/v1/products/{bundle.Slug}";
+        var details = await _client.ReadAsync<PoliValko.Catalog.Features.Storefront.ProductDetailsDto>(url);
+        async Task<bool> LiveAsync() => (await _client.ReadAsync<List<PoliValko.Catalog.Features.Storefront.ProductAvailabilityDto>>(
+            $"/api/v1/catalog/availability?ids={bundle.Id}")).Single().InStock;
+        (await LiveAsync()).ShouldBeTrue();
+        details.Bundle!.Count.ShouldBe(2);
+        details.BundleSavings.ShouldNotBeNull();
+        details.InStock.ShouldBeTrue();
+        var mixed = Order(bundle.Id, 1, "130.00", UniquePhone()) with { Items = [new(bundle.Id, 1), new(a.Id, 1)] };
+        (await PostOrderAsync(mixed, Guid.NewGuid().ToString())).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var purchase = await PostOrderAsync(Order(bundle.Id, 1, "90.00", UniquePhone()), Guid.NewGuid().ToString());
+        purchase.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var number = (await purchase.ReadAsync<OrderCreatedDto>(HttpStatusCode.Created)).Number;
+        var orderId = await api.WithDbAsync(db => db.Set<Order>().Where(o => o.Number == number).Select(o => o.Id).SingleAsync(Ct));
+        (await _client.ReadAsync<PoliValko.Catalog.Features.Storefront.ProductDetailsDto>(url)).InStock.ShouldBeFalse();
+        (await LiveAsync()).ShouldBeFalse();
+        (await admin.PutAsJsonAsync(route, parts, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await using var scope = api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PoliValkoDbContext>();
+        var reservations = scope.ServiceProvider.GetRequiredService<ICatalogReservations>();
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        await reservations.ConsumeAsync(orderId, Ct);
+        async Task<decimal> Stock(Guid id) => await db.Set<ProductStock>().Where(x => x.ProductId == id).Select(x => x.Quantity).SingleAsync(Ct);
+        (await Stock(a.Id)).ShouldBe(0m);
+        (await Stock(b.Id)).ShouldBe(3m);
+        await reservations.ApplyRefundAsync(orderId, new Dictionary<Guid, int> { [bundle.Id] = 1 }, true, Ct);
+        (await Stock(a.Id)).ShouldBe(2m);
+        (await Stock(b.Id)).ShouldBe(4m);
+        await tx.CommitAsync(Ct);
+    }
 
     [Fact]
     public async Task Separate_recipient_and_comment_are_saved_without_replacing_buyer()

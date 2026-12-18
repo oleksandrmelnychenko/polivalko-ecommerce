@@ -11,6 +11,7 @@ public sealed class PersistedIdentityTests
 {
     private static readonly Dictionary<string, string> MessageTypes = new(StringComparer.Ordinal)
     {
+        ["MetaPurchase"] = "ordering.meta-purchase",
         ["OrderPlaced"] = "ordering.order-placed",
         ["PaymentSucceeded"] = "ordering.payment-succeeded",
         ["OrderPaidAfterCancel"] = "ordering.paid-after-cancel",
@@ -26,6 +27,7 @@ public sealed class PersistedIdentityTests
 
     private static readonly Dictionary<string, string[]> MessageProperties = new(StringComparer.Ordinal)
     {
+        ["MetaPurchase"] = ["Pixel", "BrowserId", "UserAgent", "Number", "At", "Total", "Items"],
         ["OrderPlaced"] = ["OrderId"],
         ["PaymentSucceeded"] = ["OrderId"],
         ["OrderPaidAfterCancel"] = ["OrderId"],

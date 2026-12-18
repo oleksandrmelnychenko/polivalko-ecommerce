@@ -14,7 +14,12 @@ internal sealed class CatalogReservations(PoliValkoDbContext db, TimeProvider ti
         // Stable ordering prevents deadlocks between overlapping, multi-product checkouts.
         var ids = productIds.Distinct().ToArray();
         if (ids.Length == 0) return;
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.product_stock WHERE product_id = ANY({ids}) ORDER BY product_id FOR UPDATE", ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(913702114)", ct);
+        await db.Database.ExecuteSqlAsync($"""
+            SELECT 1 FROM catalog.product_stock WHERE product_id = ANY({ids})
+              OR product_id IN (SELECT part_id FROM catalog.bundle_parts WHERE bundle_id = ANY({ids}))
+            ORDER BY product_id FOR UPDATE
+            """, ct);
     }
 
     public async Task ReserveAsync(Guid orderId, IReadOnlyDictionary<Guid, int> quantities, CancellationToken ct) =>
@@ -27,6 +32,7 @@ internal sealed class CatalogReservations(PoliValkoDbContext db, TimeProvider ti
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Stock reservations require a transaction.");
 
+        quantities = await BundleParts.ExpandAsync(db, quantities, ct);
         var requested = quantities.Where(q => q.Value > 0).OrderBy(q => q.Key).ToList();
         if (requested.Count == 0) return [];
 
@@ -97,10 +103,12 @@ internal sealed class CatalogReservations(PoliValkoDbContext db, TimeProvider ti
             .Where(r => r.OrderId == orderId)
             .ToListAsync(ct);
         var byProduct = existingRows.ToDictionary(r => r.ProductId);
+        await LockAsync(byProduct.Keys.Union(newQuantities.Keys).ToArray(), ct);
+        newQuantities = await BundleParts.ExpandAsync(db, newQuantities, ct,
+            alreadyHeld: existingRows.Where(r => !r.Consumed && !r.Released).ToDictionary(r => r.ProductId, r => r.Quantity));
         var allIds = byProduct.Keys.Union(newQuantities.Keys).Distinct().OrderBy(id => id).ToArray();
         if (allIds.Length == 0) return;
 
-        await LockAsync(allIds, ct);
 
         var sources = await db.Set<ProductStock>()
             .AsNoTracking()
@@ -221,6 +229,7 @@ internal sealed class CatalogReservations(PoliValkoDbContext db, TimeProvider ti
 
     public async Task ApplyRefundAsync(Guid orderId, IReadOnlyDictionary<Guid, int> quantities, bool returnToStock, CancellationToken ct)
     {
+        quantities = await BundleParts.ExpandAsync(db, quantities, ct, refund: true);
         var requestedIds = quantities.Where(q => q.Value > 0).Select(q => q.Key).ToArray();
         if (requestedIds.Length == 0) return;
 

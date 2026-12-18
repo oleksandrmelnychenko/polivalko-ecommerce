@@ -51,12 +51,12 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
                join r in lately on s.Product.Id equals r.ProductId into bought
                from rank in bought.DefaultIfEmpty()
                let p = s.Product
-               let available = p.Stock.Quantity - p.Stock.ReservedQuantity
+               let available = (p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity)
                let purchasable = p.Price.Amount > 0
                    && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
-                   && (p.Stock.AvailabilityMode == ProductAvailabilityModes.ForceInStock
+                   && (!p.IsBundle && p.Stock.AvailabilityMode == ProductAvailabilityModes.ForceInStock
                        || available >= 1
-                       || (p.Stock.AvailabilityMode == ProductAvailabilityModes.Auto && supplierIds.Contains(p.Id)))
+                       || (!p.IsBundle && p.Stock.AvailabilityMode == ProductAvailabilityModes.Auto && supplierIds.Contains(p.Id)))
                let sold = (decimal?)rank.Units
                // Zero sales count as slow movement only for established items with several units available.
                let cover = sold > 0 ? 28m * available / sold :

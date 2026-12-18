@@ -1,3 +1,4 @@
+using PoliValko.Catalog.Contracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -22,8 +23,9 @@ internal static class GetSitemap
             .OrderBy(p => p.Slug)
             .Select(p => new
             {
-                p.Id, p.Slug, p.Price.Amount, p.Stock.AvailabilityMode,
-                Quantity = p.Stock.Quantity - p.Stock.ReservedQuantity,
+                p.Id, p.Slug, p.Price.Amount, AvailabilityMode = p.IsBundle && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                    ? ProductAvailabilityModes.WarehouseOnly : p.Stock.AvailabilityMode,
+                Quantity = (p.IsBundle ? StorefrontProduct.BundleStock(p.Id) : p.Stock.Quantity - p.Stock.ReservedQuantity),
                 Description = p.Images.Any() ? null : p.DescriptionHtml,
                 HasPhoto = p.Images.Any(),
                 Updated = p.UpdatedAt > p.Price.UpdatedAt ? p.UpdatedAt : p.Price.UpdatedAt,

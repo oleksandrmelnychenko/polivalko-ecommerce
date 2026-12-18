@@ -65,6 +65,15 @@ export function ProductBuybox({ product, discount }: { product: ProductDetails; 
         </div>
         <LiveAvailability as="p" productId={product.id} inStock={product.inStock} deliveryNote={product.deliveryNote} className="stock" inClassName="stock--in" outClassName="stock--out" />
         {product.variants.length > 1 && <ProductVariants variants={product.variants} />}
+        {product.bundle && product.bundle.length > 0 && (
+          <section className="bundle-list">
+            <h3>Склад набору</h3>
+            <ul>{product.bundle.map((part, i) => (
+              <li key={i}><span>{part.name}</span><strong>× {part.units}</strong></li>
+            ))}</ul>
+            {product.bundleSavings && <strong>Вигода {formatMoney(product.bundleSavings)}</strong>}
+          </section>
+        )}
         {priced ? <BuyForm product={cartProduct} inStock={buyable} actionsClassName="buybox__actions" aside={tools} /> : tools}
       </div>
     </div>
