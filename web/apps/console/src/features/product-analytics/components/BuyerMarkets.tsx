@@ -1,5 +1,5 @@
 import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput } from '@mantine/core'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { compareSortableValues, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -10,6 +10,7 @@ import { readBusiness } from '../api/businessAnalytics'
 import { dateRange } from '../lib/format'
 import { IconArrowDown, IconArrowsSort, IconArrowUp, IconFileInvoice, IconMap2, IconMapPin, IconMapPinOff, IconReceipt2, IconSearch, IconShoppingBag, IconUsers, IconWallet } from '@tabler/icons-react'
 import { MetricLabel, MetricTile, MetricTrack } from '@/shared/ui/MetricCard'
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { formatValue } from './BusinessForecast'
 import shapes from './ukraineRegions.json'
 import './buyer-markets.css'
@@ -184,8 +185,12 @@ function RegionalMap({ data, metric, regionCode, onRegion }: {
   </>
 }
 
-export function BuyerMarkets() {
-  return <ReportYears report="markets">{(year, years) => <MarketReport year={year} years={years} />}</ReportYears>
+export function BuyerMarkets({ sectionSelect }: { sectionSelect?: ReactNode }) {
+  return (
+    <ReportYears report="markets" fallbackHeader={sectionSelect ? <div className="ba-toolbar">{sectionSelect}</div> : null}>
+      {(year, years) => <MarketReport year={year} years={years} sectionSelect={sectionSelect} />}
+    </ReportYears>
+  )
 }
 
 type PartnerSortKey = 'name' | 'count' | 'returns' | 'amount' | 'lastPurchase'
@@ -208,7 +213,7 @@ function parsePartnerSort(raw: string): { key: PartnerSortKey; dir: 'asc' | 'des
   return { key: key as PartnerSortKey, dir }
 }
 
-function MarketReport({ year, years }: { year: number; years: number[] }) {
+function MarketReport({ year, years, sectionSelect }: { year: number; years: number[]; sectionSelect?: ReactNode }) {
   const location = useLocation()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -292,37 +297,58 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
     }
   }
   return <div className="buyer-markets">
+    <div className="ba-toolbar market-top-toolbar">
+      {sectionSelect}
+      <Select
+        className="market-year-select"
+        size="xs"
+        radius="xl"
+        aria-label="Рік"
+        allowDeselect={false}
+        value={String(year)}
+        data={years.map(v => ({ value: String(v), label: String(v) }))}
+        onChange={val => val && changeParam('year', val)}
+      />
+      <SupplierFilter compact through={year + '-12-31'} />
+      <Select
+        className="market-source-select"
+        size="xs"
+        radius="xl"
+        aria-label="Джерело адреси"
+        allowDeselect={false}
+        value={source}
+        data={Object.entries(sourceNames).map(([value, label]) => ({ value, label }))}
+        onChange={val => val && changeParam('source', val)}
+      />
+      <Select
+        className="market-region-select"
+        size="xs"
+        radius="xl"
+        searchable
+        clearable
+        filter={smartOptionsFilter}
+        aria-label="Регіон карти"
+        placeholder="Уся Україна"
+        nothingFoundMessage="Область не знайдено"
+        disabled={!geography}
+        value={geography?.regions.some(r => r.code === regionCode) ? regionCode : null}
+        data={regionOptions}
+        onChange={val => changeParam('region', val ?? '')}
+      />
+      <SegmentedControl
+        className="market-metric-toggle"
+        size="xs"
+        aria-label="Показник карти"
+        value={metric}
+        onChange={v => changeParam('metric', v)}
+        data={[{ value: 'count', label: 'Кількість продажів' }, { value: 'amount', label: 'Оборот, грн' }]}
+      />
+    </div>
     <section className="pa-card" aria-labelledby="market-map-title">
       <header className="market-header">
         <h2 id="market-map-title"><MetricLabel icon={IconMap2}>Географія продажів</MetricLabel></h2>
-        <label className="market-year">Рік <select aria-label="Рік" value={year} onChange={e => changeParam('year', e.target.value)}>
-          {years.map(value => <option key={value}>{value}</option>)}
-        </select></label>
       </header>
       <div className="market-body">
-        <div className="market-controls">
-          <label>Джерело адреси<select value={source} onChange={e => changeParam('source', e.target.value)}>
-            {Object.entries(sourceNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></label>
-          <Select
-            size="sm"
-            radius="xl"
-            searchable
-            clearable
-            filter={smartOptionsFilter}
-            label="Регіон"
-            aria-label="Регіон карти"
-            placeholder="Уся Україна"
-            nothingFoundMessage="Область не знайдено"
-            disabled={!geography}
-            value={geography?.regions.some(r => r.code === regionCode) ? regionCode : null}
-            data={regionOptions}
-            onChange={val => changeParam('region', val ?? '')}
-            style={{ minWidth: 210 }}
-          />
-          <SegmentedControl aria-label="Показник карти" value={metric} onChange={v => changeParam('metric', v)}
-            data={[{ value: 'count', label: 'Кількість продажів' }, { value: 'amount', label: 'Оборот, грн' }]} />
-        </div>
         {failed ? <div role="alert" className="market-status">{query.problem?.title ?? 'Не вдалося завантажити звіт.'}
           <Button size="xs" variant="default" onClick={query.reload}>Повторити</Button></div>
           : geography ? <RegionalMap key={source + year} data={geography} metric={metric} regionCode={regionCode} onRegion={code => changeParam('region', code)} />

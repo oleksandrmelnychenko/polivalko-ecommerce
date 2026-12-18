@@ -6,8 +6,9 @@ import { readBusiness } from '../api/businessAnalytics'
 
 type Years = { invoices: number[]; markets: number[] }
 
-export function ReportYears({ report, children }: {
+export function ReportYears({ report, fallbackHeader, children }: {
   report: keyof Years
+  fallbackHeader?: ReactNode
   children: (year: number, years: number[]) => ReactNode
 }) {
   const [params] = useSearchParams()
@@ -18,12 +19,12 @@ export function ReportYears({ report, children }: {
   )
   const years = query.data?.[report]
   if (query.status === 'error' || query.status === 'forbidden' || (query.data && !Array.isArray(years))) {
-    return <p role="alert">{query.problem?.title ?? 'Не вдалося завантажити роки продажів.'}{' '}
-      <Button size="xs" variant="default" onClick={query.reload}>Повторити</Button></p>
+    return <>{fallbackHeader}<p role="alert">{query.problem?.title ?? 'Не вдалося завантажити роки продажів.'}{' '}
+      <Button size="xs" variant="default" onClick={query.reload}>Повторити</Button></p></>
   }
-  if (!years) return <p role="status">Завантажуємо роки продажів…</p>
-  if (!years.length) return <p role="status">{report === 'invoices'
-    ? 'Ще немає проведених документів продажу.' : 'Ще немає років із продажами.'}</p>
+  if (!years) return <>{fallbackHeader}<p role="status">Завантажуємо роки продажів…</p></>
+  if (!years.length) return <>{fallbackHeader}<p role="status">{report === 'invoices'
+    ? 'Ще немає проведених документів продажу.' : 'Ще немає років із продажами.'}</p></>
   const requested = Number(params.get('year'))
   const year = years.includes(requested) ? requested : years[0]
   return <>{children(year, years)}</>

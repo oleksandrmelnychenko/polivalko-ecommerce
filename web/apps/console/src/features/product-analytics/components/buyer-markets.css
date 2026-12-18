@@ -1,4 +1,9 @@
-.buyer-markets, .market-body, .market-figure, .ba-market-region { display: grid; gap: 12px; min-width: 0; }
+.buyer-markets, .market-body, .market-figure, .ba-market-region { display: grid; gap: 10px; min-width: 0; }
+.market-top-toolbar .market-year-select { width: 88px; flex: 0 0 auto; }
+.market-top-toolbar .market-year-select input { font-family: var(--font-mono); }
+.market-top-toolbar .market-source-select { width: 220px; flex: 0 1 auto; }
+.market-top-toolbar .market-region-select { width: 175px; flex: 0 1 auto; }
+.market-top-toolbar .market-metric-toggle { margin-inline-start: auto; }
 .buyer-markets .pa-card { min-width: 0; box-shadow: var(--app-card-shadow); }
 .buyer-markets :is(h2, p) { margin: 0; }
 .market-header, .market-header-actions, .market-controls, .market-pages, .market-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

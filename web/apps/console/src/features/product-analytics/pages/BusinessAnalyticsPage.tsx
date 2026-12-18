@@ -463,7 +463,7 @@ export function BusinessAnalyticsPage() {
         data-assortment={assortment || undefined}
       >
         <div className="pa-report">
-          {!(tab === 'yoy' && canViewYoy) && !(tab === 'winter' && canViewAccounting) && (
+          {!(tab === 'yoy' && canViewYoy) && !(tab === 'winter' && canViewAccounting) && !(tab === 'offers' && canViewAccounting) && !(tab === 'markets' && canViewAccounting) && (
           <div className="ba-toolbar">
             {sectionSelect}
             {view && usesReport && (
@@ -598,19 +598,18 @@ export function BusinessAnalyticsPage() {
                 Скинути вибір товару
               </Button>
             )}
-            {canViewAccounting && (['invoices', 'markets', 'offers', 'forecast'].includes(tab) || (usesReport && !view && !query.isFetching)) && (
+            {canViewAccounting && (['invoices', 'forecast'].includes(tab) || (usesReport && !view && !query.isFetching)) && (
               <div className="supplier-filter-row">
                 <SupplierFilter
                   through={
                     tab === 'forecast'
                       ? undefined
-                      : tab === 'invoices' || tab === 'markets'
+                      : tab === 'invoices'
                         ? (params.get('year') || todayKey.slice(0, 4)) + '-12-31'
                         : params.get('to') ?? undefined
                   }
                   compact
                 />
-                {params.has('supplier') && tab === 'offers' && 'Враховано відвантажені позиції цього постачальника.'}
                 {params.has('supplier') && tab === 'invoices' && 'Звірка охоплює повні документи з товарами постачальника.'}
               </div>
             )}
@@ -627,10 +626,10 @@ export function BusinessAnalyticsPage() {
             {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
               ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до облікових документів.</p>)}
             {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales sectionSelect={sectionSelect} /> : <p>Потрібен доступ до обліку.</p>)}
-            {tab === 'offers' && (can(PermissionKeys.Accounting.View) ? <SalesOffers /> : <p>Потрібен доступ до обліку.</p>)}
+            {tab === 'offers' && (can(PermissionKeys.Accounting.View) ? <SalesOffers sectionSelect={sectionSelect} /> : <p>Потрібен доступ до обліку.</p>)}
             {tab === 'forecast' && <TurnoverForecast />}
             {tab === 'markets' && (can(PermissionKeys.Accounting.View)
-              ? <BuyerMarkets /> : <p>Для перегляду географії та продажів покупцям потрібен доступ до обліку.</p>)}
+              ? <BuyerMarkets sectionSelect={sectionSelect} /> : <p>Для перегляду географії та продажів покупцям потрібен доступ до обліку.</p>)}
           </Suspense>
           {!assortment && inlineRunError}
           {!view && usesReport && (
