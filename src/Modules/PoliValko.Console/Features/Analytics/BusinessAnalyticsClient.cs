@@ -169,6 +169,7 @@ internal sealed class BusinessAnalyticsClient(HttpClient http, PoliValko.Orderin
                         if (context.Request.Query["analysis"].Any(value =>
                                 string.Equals(value?.Trim(), "stock-turnover", StringComparison.OrdinalIgnoreCase)
                                 || string.Equals(value?.Trim(), "supplier-stock", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(value?.Trim(), "supplier-delta", StringComparison.OrdinalIgnoreCase)
                                 || string.Equals(value?.Trim(), "customer-recommendations", StringComparison.OrdinalIgnoreCase)
                                 || string.Equals(value?.Trim(), "recommendation-results", StringComparison.OrdinalIgnoreCase)))
                         {

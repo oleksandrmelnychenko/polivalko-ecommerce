@@ -1,3 +1,4 @@
+import { SupplierDeltaExport } from '../components/SupplierDeltaExport'
 import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { DOCUMENTS_PATH, DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Loader, Popover, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
@@ -184,7 +185,7 @@ export function BusinessAnalyticsPage() {
   const canViewYoy = canViewAccounting && can(PermissionKeys.Catalog.ViewProducts)
   const tabItems = [
     { value: 'overview', label: 'Оборот і прибуток' },
-    ...(canViewYoy ? [{ value: 'yoy', label: 'Динаміка рік до року' }] : []),
+    ...(canViewYoy ? [{ value: 'yoy', label: 'Динаміка рік до року' }, { value: 'supplier-delta', label: 'Постачальники · Excel' }] : []),
     ...(canViewAccounting ? [{ value: 'invoices', label: 'Звірка документів' }] : []),
     ...(canViewAccounting ? [{ value: 'markets', label: 'Покупці й географія' }] : []),
     ...(canViewAccounting
@@ -197,7 +198,7 @@ export function BusinessAnalyticsPage() {
     { value: 'forecast', label: 'Прогноз обороту' },
     { value: 'demand', label: 'Попит і закупівлі' },
   ]
-  const usesSnapshot = !['invoices', 'forecast', 'markets', 'winter', 'offers'].includes(tab)
+  const usesSnapshot = !['invoices', 'forecast', 'markets', 'winter', 'offers', 'supplier-delta'].includes(tab)
   const usesReport = usesSnapshot && tab !== 'yoy'
   const period = new URLSearchParams()
   const sharedReportKeys =
@@ -463,7 +464,7 @@ export function BusinessAnalyticsPage() {
         data-assortment={assortment || undefined}
       >
         <div className="pa-report">
-          {!(tab === 'yoy' && canViewYoy) && !(tab === 'winter' && canViewAccounting) && !(tab === 'offers' && canViewAccounting) && !(tab === 'markets' && canViewAccounting) && (
+          {!(['yoy', 'supplier-delta'].includes(tab) && canViewYoy) && !(tab === 'winter' && canViewAccounting) && !(tab === 'offers' && canViewAccounting) && !(tab === 'markets' && canViewAccounting) && (
           <div className="ba-toolbar">
             {sectionSelect}
             {view && usesReport && (
@@ -617,6 +618,9 @@ export function BusinessAnalyticsPage() {
           )}
           {assortment && inlineRunError}
           <Suspense fallback={tabFallback}>
+            {tab === 'supplier-delta' && (canViewYoy
+              ? <SupplierDeltaExport sectionSelect={sectionSelect} today={todayKey} />
+              : <p>Для експорту потрібен доступ до обліку й каталогу товарів.</p>)}
             {tab === 'yoy' &&
               (canViewYoy ? (
                 <YoyDynamicsTab refreshNonce={snapshotEpoch} sectionSelect={sectionSelect} />

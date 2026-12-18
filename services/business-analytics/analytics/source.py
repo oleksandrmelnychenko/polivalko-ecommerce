@@ -480,7 +480,7 @@ FROM accounting.warehouse_stock w LEFT JOIN catalog.product_stock s
 # therefore rebuilt from quantities alone: opening stock plus every change dated up to that day.
 # The rebuilt ledger is trusted only if it ends at the current stock. Otherwise the stored balances
 # decide, as before: a day counts as the start of an outage only if every balance that day was zero.
-OUTAGES = """
+STOCK_MOVEMENTS = """
 WITH movements AS (
  SELECT d.native_org_id AS org,COALESCE(m.store_id,d.native_store_id) AS store,m.product_id AS product,d.day,
         m.resulting_quantity AS balance,m.delta AS change
@@ -491,7 +491,9 @@ WITH movements AS (
  UNION ALL SELECT org_id,store_id,product_id,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,balance,quantity
  FROM accounting.order_returns
  UNION ALL SELECT org_id,store_id,product_id,day,quantity,quantity FROM accounting.stock_openings
-), daily AS (
+)
+"""
+OUTAGES = STOCK_MOVEMENTS + """, daily AS (
  SELECT org,store,product,day,min(balance) AS minimum,max(balance) AS maximum,sum(change) AS change
  FROM movements GROUP BY org,store,product,day
 ), ledger AS (

@@ -644,6 +644,13 @@ def dispatch(env):
     if route[1] == "/documents" and "analysis" in q:
         analysis = q["analysis"]
         refresh = _parse_refresh(q)
+        if analysis == "supplier-delta":
+            from .supplier_delta import export
+
+            snapshot = service.current(models=False, force=False)
+            if not snapshot:
+                return 503, {"title": service.status.get("error") or "Триває завантаження облікових даних"}
+            return 200, export(snapshot, q)
         if analysis == "suppliers":
             if set(q) - {"analysis", "refresh", "to"}:
                 raise ValueError("Перевірте параметри списку постачальників")
