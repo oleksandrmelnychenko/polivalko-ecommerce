@@ -22272,6 +22272,7 @@ export interface operations {
                 registerId?: string;
                 day?: string;
                 includeCheckbox?: boolean;
+                orgIds?: string[];
             };
             header?: never;
             path?: never;

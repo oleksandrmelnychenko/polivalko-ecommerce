@@ -51,6 +51,7 @@ import {
   formatPosMoney,
   printCashOperationSlip,
   printXReportReceipt,
+  reportCashAdjustment,
   safeHttpUrl,
 } from './posPrint'
 import { toPosMoney } from './posNumberInput'
@@ -73,76 +74,6 @@ type PosShiftAndCashModalProps = {
 const ALL_ORGS_VALUE = '__all__'
 const CASH_IN_PRESETS = ['Готівка на решту', 'Поповнення з сейфа', 'Додали готівку в касу']
 const CASH_OUT_PRESETS = ['Забрали готівку в сейф', 'Передали власнику', 'Внесення готівки до банку', 'Дрібні витрати магазину']
-
-function roundMoney(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100
-}
-
-function mergeXReports(reports: PosXReport[], dayVal: string): PosXReport | null {
-  if (reports.length === 0) return null
-  const first = reports[0]
-  const sum = (pick: (r: PosXReport) => number) => roundMoney(reports.reduce((acc, r) => acc + pick(r), 0))
-  const sumInt = (pick: (r: PosXReport) => number) => reports.reduce((acc, r) => acc + pick(r), 0)
-
-  const seenOps = new Set<string>()
-  const cashOperations: PosCashOperation[] = []
-  for (const r of reports) {
-    for (const op of r.cashOperations) {
-      if (!seenOps.has(op.id)) {
-        seenOps.add(op.id)
-        cashOperations.push(op)
-      }
-    }
-  }
-  cashOperations.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.id.localeCompare(a.id))
-
-  return {
-    shiftId: null,
-    scopeLabel: dayVal ? first.scopeLabel : 'Поточна зміна / сьогодні (усі ФОПи)',
-    generatedAt: first.generatedAt,
-    periodFrom: null,
-    periodTo: first.periodTo,
-    orgId: first.orgId,
-    organization: `Усі ФОПи (${reports.length})`,
-    organizationTaxId: null,
-    storeId: first.storeId,
-    store: first.store,
-    registerId: null,
-    registerLabel: null,
-    openingCash: sum((r) => r.openingCash),
-    salesCount: sumInt((r) => r.salesCount),
-    salesGross: sum((r) => r.salesGross),
-    discountsTotal: sum((r) => r.discountsTotal),
-    salesTotal: sum((r) => r.salesTotal),
-    salesCash: sum((r) => r.salesCash),
-    salesCard: sum((r) => r.salesCard),
-    salesDebt: sum((r) => r.salesDebt),
-    salesCertificate: sum((r) => r.salesCertificate),
-    returnsCount: sumInt((r) => r.returnsCount),
-    returnsTotal: sum((r) => r.returnsTotal),
-    returnsCash: sum((r) => r.returnsCash),
-    returnsCard: sum((r) => r.returnsCard),
-    debtRepaymentsCount: sumInt((r) => r.debtRepaymentsCount),
-    debtRepaymentsTotal: sum((r) => r.debtRepaymentsTotal),
-    debtRepaymentsCash: sum((r) => r.debtRepaymentsCash),
-    debtRepaymentsCard: sum((r) => r.debtRepaymentsCard),
-    certificateSalesCount: sumInt((r) => r.certificateSalesCount),
-    certificateSalesTotal: sum((r) => r.certificateSalesTotal),
-    certificateSalesCash: sum((r) => r.certificateSalesCash),
-    certificateSalesCard: sum((r) => r.certificateSalesCard),
-    cashInCount: sumInt((r) => r.cashInCount),
-    cashInTotal: sum((r) => r.cashInTotal),
-    cashOutCount: sumInt((r) => r.cashOutCount),
-    cashOutTotal: sum((r) => r.cashOutTotal),
-    netCashReceipts: sum((r) => r.netCashReceipts),
-    netCardReceipts: sum((r) => r.netCardReceipts),
-    expectedCashInDrawer: sum((r) => r.expectedCashInDrawer),
-    cashOperations,
-    checkboxReportText: null,
-    checkboxReportSerial: null,
-    checkboxReportError: null,
-  }
-}
 
 export function PosShiftAndCashModal({
   opened,
@@ -196,7 +127,6 @@ export function PosShiftAndCashModal({
   const [xReport, setXReport] = useState<PosXReport | null>(null)
   const [xDay, setXDay] = useState('')
   const [xLoading, setXLoading] = useState(false)
-  const [xAllOrgsWarning, setXAllOrgsWarning] = useState('')
 
   // Cash In/Out tab
   const [cashOpKind, setCashOpKind] = useState<'cash_in' | 'cash_out'>('cash_out')
@@ -255,11 +185,6 @@ export function PosShiftAndCashModal({
       .sort((a, b) => a.label.localeCompare(b.label, 'uk'))
   }, [extraOrgs, allRegisters, register, liveReportOrgId, liveReportOrgTitle])
 
-  const orgOptionsRef = useRef(orgOptions)
-  useEffect(() => {
-    orgOptionsRef.current = orgOptions
-  }, [orgOptions])
-
   const orgIdsKey = useMemo(() => orgOptions.map((o) => o.value).join(','), [orgOptions])
 
   const selectOrgOptions = useMemo(() => {
@@ -268,60 +193,6 @@ export function PosShiftAndCashModal({
     }
     return orgOptions
   }, [tab, orgOptions])
-
-  const loadAllOrgsXReport = useCallback(
-    async (dayVal: string) => {
-      const currentOrgs = orgOptionsRef.current
-      if (currentOrgs.length === 0) return
-      xAbortRef.current?.abort()
-      const controller = new AbortController()
-      xAbortRef.current = controller
-      const seq = ++xReportSeqRef.current
-      setXLoading(true)
-      setXAllOrgsWarning('')
-      try {
-        const settled = await Promise.allSettled(
-          currentOrgs.map((opt) =>
-            getPosXReport(
-              {
-                orgId: opt.value,
-                storeId,
-                registerId: findRegisterForOrg(opt.value)?.id ?? null,
-                day: dayVal || null,
-                includeCheckbox: false,
-              },
-              controller.signal,
-            ),
-          ),
-        )
-        if (controller.signal.aborted || seq !== xReportSeqRef.current) return
-        const valid: PosXReport[] = []
-        const failedLabels: string[] = []
-        settled.forEach((entry, idx) => {
-          const label = currentOrgs[idx]?.label ?? 'ФОП'
-          if (entry.status === 'fulfilled' && entry.value.data != null) {
-            valid.push(entry.value.data)
-          } else {
-            failedLabels.push(label)
-          }
-        })
-        const merged = mergeXReports(valid, dayVal)
-        if (merged) {
-          setXReport(merged)
-          if (failedLabels.length > 0) {
-            setXAllOrgsWarning(`Частковий звіт: не вдалося завантажити дані для ${failedLabels.join(', ')}.`)
-          }
-        } else {
-          setXReport(null)
-          notifyError('Не вдалося завантажити зведений звіт за ФОПами.')
-        }
-      } finally {
-        if (xAbortRef.current === controller) xAbortRef.current = null
-        if (seq === xReportSeqRef.current) setXLoading(false)
-      }
-    },
-    [storeId, findRegisterForOrg],
-  )
 
   useEffect(() => {
     xModeRef.current = { xAllOrgs, xDay }
@@ -379,7 +250,6 @@ export function PosShiftAndCashModal({
       setTab(initialTab)
       setSelectedOrgId(preferredSingleOrgId)
       setXAllOrgs(defaultAll)
-      setXAllOrgsWarning('')
       setOrgsLoaded(false)
       setState(null)
       setJustClosedShift(null)
@@ -387,7 +257,8 @@ export function PosShiftAndCashModal({
       setCashOpError('')
       setCashOpCounterparty(null)
       setXDay('')
-      if (defaultAll) setXReport(null)
+      setXReport(null)
+      setXLoading(false)
     }
   }
 
@@ -414,19 +285,6 @@ export function PosShiftAndCashModal({
       stateAbortRef.current?.abort()
     }
   }, [opened, loadState])
-
-  useEffect(() => {
-    if (!opened || !orgsLoaded || !xAllOrgs) return
-    if (orgOptionsRef.current.length <= 1) {
-      const timer = window.setTimeout(() => setXAllOrgs(false), 0)
-      return () => window.clearTimeout(timer)
-    }
-    const timer = window.setTimeout(() => void loadAllOrgsXReport(xDay), 0)
-    return () => {
-      window.clearTimeout(timer)
-      xAbortRef.current?.abort()
-    }
-  }, [opened, orgsLoaded, xAllOrgs, orgIdsKey, xDay, loadAllOrgsXReport])
 
   const openingCashNum = toPosMoney(openingCash)
   const closingCashNum = toPosMoney(closingCash)
@@ -500,29 +358,24 @@ export function PosShiftAndCashModal({
   }
 
   const handleLoadXReport = useCallback(
-    async (includeCheckbox: boolean, overrideDay?: string, overrideOrgId?: string | null) => {
-      const dayVal = overrideDay !== undefined ? overrideDay : xDay
-      if (overrideOrgId === ALL_ORGS_VALUE || (overrideOrgId === undefined && xAllOrgs)) {
-        await loadAllOrgsXReport(dayVal)
-        return
-      }
-      const targetOrgId = overrideOrgId !== undefined ? overrideOrgId : activeOrgId
-      if (!targetOrgId) return
-      const targetReg = findRegisterForOrg(targetOrgId)
+    async (includeCheckbox: boolean) => {
+      const orgIds = xAllOrgs && orgIdsKey ? orgIdsKey.split(',') : undefined
+      const targetOrgId = xAllOrgs ? orgIds?.[0] : activeOrgId
+      if (!targetOrgId || !isSuperuser) return
       xAbortRef.current?.abort()
       const controller = new AbortController()
       xAbortRef.current = controller
       const seq = ++xReportSeqRef.current
       setXLoading(true)
-      setXAllOrgsWarning('')
       try {
         const res = await getPosXReport(
           {
             orgId: targetOrgId,
             storeId,
-            registerId: targetReg?.id ?? null,
-            day: dayVal || null,
-            includeCheckbox,
+            orgIds,
+            registerId: xAllOrgs ? null : activeRegisterId,
+            day: xDay || null,
+            includeCheckbox: !xAllOrgs && includeCheckbox,
           },
           controller.signal,
         )
@@ -546,14 +399,32 @@ export function PosShiftAndCashModal({
         if (seq === xReportSeqRef.current) setXLoading(false)
       }
     },
-    [activeOrgId, storeId, xDay, xAllOrgs, findRegisterForOrg, loadAllOrgsXReport],
+    [activeOrgId, activeRegisterId, storeId, xDay, xAllOrgs, orgIdsKey, isSuperuser],
   )
 
+  useEffect(() => {
+    if (!opened || tab !== 'xreport' || !orgsLoaded || !isSuperuser) return
+    const timer = window.setTimeout(() => {
+      if (xAllOrgs && !orgIdsKey.includes(',')) {
+        setXAllOrgs(false)
+        return
+      }
+      if (xAllOrgs || xDay) {
+        setXReport(null)
+        void handleLoadXReport(false)
+      }
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      xAbortRef.current?.abort()
+    }
+  }, [opened, tab, orgsLoaded, isSuperuser, xAllOrgs, orgIdsKey, xDay, handleLoadXReport])
+
   const handleOrgChange = (nextVal: string | null) => {
-    if (!nextVal) return
+    if (!nextVal || nextVal === (xAllOrgs ? ALL_ORGS_VALUE : activeOrgId)) return
     xAbortRef.current?.abort()
+    setXLoading(false)
     xReportSeqRef.current++
-    setXAllOrgsWarning('')
     setError('')
     setJustClosedShift(null)
     setLastCashOp(null)
@@ -574,20 +445,17 @@ export function PosShiftAndCashModal({
     setXAllOrgs(false)
     setSelectedOrgId(nextVal)
     setXReport(null)
-    if (xDay) {
-      void handleLoadXReport(false, xDay, nextVal)
-    }
   }
 
   const handleTabChange = (nextTab: ShiftModalTab) => {
     setTab(nextTab)
-    if (nextTab !== 'xreport' && xAllOrgs) {
+    if (nextTab !== 'xreport') {
+      setXLoading(false)
       xAbortRef.current?.abort()
       xReportSeqRef.current++
       xModeRef.current = { xAllOrgs: false, xDay: '' }
       setXAllOrgs(false)
       setXDay('')
-      setXAllOrgsWarning('')
       setXReport(scopedState?.liveReport ?? null)
     }
   }
@@ -662,6 +530,7 @@ export function PosShiftAndCashModal({
 
   const liveReport = isSuperuser ? scopedState?.liveReport ?? null : null
   const report = xAllOrgs || xDay ? xReport : (xReport ?? liveReport)
+  const cashAdjustment = report ? reportCashAdjustment(report) : 0
   const currentShift = scopedState?.currentShift ?? null
   const liveDiff = currentShift && liveReport
     ? Math.round((closingCashNum - liveReport.expectedCashInDrawer) * 100) / 100
@@ -973,15 +842,13 @@ export function PosShiftAndCashModal({
               <Group gap="xs" align="flex-end">
                 <AppDateInput
                   size="xs"
-                  label="Звіт за інший день (не обрано — поточна зміна)"
+                  label={xAllOrgs ? 'Звіт за інший день (не обрано — спільний період)' : 'Звіт за інший день (не обрано — поточна зміна)'}
                   value={xDay}
                   onChange={(next) => {
+                    if (xDay === next) return
                     xModeRef.current = { xAllOrgs, xDay: next }
                     setXDay(next)
-                    if (!xAllOrgs) {
-                      setXReport(null)
-                      void handleLoadXReport(false, next)
-                    }
+                    setXReport(null)
                   }}
                 />
                 {xDay ? (
@@ -991,13 +858,10 @@ export function PosShiftAndCashModal({
                     onClick={() => {
                       xModeRef.current = { xAllOrgs, xDay: '' }
                       setXDay('')
-                      if (!xAllOrgs) {
-                        setXReport(null)
-                        void handleLoadXReport(false, '')
-                      }
+                      setXReport(null)
                     }}
                   >
-                    Поточна зміна
+                    {xAllOrgs ? 'Спільний період' : 'Поточна зміна'}
                   </Button>
                 ) : null}
               </Group>
@@ -1023,12 +887,6 @@ export function PosShiftAndCashModal({
               </Group>
             </Group>
 
-            {xAllOrgs && xAllOrgsWarning ? (
-              <Alert color="orange" variant="light" p="xs">
-                <Text size="xs">{xAllOrgsWarning}</Text>
-              </Alert>
-            ) : null}
-
             {report ? (
               <div className="pos-x-report-sheet">
                 <div className="pos-x-report-head">
@@ -1041,7 +899,7 @@ export function PosShiftAndCashModal({
 
                 <div className="pos-x-kpi-grid">
                   <div className="pos-x-kpi">
-                    <span>Готівкою за зміну</span>
+                    <span>{xDay ? 'Готівкою за день' : xAllOrgs ? 'Готівкою за період' : 'Готівкою за зміну'}</span>
                     <strong>{formatPosMoney(report.netCashReceipts)} ₴</strong>
                   </div>
                   <div className="pos-x-kpi">
@@ -1061,7 +919,7 @@ export function PosShiftAndCashModal({
                 <div className="pos-x-table">
                   <div className="pos-x-row is-head"><span>Операція</span><span>Готівка</span><span>Картка</span><span>Разом</span></div>
                   <div className="pos-x-row">
-                    <span>Готівка на початку зміни</span>
+                    <span>{xDay ? 'Готівка на початок дня' : xAllOrgs ? 'Готівка на початок періоду' : 'Готівка на початку зміни'}</span>
                     <strong>{formatPosMoney(report.openingCash)} ₴</strong>
                     <span>—</span>
                     <strong>{formatPosMoney(report.openingCash)} ₴</strong>
@@ -1126,6 +984,14 @@ export function PosShiftAndCashModal({
                     <span>—</span>
                     <strong>−{formatPosMoney(report.cashOutTotal)} ₴</strong>
                   </div>
+                  {cashAdjustment !== 0 ? (
+                    <div className="pos-x-row">
+                      <span>Коригування при відкритті зміни</span>
+                      <span>{formatPosMoney(cashAdjustment)} ₴</span>
+                      <span>—</span>
+                      <strong>{formatPosMoney(cashAdjustment)} ₴</strong>
+                    </div>
+                  ) : null}
                   <div className="pos-x-row is-total">
                     <span>ПІДСУМОК КАСИ</span>
                     <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>

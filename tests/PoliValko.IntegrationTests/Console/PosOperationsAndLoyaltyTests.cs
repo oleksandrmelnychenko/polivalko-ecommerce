@@ -615,6 +615,112 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Pos_reports_carry_overnight_cash_and_use_one_window_for_all_organizations()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var org = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var store = Guid.NewGuid();
+        var shift = Guid.NewGuid();
+        var orgKey = $"x1-{suffix}";
+        var secondKey = $"x2-{suffix}";
+        var storeKey = $"xs-{suffix}";
+        var opened = new DateTimeOffset(2026, 1, 9, 9, 52, 0, TimeSpan.Zero);
+        var url = $"{PosRoot}/x-report?orgId={org}&storeId={store}";
+        var all = $"{url}&orgIds={org}&orgIds={second}&orgIds={second}";
+
+        try
+        {
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.references (id, source_account, kind, source_id, title) VALUES
+                        ({org}, 'valko-dntrade', 'organization', {orgKey}, {orgKey}),
+                        ({second}, 'valko-dntrade', 'organization', {secondKey}, {secondKey}),
+                        ({store}, 'valko-dntrade', 'store', {storeKey}, {storeKey});
+                    INSERT INTO accounting.pos_shifts (id, org_id, store_id, status, opened_at, opened_by, opening_cash)
+                        VALUES ({shift}, {org}, {store}, 'open', {opened}, 'test', 15075.34);
+                    """, Ct);
+                async Task InsertAsync(string key, string type, string kind, string stamp, decimal amount, string payment = "cash")
+                {
+                    var data = $$"""{"date":"{{stamp}}","payment_type":"{{payment}}"}""";
+                    var id = Guid.NewGuid();
+                    var number = id.ToString("N")[..12];
+                    var day = DateOnly.ParseExact(stamp[..10], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                    await db.Database.ExecuteSqlAsync($"""
+                        INSERT INTO accounting.documents (id, source_account, source_id, entity_type, kind, number,
+                            day, status, organization_id, organization, store_ids, currency, total, details)
+                        VALUES ({id}, 'valko-dntrade', {number}, {type}, {kind}, {number}, {day}, 'active',
+                            {key}, {key}, ARRAY[{storeKey}], 'UAH', {amount}, {data}::jsonb)
+                        """, Ct);
+                }
+                await InsertAsync(orgKey, "receipt", "cash", "2026-01-09 11:51:59", 1685m);
+                await InsertAsync(orgKey, "receipt", "cash", "2026-01-09 11:52:00", 18095m);
+                await InsertAsync(orgKey, "cashOrder", "correct", "2026-01-09 23:59:59", 16305m);
+                await InsertAsync(orgKey, "receipt", "cash", "2026-01-10 00:00:00", 1890m);
+                await InsertAsync(orgKey, "cashOrder", "correct", "2026-01-10 12:00:00", 6195m);
+                await InsertAsync(secondKey, "receipt", "cash", "2026-01-09 10:00:00", 50m, "cashless");
+                await InsertAsync(secondKey, "receipt", "cash", "2026-01-10 16:09:00", 14875m, "cashless");
+                return 0;
+            });
+
+            var firstDay = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-09");
+            firstDay.SalesCash.ShouldBe(19780m);
+            firstDay.ExpectedCashInDrawer.ShouldBe(16865.34m);
+            var nextDay = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-10");
+            nextDay.OpeningCash.ShouldBe(firstDay.ExpectedCashInDrawer);
+            nextDay.NetCashReceipts.ShouldBe(1890m);
+            nextDay.CashOutTotal.ShouldBe(6195m);
+            nextDay.ExpectedCashInDrawer.ShouldBe(12560.34m);
+            var quietDay = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-11");
+            quietDay.SalesCount.ShouldBe(0);
+            quietDay.OpeningCash.ShouldBe(nextDay.ExpectedCashInDrawer);
+            quietDay.ExpectedCashInDrawer.ShouldBe(quietDay.OpeningCash);
+
+            var combined = await admin.ReadAsync<PosXReportDto>(all);
+            combined.PeriodFrom.ShouldBe(opened);
+            combined.SalesCount.ShouldBe(3);
+            combined.SalesCard.ShouldBe(14875m);
+            combined.SalesCash.ShouldBe(19985m);
+            combined.OpeningCash.ShouldBe(15075.34m);
+            combined.ExpectedCashInDrawer.ShouldBe(12560.34m);
+            var combinedDay = await admin.ReadAsync<PosXReportDto>($"{all}&day=2026-01-10");
+            combinedDay.SalesCount.ShouldBe(2);
+            combinedDay.SalesCard.ShouldBe(14875m);
+            combinedDay.OpeningCash.ShouldBe(nextDay.OpeningCash);
+            combinedDay.ExpectedCashInDrawer.ShouldBe(nextDay.ExpectedCashInDrawer);
+            await api.WithDbAsync(async db =>
+            {
+                var closed = opened.AddDays(2);
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE accounting.pos_shifts SET status = 'closed', closed_at = {closed} WHERE id = {shift}", Ct);
+                return 0;
+            });
+            var afterClose = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-12");
+            afterClose.OpeningCash.ShouldBe(0m);
+            var historical = await admin.ReadAsync<PosXReportDto>($"{url}&day=2026-01-10");
+            historical.OpeningCash.ShouldBe(16865.34m);
+            historical.ExpectedCashInDrawer.ShouldBe(12560.34m);
+
+            using var invalid = await admin.GetAsync($"{all}&includeCheckbox=true", Ct);
+            invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+        finally
+        {
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    DELETE FROM accounting.documents WHERE organization_id IN ({orgKey}, {secondKey});
+                    DELETE FROM accounting.pos_shifts WHERE id = {shift};
+                    DELETE FROM accounting.references WHERE id IN ({org}, {second}, {store});
+                    """, Ct);
+                return 0;
+            });
+        }
+    }
+
+    [Fact]
     public async Task Pos_open_shift_live_x_report_includes_dntrade_operations_after_shift_open_only()
     {
         using var admin = await Staff.AdminAsync(api);

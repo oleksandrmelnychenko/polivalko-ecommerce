@@ -374,11 +374,18 @@ export async function printDebtRepaymentReceipt(repayment: PosDebtRepayment, wid
   printHtmlDocument(wrapThermalDocument(repayment.number, width, body))
 }
 
+// A shift opened within a calendar period resets the drawer, not the sales totals.
+export function reportCashAdjustment(report: PosXReport): number {
+  const movement = report.netCashReceipts + report.cashInTotal - report.cashOutTotal
+  return Math.round((report.expectedCashInDrawer - report.openingCash - movement) * 100) / 100
+}
+
 export function printXReportReceipt(
   report: PosXReport,
   width: ThermalWidth,
   closedShift?: PosStoreShift | null,
 ): void {
+  const adjustment = reportCashAdjustment(report)
   const isZ = Boolean(closedShift && closedShift.status === 'closed')
   const title = isZ ? 'ПІДСУМОК ЗАКРИТТЯ ЗМІНИ' : 'ПРОМІЖНИЙ ЗВІТ КАСИ'
 
@@ -445,6 +452,7 @@ export function printXReportReceipt(
     <div class="sep"></div>
     <div class="row bold"><span>Разом карткою</span><span>${escapeHtml(formatPosMoney(report.netCardReceipts))} ₴</span></div>
     <div class="row bold"><span>Оборот готівкою</span><span>${escapeHtml(formatPosMoney(report.netCashReceipts))} ₴</span></div>
+    ${adjustment !== 0 ? `<div class="row"><span>Коригування при відкритті зміни</span><span>${escapeHtml(formatPosMoney(adjustment))} ₴</span></div>` : ''}
     <div class="total"><span>МАЄ БУТИ В КАСІ</span><span>${escapeHtml(formatPosMoney(report.expectedCashInDrawer))} ₴</span></div>
     ${closeSection}
     ${checkboxBlock}

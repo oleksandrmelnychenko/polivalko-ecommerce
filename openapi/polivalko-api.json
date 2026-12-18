@@ -13857,6 +13857,17 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "orgIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
           }
         ],
         "responses": {

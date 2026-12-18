@@ -522,6 +522,7 @@ export async function getPosXReport(
     storeId?: string | null
     registerId?: string | null
     day?: string | null
+    orgIds?: string[]
     includeCheckbox?: boolean
   },
   signal?: AbortSignal,
@@ -530,6 +531,7 @@ export async function getPosXReport(
   if (paramsInput.storeId) params.set('storeId', paramsInput.storeId)
   if (paramsInput.registerId) params.set('registerId', paramsInput.registerId)
   if (paramsInput.day) params.set('day', paramsInput.day)
+  for (const id of paramsInput.orgIds ?? []) params.append('orgIds', id)
   if (paramsInput.includeCheckbox) params.set('includeCheckbox', 'true')
   return parseResult(await apiFetch(`/api/v1/console/pos/x-report?${params.toString()}`, { cache: 'no-store', signal }))
 }

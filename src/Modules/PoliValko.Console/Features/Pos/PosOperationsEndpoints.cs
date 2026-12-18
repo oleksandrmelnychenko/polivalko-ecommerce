@@ -571,18 +571,24 @@ internal static class PosOperationsEndpoints
         Guid? registerId = null,
         DateOnly? day = null,
         bool includeCheckbox = false,
+        Guid[]? orgIds = null,
         CancellationToken ct = default)
     {
         if (orgId == Guid.Empty)
             return PosEndpoints.ValidationError("orgId", "Оберіть організацію (ФОП).");
 
+        var combined = orgIds is { Length: > 0 };
+        if (combined && (includeCheckbox || registerId is not null || orgIds!.Contains(Guid.Empty)))
+            return PosEndpoints.ValidationError("orgIds", "Для зведеного звіту оберіть організації без окремої каси та фіскального звіту.");
+
         ShiftRawRow? openShift = null;
-        if (day is null)
+        if (!combined && day is null)
         {
             openShift = await FindOpenShiftRawAsync(db, orgId, storeId, registerId, ct);
         }
 
-        var report = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day, includeCheckbox, ct);
+        var report = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day, includeCheckbox, ct,
+            combinedOrgIds: combined ? orgIds!.Append(orgId).Distinct().ToArray() : null);
         return Results.Ok(report);
     }
 
@@ -1070,6 +1076,78 @@ internal static class PosOperationsEndpoints
             orgAccounts);
     }
 
+    private sealed record CashBasis(decimal OpeningCash, decimal CashBeforeMovements);
+
+    // Keep turnover for the entire period. Each new shift starts from the cashier's
+    // opening count, so cash already included in that count must not be added again.
+    private static Task<CashBasis> LoadCashBasisAsync(
+        PoliValkoDbContext db, Guid[] orgIds, Guid? storeId,
+        DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
+        db.Database.SqlQuery<CashBasis>($"""
+            WITH anchors AS (
+                SELECT DISTINCT ON (org_id, store_id, register_id, at_start)
+                    id, org_id, store_id, register_id, opened_at, opening_cash,
+                    opened_at <= {from} AS at_start
+                FROM accounting.pos_shifts
+                WHERE org_id = ANY({orgIds})
+                  AND ({storeId}::uuid IS NULL OR store_id = {storeId}::uuid)
+                  AND opened_at < {until} AND (closed_at IS NULL OR closed_at > {from})
+                ORDER BY org_id, store_id, register_id, at_start, opened_at DESC, id DESC
+            ), bounds AS (
+                SELECT least(min(opened_at), {from}) AS lo, greatest(max(opened_at), {from}) AS hi
+                FROM anchors
+                HAVING bool_or(opened_at <> {from})
+            ), movements AS (
+                SELECT org_id, store_id, register_id, shift_id, occurred_at AS at_time,
+                       CASE WHEN doc_kind = 'return' THEN -cash_amount ELSE cash_amount END AS amount
+                FROM accounting.pos_sales_view, bounds
+                WHERE channel = 'pos' AND is_uah AND org_id = ANY({orgIds})
+                  AND day BETWEEN (lo AT TIME ZONE 'Europe/Kyiv')::date AND (hi AT TIME ZONE 'Europe/Kyiv')::date
+                  AND occurred_at >= lo AND occurred_at < hi
+                UNION ALL
+                SELECT org_id, store_id, register_id, shift_id, created_at, cash_amount
+                FROM accounting.pos_debt_repayments, bounds
+                WHERE org_id = ANY({orgIds}) AND created_at >= lo AND created_at < hi
+                UNION ALL
+                SELECT org_id, store_id, register_id, shift_id, created_at, cash_amount
+                FROM accounting.gift_certificates, bounds
+                WHERE status <> 'cancelled' AND org_id = ANY({orgIds}) AND created_at >= lo AND created_at < hi
+                UNION ALL
+                SELECT org_id, store_id, register_id, shift_id, created_at,
+                       CASE WHEN kind = 'cash_in' THEN amount ELSE -amount END
+                FROM accounting.pos_cash_ledger, bounds
+                WHERE org_id = ANY({orgIds}) AND created_at >= lo AND created_at < hi
+                  AND day BETWEEN (lo AT TIME ZONE 'Europe/Kyiv')::date AND (hi AT TIME ZONE 'Europe/Kyiv')::date
+            ), adjustments AS (
+                -- A synced order without a register or store belongs to the report once,
+                -- even if several drawers match it.
+                SELECT a.id, sum(CASE WHEN a.at_start THEN m.amount ELSE -m.amount END) AS delta
+                FROM movements m
+                CROSS JOIN LATERAL (
+                    SELECT id, at_start
+                    FROM anchors a
+                    WHERE a.org_id = m.org_id
+                      AND (m.store_id IS NULL OR m.store_id = a.store_id)
+                      AND (m.register_id IS NULL OR m.register_id = a.register_id OR m.shift_id = a.id)
+                      AND ((a.at_start AND m.at_time >= a.opened_at AND m.at_time < {from}
+                              AND (m.shift_id IS NULL OR m.shift_id = a.id))
+                        OR (NOT a.at_start AND m.at_time >= {from} AND m.at_time < a.opened_at))
+                    ORDER BY a.opened_at DESC, a.id
+                    LIMIT 1
+                ) a
+                GROUP BY a.id
+            ), drawers AS (
+                SELECT org_id, store_id, register_id,
+                       max(opening_cash + coalesce(delta, 0)) FILTER (WHERE at_start) AS carried,
+                       max(opening_cash + coalesce(delta, 0)) FILTER (WHERE NOT at_start) AS reset_cash
+                FROM anchors LEFT JOIN adjustments USING (id)
+                GROUP BY org_id, store_id, register_id
+            )
+            SELECT coalesce(sum(carried), 0) AS opening_cash,
+                   coalesce(sum(coalesce(reset_cash, carried)), 0) AS cash_before_movements
+            FROM drawers
+            """).SingleAsync(ct);
+
     private static async Task<PosXReportDto> BuildXReportAsync(
         PoliValkoDbContext db,
         IFiscalPosService fiscalPos,
@@ -1081,19 +1159,46 @@ internal static class PosOperationsEndpoints
         DateOnly? day,
         bool includeCheckbox,
         CancellationToken ct,
-        IReadOnlyList<PosRegisterInfo>? preloadedRegisters = null)
+        IReadOnlyList<PosRegisterInfo>? preloadedRegisters = null,
+        Guid[]? combinedOrgIds = null)
     {
         var now = time.GetUtcNow();
-        var today = day ?? PosEndpoints.KyivToday(time);
-
+        var today = day ?? DateOnly.FromDateTime(PosEndpoints.ToKyivTime(now).DateTime);
+        var orgIds = combinedOrgIds ?? [orgId];
+        var combined = combinedOrgIds is not null;
         var useShiftScope = shift is not null && day is null;
         var shiftId = useShiftScope ? shift!.Id : (Guid?)null;
         var shiftOpenedAt = useShiftScope ? shift!.OpenedAt : (DateTimeOffset?)null;
-        var shiftDayFloor = useShiftScope
-            ? DateOnly.FromDateTime(shift!.OpenedAt.UtcDateTime).AddDays(-1)
+        var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
+        var cashBeforeMovements = openingCash;
+        DateTimeOffset? periodFrom = shiftOpenedAt;
+        DateTimeOffset? periodTo = null;
+        var sharedShift = combined && day is null;
+        if (sharedShift)
+        {
+            periodFrom = await db.Database.SqlQuery<DateTimeOffset?>($"""
+                SELECT min(opened_at) AS "Value" FROM accounting.pos_shifts
+                WHERE status = 'open' AND opened_at < {now} AND org_id = ANY({orgIds})
+                  AND ({storeId}::uuid IS NULL OR store_id = {storeId}::uuid)
+                """).SingleAsync(ct);
+            sharedShift = periodFrom.HasValue;
+        }
+
+        if (!useShiftScope)
+        {
+            var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+            DateTimeOffset Midnight(DateOnly date) => TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), kyiv);
+            periodFrom ??= Midnight(today);
+            periodTo = sharedShift ? now : Midnight(today.AddDays(1));
+            var basis = await LoadCashBasisAsync(db, orgIds, storeId, periodFrom.Value, periodTo.Value, ct);
+            openingCash = basis.OpeningCash;
+            cashBeforeMovements = basis.CashBeforeMovements;
+        }
+
+        var shiftDayFloor = useShiftScope || sharedShift
+            ? DateOnly.FromDateTime(periodFrom!.Value.UtcDateTime).AddDays(-1)
             : today;
         var shiftDayCeiling = today;
-        var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
 
         string orgTitle;
         string? storeTitle = null;
@@ -1115,7 +1220,7 @@ internal static class PosOperationsEndpoints
                 FROM accounting.references
                 WHERE id = ANY({refIds})
                 """).ToDictionaryAsync(r => r.Id, ct);
-            orgTitle = refs.TryGetValue(orgId, out var orgRef) ? orgRef.Title : "";
+            orgTitle = combined ? $"Усі ФОПи ({orgIds.Length})" : refs.TryGetValue(orgId, out var orgRef) ? orgRef.Title : "";
             if (storeId is { } resolvedSid && resolvedSid != Guid.Empty && refs.TryGetValue(resolvedSid, out var storeRef))
             {
                 storeTitle = storeRef.Title;
@@ -1146,14 +1251,16 @@ internal static class PosOperationsEndpoints
             FROM accounting.pos_sales_view
             WHERE channel = 'pos'
               AND is_uah
-              AND org_id = {orgId}
+              AND org_id = ANY({orgIds})
               AND ({storeId}::uuid IS NULL OR store_id IS NULL OR store_id = {storeId}::uuid)
               AND (
                   ({useShiftScope} AND day >= {shiftDayFloor} AND day <= {shiftDayCeiling} AND (
                       shift_id = {shiftId}::uuid
                       OR (shift_id IS NULL AND occurred_at >= {shiftOpenedAt} AND occurred_at <= {now})
                   ))
-                  OR (NOT {useShiftScope} AND day = {today})
+                  OR (NOT {useShiftScope} AND NOT {sharedShift} AND day = {today})
+                  OR ({sharedShift} AND day BETWEEN {shiftDayFloor} AND {shiftDayCeiling}
+                      AND occurred_at >= {periodFrom} AND occurred_at < {now})
               )
             """).SingleAsync(ct);
 
@@ -1169,7 +1276,9 @@ internal static class PosOperationsEndpoints
               AND ({storeId}::uuid IS NULL OR store_id IS NULL OR store_id = {storeId}::uuid)
               AND (
                   ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt} AND created_at <= {now})))
-                  OR (NOT {useShiftScope} AND day = {today})
+                  OR (NOT {useShiftScope} AND NOT {sharedShift} AND day = {today})
+                  OR ({sharedShift} AND day BETWEEN {shiftDayFloor} AND {shiftDayCeiling}
+                      AND created_at >= {periodFrom} AND created_at < {now})
               )
             """).SingleAsync(ct);
 
@@ -1182,11 +1291,13 @@ internal static class PosOperationsEndpoints
                 coalesce(sum(card_amount), 0) AS card
             FROM accounting.gift_certificates
             WHERE status <> 'cancelled'
-              AND org_id = {orgId}
+              AND org_id = ANY({orgIds})
               AND ({storeId}::uuid IS NULL OR store_id = {storeId}::uuid)
               AND (
                   ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt} AND created_at <= {now})))
-                  OR (NOT {useShiftScope} AND issued_day = {today})
+                  OR (NOT {useShiftScope} AND NOT {sharedShift} AND issued_day = {today})
+                  OR ({sharedShift} AND issued_day BETWEEN {shiftDayFloor} AND {shiftDayCeiling}
+                      AND created_at >= {periodFrom} AND created_at < {now})
               )
             """).SingleAsync(ct);
 
@@ -1212,7 +1323,9 @@ internal static class PosOperationsEndpoints
                       shift_id = {shiftId}::uuid
                       OR (shift_id IS NULL AND created_at >= {shiftOpenedAt} AND created_at <= {now})
                   ))
-                  OR (NOT {useShiftScope} AND day = {today})
+                  OR (NOT {useShiftScope} AND NOT {sharedShift} AND day = {today})
+                  OR ({sharedShift} AND day BETWEEN {shiftDayFloor} AND {shiftDayCeiling}
+                      AND created_at >= {periodFrom} AND created_at < {now})
               )
             ORDER BY created_at DESC, id DESC
             """).ToListAsync(ct);
@@ -1239,7 +1352,7 @@ internal static class PosOperationsEndpoints
 
         var netCashReceipts = salesCash + debtRepayAgg.Cash + certSalesAgg.Cash - returnsCash;
         var netCardReceipts = salesCard + debtRepayAgg.Card + certSalesAgg.Card - returnsCard;
-        var expectedCashInDrawer = openingCash + netCashReceipts + cashInTotal - cashOutTotal;
+        var expectedCashInDrawer = cashBeforeMovements + netCashReceipts + cashInTotal - cashOutTotal;
 
         string? cbText = null;
         long? cbSerial = null;
@@ -1260,17 +1373,19 @@ internal static class PosOperationsEndpoints
 
         var scopeLabel = useShiftScope
             ? $"Поточна зміна (з {PosEndpoints.ToKyivTime(shift!.OpenedAt):dd.MM.yyyy HH:mm})"
-            : $"Зведення за {today:dd.MM.yyyy}";
+            : sharedShift
+                ? $"Спільний період з {PosEndpoints.ToKyivTime(periodFrom!.Value):dd.MM.yyyy HH:mm} до {PosEndpoints.ToKyivTime(now):dd.MM.yyyy HH:mm}"
+                : $"Зведення за {today:dd.MM.yyyy}";
 
         return new PosXReportDto(
             shiftId,
             scopeLabel,
             now,
-            shiftOpenedAt,
-            null,
+            periodFrom,
+            periodTo,
             orgId,
             orgTitle,
-            orgTaxIds.GetValueOrDefault(orgId),
+            combined ? null : orgTaxIds.GetValueOrDefault(orgId),
             storeId,
             storeTitle,
             register?.Id,
