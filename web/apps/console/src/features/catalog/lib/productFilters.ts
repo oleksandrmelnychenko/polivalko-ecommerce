@@ -62,7 +62,7 @@ export const PRICE_OPTIONS = [
 
 export const FILL_OPTIONS: { value: ProductFill; label: string }[] = [
   { value: 'any-missing', label: 'Чогось бракує' },
-  { value: 'missing-photo', label: 'Немає фото' },
+  { value: 'missing-photo', label: 'Без фото' },
   { value: 'missing-description', label: 'Немає опису' },
   { value: 'short-description', label: 'Короткий опис' },
   { value: 'missing-attributes', label: 'Немає характеристик' },

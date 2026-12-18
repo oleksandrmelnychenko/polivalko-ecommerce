@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconArchive, IconPlus } from '@tabler/icons-react'
+import { IconArchive, IconFileImport, IconPlus } from '@tabler/icons-react'
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
@@ -290,6 +290,11 @@ export function ProductsPage() {
           >
             Архів
           </Button>
+          <Can permission={PermissionKeys.Catalog.RunImport}>
+            <Button variant="default" leftSection={<IconFileImport size={16} />} onClick={() => navigate('/catalog/import')}>
+              Імпорт
+            </Button>
+          </Can>
           <Can permission={PermissionKeys.Catalog.EditProducts}>
             <Button leftSection={<IconPlus size={16} />} onClick={() => setCreating(true)}>Новий товар</Button>
           </Can>
