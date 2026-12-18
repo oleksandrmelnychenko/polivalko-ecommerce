@@ -21,7 +21,6 @@ import { getProductCounts } from '../api/catalogApi'
 import { deleteBrand, getBrands, type Brand } from '../api/dictionariesApi'
 import { BrandDetailPane } from '../components/BrandDetailPane'
 import { BrandForm } from '../components/BrandForm'
-import { BrandMark } from '../components/BrandMark'
 import { EditorDrawerFooter } from '../components/EditorDrawerFooter'
 import { listEmptyText } from '../components/ListEmpty'
 import { ListSearch } from '../components/ListSearch'
@@ -119,7 +118,6 @@ export function BrandsPage() {
           accessor: (row) => row.name,
           cell: (row) => (
             <DictionaryLink id={row.id}>
-              <BrandMark name={row.name} logoUrl={row.logoUrl} />
               <span className="brand-row-text">
                 <span className="app-split-item-name">{row.name}</span>
                 {compact && <small>{row.slug}</small>}
@@ -253,6 +251,7 @@ export function BrandsPage() {
               getRowId={getRowId}
               isLoading={brands.isLoading}
               isFetching={brands.isFetching}
+              density="compact"
               minWidth={compact ? 240 : 430}
               height="100%"
               onRowClick={selectBrand}

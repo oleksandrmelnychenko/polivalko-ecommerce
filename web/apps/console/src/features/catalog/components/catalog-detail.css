@@ -350,7 +350,7 @@
 .catalog-dictionary-page .app-split-item-count { font-family: var(--font-mono); }
 .dictionary-link {
   color: inherit;
-  min-height: 36px;
+  min-height: 20px;
   text-decoration: none;
 }
 .dictionary-link:hover .app-split-item-name { color: var(--brand-ink); }
