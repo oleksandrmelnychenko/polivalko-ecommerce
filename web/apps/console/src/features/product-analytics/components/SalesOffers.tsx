@@ -1,6 +1,6 @@
 import { Button, CloseButton, Group, Loader, Select, Textarea, TextInput } from '@mantine/core'
 import { IconChevronRight, IconCopy, IconFileInvoice, IconFileText, IconPlus, IconSearch, IconSend } from '@tabler/icons-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { problemTitle } from '@polivalko/shared/api/problem'
 import { compareSortableValues, searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -11,10 +11,10 @@ import { withCsrf } from '@/shared/api/csrf'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { kyivDay, shiftDay } from '@/shared/lib/kyivTime'
 import { serverPassthroughFilter, smartOptionsFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
-import { AnalyticsCard } from './AnalyticsCard'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
+import { SupplierFilter } from '@/shared/ui/SupplierFilter'
 import { TableChip } from '@/shared/ui/TableChip'
 import { dateLabel } from '@/shared/lib/salesFormat'
 import './sales-offers.css'
@@ -399,7 +399,7 @@ function clampOfferRange(
   return [nextFrom, nextTo]
 }
 
-export function SalesOffers() {
+export function SalesOffers({ sectionSelect }: { sectionSelect?: ReactNode }) {
   const [params, setParams] = useSearchParams()
   const initialPartner = params.get('partner')
   const [opened, setOpened] = useState(Boolean(initialPartner))
@@ -434,17 +434,29 @@ export function SalesOffers() {
   const history = useRegister<Offer[]>('offers?' + new URLSearchParams({ from, to, ...(supplier && { supplier }) }),
     Boolean(from && to && from <= to), { keepPrevious: false })
   return <div className="sales-offers">
-    <AnalyticsCard title={<MetricLabel icon={IconSend}>Комерційні пропозиції</MetricLabel>} actions={can(PermissionKeys.Accounting.Edit) &&
-      <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => { setNotice(''); setSession(s => s + 1); setOpened(true) }}>Нова пропозиція</Button>}>
-      <div className="offer-toolbar">
-        <AppDateInput radius="xl" label="Від" value={from} max={to || today} onChange={(value) => updateRange(value, to, 'from')} />
-        <AppDateInput radius="xl" label="До" value={to} min={from || undefined} max={today} onChange={(value) => updateRange(from, value, 'to')} />
-        {history.data && <span>Пропозицій <b>{history.data.length}</b></span>}
+    <div className="ba-toolbar offer-top-toolbar">
+      {sectionSelect}
+      <SupplierFilter compact through={to} />
+      <div className="offer-date-range">
+        <AppDateInput size="xs" radius="xl" aria-label="Від" value={from} max={to || today} onChange={(value) => updateRange(value, to, 'from')} />
+        <span className="offer-date-sep" aria-hidden="true">–</span>
+        <AppDateInput size="xs" radius="xl" aria-label="До" value={to} min={from || undefined} max={today} onChange={(value) => updateRange(from, value, 'to')} />
       </div>
+      {supplier && <span className="offer-supplier-note">Враховано відвантажені позиції постачальника.</span>}
+      <div className="offer-top-actions">
+        {history.data && <span className="offer-count">Пропозицій <b>{history.data.length}</b></span>}
+        {can(PermissionKeys.Accounting.Edit) && (
+          <Button size="xs" radius="xl" leftSection={<IconPlus size={14} />} onClick={() => { setNotice(''); setSession(s => s + 1); setOpened(true) }}>
+            Нова пропозиція
+          </Button>
+        )}
+      </div>
+    </div>
+    <section className="pa-card">
       {notice && <p role="status" className="offer-feedback">{notice}</p>}
       {history.data ? <OfferLedger rows={history.data} changed={history.reload} /> : history.isFetching ? <p>Завантаження…</p> :
         <p role="status" className="offer-feedback">{history.problem?.title ?? 'Перевірте період до одного року.'} <Button radius="xl" variant="default" size="xs" onClick={history.reload}>Оновити</Button></p>}
-    </AnalyticsCard>
+    </section>
     {can(PermissionKeys.Accounting.Edit) && <Compose key={session} opened={opened} initialPartner={initialPartner} onClose={() => setOpened(false)}
       onIssued={day => {
         setOpened(false)
