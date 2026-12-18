@@ -250,10 +250,12 @@ def archived_rows(conn, query, params, *, limit=128):
     # Page on the (day, id) index inside the caller's repeatable-read
     # transaction. Each statement releases its execution memory before the next.
     after = ()
+    fetch_seconds = 0.0
     while True:
         seek = " AND (r.day, r.id) > (%s::date, %s::uuid)" if after else ""
-        batch = conn.execute(query + seek + " ORDER BY r.day, r.id LIMIT %s",
-                             (*params, *after, limit)).fetchall()
+        started = monotonic()
+        batch = conn.execute(query.replace("/*seek*/", seek), (*params, *after, limit)).fetchall()
+        fetch_seconds += monotonic() - started
         for row in batch:
             payload = row.pop("payload")
             if isinstance(payload, str):
@@ -283,6 +285,9 @@ def archived_rows(conn, query, params, *, limit=128):
                        ttn=ttn,
                        products=None if row["entity"] == "order" else raw.get("products"))
         if len(batch) < limit:
+            # Only time database reads and decoding, not work done by the consumer.
+            if fetch_seconds >= 1:
+                logging.getLogger("gunicorn.error").info("Slow archive archive_fetch_ms=%.0f", fetch_seconds * 1000)
             return
         after = (batch[-1]["day"], batch[-1]["id"])
 
@@ -368,14 +373,22 @@ _ARCHIVE_INACTIVE_STATUSES = (
     "'canceled','cancelled','deactivated','deleted','draft','inactive',"
     "'видалена','видалений','деактивована','деактивований','чернетка'"
 )
+# Apply the keyset and limit before projecting lines. The empty JSONB path
+# returns the original value, detoasted once for all fields in the outer query.
+# Keep the outer order explicit: the last key becomes the next page cursor.
 ARCHIVE_SQL = (
     "SELECT r.id::text, r.source_account AS account, r.source_id AS ref, r.entity_type AS entity,\n"
     "       r.day AS day, r.kind AS kind, r.status, r.currency, r.total, r.store_ids, r.organization_id AS org,\n"
     f"       r.parent_ref AS parent, r.partner_title, {_ARCHIVE_PAYLOAD} AS payload\n"
-    "FROM accounting.documents r\n"
-    "WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','customerReturn','order')\n"
-    f"  AND (r.entity_type='order' OR lower(btrim(coalesce(r.status,''))) NOT IN ({_ARCHIVE_INACTIVE_STATUSES}))\n"
-    f"  AND {non_sale_invoice_filter('r')} AND DAY_FILTER\n"
+    "FROM (\n"
+    "    SELECT r.id, r.source_account, r.source_id, r.entity_type, r.day, r.kind, r.status, r.currency,\n"
+    "           r.total, r.store_ids, r.organization_id, r.parent_ref, r.partner_title, r.details #> '{}' AS details\n"
+    "    FROM accounting.documents r\n"
+    "    WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','customerReturn','order')\n"
+    f"      AND (r.entity_type='order' OR lower(btrim(coalesce(r.status,''))) NOT IN ({_ARCHIVE_INACTIVE_STATUSES}))\n"
+    f"      AND {non_sale_invoice_filter('r')} AND DAY_FILTER /*seek*/\n"
+    "    ORDER BY r.day, r.id LIMIT %s\n"
+    ") r ORDER BY r.day, r.id"
 )
 ARCHIVE = ARCHIVE_SQL.replace("DAY_FILTER", "r.day <= %s")
 NATIVE = """

@@ -136,7 +136,7 @@ WITH returned AS NOT MATERIALIZED (
  WHERE d.entity_type IN ('invoice','customerReturn') AND """ + header_not_inactive_filter("d") + """
    AND d.day >= %s AND d.day < %s AND""" + REFUND + """
    AND """ + PARENT_REF + """ IS NOT NULL
-), sales AS (
+), sale_rows AS (
  SELECT d.*,false AS earlier FROM accounting.documents d WHERE d.entity_type IN ('invoice','customerReturn')
    AND """ + non_sale_invoice_filter("d") + """ AND """ + header_not_inactive_filter("d") + """
    AND d.day >= %s AND d.day < %s
@@ -152,10 +152,16 @@ WITH returned AS NOT MATERIALIZED (
      AND lower(btrim(coalesce(p.status,''))) IN ('active','активна','активний','posted')
      AND lower(btrim(coalesce(p.currency,''))) IN ('uah','980')
      AND lower(btrim(coalesce(p.kind,''))) NOT IN ('back','7','return','customerreturn','поверненнятовару','in','2','order','17','18','move','start','comming','writeoff','inventarization','correct','back_from_provider') OFFSET 0) d
+), sales AS (
+ -- Read the full JSONB value once, before extracting the many delivery fields.
+ -- OFFSET 0 keeps PostgreSQL from repeating the extraction for every key.
+ SELECT source_account, entity_type, kind, status, currency, partner_ref, native_partner_id,
+        total, day, earlier, source_id, parent_ref, parent_kind, details #> '{}' AS details
+ FROM sale_rows OFFSET 0
 ), identities AS (
  SELECT source_account,lower(source_id) AS ref,min(coalesce(merged_into,id)::text)::uuid AS id FROM accounting.partners
  GROUP BY 1,2 HAVING count(*)=1
-), selected AS (
+), selected AS MATERIALIZED (
  SELECT d.source_account AS account,d.entity_type,d.kind,d.status,d.currency,d.details->>'type' AS raw_kind,
         d.details->>'status' AS raw_status,d.details->>'currency_iso' AS raw_currency,
         p.id::text AS partner,p.title AS name,
@@ -191,7 +197,7 @@ WITH returned AS NOT MATERIALIZED (
  CROSS JOIN LATERAL (SELECT CASE
    WHEN (jsonb_typeof(d.details#>'{partner,address}')='string' AND nullif(trim(d.details#>>'{partner,address}'),'') IS NOT NULL)
      OR (d.details#>'{partner,address}') ?| array['katottg','region','city']
-   THEN d.details->'partner' ELSE p.details END AS profile) buyer_profile
+   THEN d.details->'partner' ELSE p.details END AS profile OFFSET 0) buyer_profile
  LEFT JOIN accounting.documents o ON o.entity_type='order' AND o.source_account=d.source_account
      AND lower(o.source_id)=lower(coalesce(nullif(d.parent_ref,''), CASE WHEN jsonb_typeof(d.details->'parent_document')='string'
           THEN nullif(d.details->>'parent_document','') END))
@@ -582,6 +588,7 @@ _STALE_TTL = 3600
 
 
 def _compute_markets(year, today, include_carrier, products=None):
+    started = monotonic()
     cache = _carrier_cache if include_carrier else _cache
     bounds = date(year, 1, 1), min(date(year + 1, 1, 1), today + timedelta(days=1))
     with production() as conn:
@@ -599,13 +606,23 @@ def _compute_markets(year, today, include_carrier, products=None):
                     WHERE product_id = ANY(%s::uuid[]) GROUP BY order_id
                 ) items ON items.order_id=o.id""")
             web = list(conn.execute(web_sql, (list(products.ids), *bounds)))
+        sales_ready = monotonic()
         shipments = ShipmentIndex.read(conn, headers)
+    shipments_ready = monotonic()
     carrier = None
     if include_carrier:
         invoices = (r for r in headers if r["entity_type"] == "invoice" and kind_of(r) == "sale"
                     and not r.get("earlier") and currency_valid(r) and r["count"] > r["invalid"])
         carrier = read_history(year, today, invoices)
+    carrier_ready = monotonic()
     data = summarize(headers, web, shipments, carrier)
+    finished = monotonic()
+    if finished - started >= 1:
+        logging.getLogger("gunicorn.error").info(
+            "Slow markets sales_ms=%.0f shipments_ms=%.0f carrier_ms=%.0f summarize_ms=%.0f",
+            (sales_ready - started) * 1000, (shipments_ready - sales_ready) * 1000,
+            (carrier_ready - shipments_ready) * 1000, (finished - carrier_ready) * 1000,
+        )
     log_coverage(year, data)
     if carrier is not None and carrier.status == "complete":
         stats = data["shipmentLinks"]["novaPoshta"]

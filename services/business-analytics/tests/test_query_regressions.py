@@ -5,15 +5,60 @@ import unittest
 from datetime import date, timedelta
 from decimal import Decimal as D
 from time import monotonic
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from analytics import dashboard, offer_statistics, purchase_cost, recommendation_results, server, source, turnover
+from analytics import dashboard, invoices, markets, offer_statistics, purchase_cost, recommendation_results, server, source, turnover
+from analytics.suppliers import MATCHING_LINES, SupplierProducts, line_params
 
 
 DAY = date(2026, 12, 8)
 
 
 class QueryTests(unittest.TestCase):
+    def test_archive_keeps_page_boundaries_and_times_only_fetches(self):
+        for query, params in ((source.ARCHIVE, (DAY,)), (invoices.ARCHIVE_LINES, (DAY, DAY))):
+            with self.subTest(params=params):
+                conn = MagicMock()
+                row = dict(id="a", day=DAY, entity="invoice", payload={
+                    "partner": {"title": "Покупець"}, "delivery": {"delivery_ttn": "parcel"},
+                    "products": [{"total": D("10.123456789123456789"), "product": {"code": "1"}}],
+                })
+                conn.execute.return_value.fetchall.side_effect = [[row], []]
+                with (patch.object(source, "monotonic", side_effect=[0, 0.75, 12, 12.5]),
+                      self.assertLogs("gunicorn.error", level="INFO") as logs):
+                    result, = source.archived_rows(conn, query, params, limit=1)
+                self.assertEqual(result["partner_title"], "Покупець")
+                self.assertEqual(result["ttn"], "parcel")
+                self.assertEqual(result["products"][0]["total"], D("10.123456789123456789"))
+                self.assertEqual(logs.records[0].getMessage(), "Slow archive archive_fetch_ms=1250")
+                sql, args = conn.execute.call_args.args
+                self.assertEqual(args, (*params, DAY, "a", 1))
+                self.assertIn("r.details #> '{}' AS details", sql)
+                self.assertLess(sql.index("(r.day, r.id) >"), sql.index("ORDER BY r.day, r.id LIMIT %s"))
+                self.assertTrue(sql.endswith(") r ORDER BY r.day, r.id"))
+                self.assertEqual(sql.count("%s"), len(args))
+
+    def test_market_projection_keeps_supplier_scope_and_previous_sales(self):
+        products = SupplierProducts(frozenset({"product"}), frozenset({"archive"}))
+        with (patch.object(markets, "production") as db,
+              patch.object(markets, "log_coverage"),
+              patch.object(markets, "summarize", return_value={}),
+              patch.object(markets, "monotonic", side_effect=[0, 1, 1.25, 1.25, 1.5, 1.5]),
+              self.assertLogs("gunicorn.error", level="INFO") as logs):
+            conn = db.return_value.__enter__.return_value
+            conn.execute.side_effect = [[], []]
+            markets._compute_markets(DAY.year, DAY, False, products)
+        sql, args = conn.execute.call_args_list[0].args
+        self.assertIn("details #> '{}' AS details", sql)
+        self.assertIn("SELECT p.* FROM accounting.documents p", sql)
+        self.assertIn("supplied.amount AS total,d.day,d.earlier", sql)
+        self.assertEqual(sql.count(MATCHING_LINES), 1)
+        self.assertNotIn(MATCHING_LINES, markets.DOCUMENTS)
+        self.assertEqual(args[7:], line_params(products))
+        self.assertEqual(sql.count("%s"), len(args))
+        self.assertEqual(logs.records[0].getMessage(),
+                         "Slow markets sales_ms=1000 shipments_ms=250 carrier_ms=0 summarize_ms=250")
+
     def test_parameterized_queries_do_not_contain_literal_percent_wildcards(self):
         for sql in (purchase_cost.PURCHASES, purchase_cost.PURCHASES_PROJECTED, recommendation_results.RECEIPTS_PROJECTED):
             with self.subTest(query=sql[:60]):
