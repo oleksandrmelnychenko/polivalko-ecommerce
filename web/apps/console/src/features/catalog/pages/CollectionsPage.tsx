@@ -43,17 +43,31 @@ const columns: DataTableColumn<ConsoleCollection>[] = [
     id: 'title',
     header: 'Добірка',
     width: 180,
-    minWidth: 144,
+    minWidth: 140,
     fill: true,
     accessor: (row) => row.title,
     cell: (row) => (
       <DictionaryLink id={row.id}>
-        <span className="app-split-kind-icon"><IconLayoutGrid size={16} aria-hidden="true" /></span>
-        <span className="category-row-text">
-          <span className="app-split-item-name">{row.title}</span>
-          <small>{row.code} · {row.isVisible ? 'Увімкнена' : 'Прихована'}</small>
-        </span>
+        <span className="app-split-item-name">{row.title}</span>
       </DictionaryLink>
+    ),
+  },
+  {
+    id: 'code',
+    header: 'Код',
+    width: 130,
+    accessor: (row) => row.code,
+    cell: (row) => <span className="app-split-code">{row.code}</span>,
+  },
+  {
+    id: 'status',
+    header: 'Статус',
+    width: 100,
+    accessor: (row) => (row.isVisible ? 'Увімкнена' : 'Прихована'),
+    cell: (row) => (
+      <span className={`app-split-item-meta${row.isVisible ? '' : ' is-off'}`}>
+        {row.isVisible ? 'Увімкнена' : 'Прихована'}
+      </span>
     ),
   },
   {
@@ -227,7 +241,8 @@ export function CollectionsPage() {
               getRowId={getRowId}
               isLoading={collections.isLoading}
               isFetching={collections.isFetching}
-              minWidth={240}
+              density="compact"
+              minWidth={380}
               height="100%"
               onRowClick={selectRow}
               rowClassName={rowClassName}

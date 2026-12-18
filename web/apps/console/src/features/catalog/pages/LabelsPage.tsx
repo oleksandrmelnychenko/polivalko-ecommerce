@@ -98,22 +98,26 @@ export function LabelsPage() {
       {
         id: 'preview',
         header: 'Мітка',
-        width: 200,
+        width: 180,
         fill: true,
-        minWidth: 150,
+        minWidth: 140,
         accessor: (row) => row.name,
-        cell: (row) => {
-          const Glyph = LABEL_ICONS[row.kind]
-          return (
-            <DictionaryLink id={row.id}>
-              <span className="app-split-kind-icon" aria-hidden="true"><Glyph size={16} /></span>
-              <span className="label-row-text">
-                <LabelChip name={row.name} tone={row.tone} muted={!row.isActive} />
-                <small>{isAutoLabel(row) ? 'Автоматична' : 'Ручна'}{row.isActive ? '' : ' · Вимкнена'}</small>
-              </span>
-            </DictionaryLink>
-          )
-        },
+        cell: (row) => (
+          <DictionaryLink id={row.id}>
+            <LabelChip name={row.name} tone={row.tone} muted={!row.isActive} />
+          </DictionaryLink>
+        ),
+      },
+      {
+        id: 'kind',
+        header: 'Тип',
+        width: 140,
+        accessor: (row) => `${isAutoLabel(row) ? 'Автоматична' : 'Ручна'}${row.isActive ? '' : ' · Вимкнена'}`,
+        cell: (row) => (
+          <span className="app-split-item-meta">
+            {isAutoLabel(row) ? 'Автоматична' : 'Ручна'}{row.isActive ? '' : ' · Вимкнена'}
+          </span>
+        ),
       },
       {
         id: 'products',
@@ -243,6 +247,7 @@ export function LabelsPage() {
               getRowId={getRowId}
               isLoading={labels.isLoading}
               isFetching={labels.isFetching}
+              density="compact"
               minWidth={240}
               height="100%"
               onRowClick={selectRow}

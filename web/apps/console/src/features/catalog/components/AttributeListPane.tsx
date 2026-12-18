@@ -4,8 +4,6 @@ import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
 import type { AttributeDefinition } from '../api/dictionariesApi'
 import { DictionaryLink } from './DictionaryLayout'
-import { AttributeMark } from './AttributeMark'
-import { attributeIcon } from '../lib/attributeIcons'
 
 const countFormat = new Intl.NumberFormat('uk-UA')
 const getRowId = (row: AttributeDefinition) => row.id
@@ -20,7 +18,6 @@ const COLUMNS: DataTableColumn<AttributeDefinition>[] = [
     accessor: (row) => row.name,
     cell: (row) => (
       <DictionaryLink id={row.id}>
-        <AttributeMark icon={attributeIcon(row)} size={15} />
         <span className="app-split-item-name">{row.name}</span>
       </DictionaryLink>
     ),
@@ -74,6 +71,7 @@ export function AttributeListPane({ rows, selectedId, isLoading, isFetching, emp
         getRowId={getRowId}
         isLoading={isLoading}
         isFetching={isFetching}
+        density="compact"
         minWidth={435}
         height="100%"
         emptyText={emptyText}
