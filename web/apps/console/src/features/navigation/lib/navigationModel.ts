@@ -44,6 +44,7 @@ import {
   IconShoppingCart,
   IconTag,
   IconTags,
+  IconLink,
   IconTool,
   IconTransferIn,
   IconTrashX,
@@ -149,6 +150,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     prefix: '/catalog',
     items: [
       { id: 'products', label: 'Товари', path: '/catalog/products', permissionKey: PermissionKeys.Catalog.ViewProducts, icon: IconTag },
+      { id: 'product-links', label: 'Конструктор зв’язків', path: '/catalog/product-links', permissionKey: PermissionKeys.Catalog.EditProducts, icon: IconLink },
       { id: 'prices', label: 'Ціни', path: '/catalog/prices', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconCash },
       {
         id: 'price-benchmarks',

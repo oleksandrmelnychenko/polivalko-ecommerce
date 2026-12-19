@@ -107,6 +107,14 @@ internal static class ProductEndpoints
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleBulkUpdateProducts")
             .WithSummary("Масова зміна до 200 товарів: розділ, бренд (порожній рядок прибирає бренд), мітки, видимість");
+        products.MapPost("/links/read", ProductLinkBuilder.ReadAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .WithName("ConsoleReadProductLinks")
+            .WithSummary("Супутні товари й аналоги вибраних карток");
+        products.MapPut("/links", ProductLinkBuilder.SaveAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .WithName("ConsoleSaveProductLinks")
+            .WithSummary("Зберегти перевірені зміни зв’язків до 200 карток");
         products.MapPost("/stock", AdjustUpstreamStock.HandleAsync)
             .RequirePermission(PermissionKeys.CatalogImportRun)
             .WithName("ConsoleAdjustUpstreamStock")

@@ -4642,6 +4642,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog/products/links/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Супутні товари й аналоги вибраних карток */
+        post: operations["ConsoleReadProductLinks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/products/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Зберегти перевірені зміни зв’язків до 200 карток */
+        put: operations["ConsoleSaveProductLinks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/catalog/products/stock": {
         parameters: {
             query?: never;
@@ -10698,6 +10732,22 @@ export interface components {
             tone: components["schemas"]["LabelTone"];
             kind: components["schemas"]["LabelKind"];
         };
+        ProductLinkChange: {
+            /** Format: uuid */
+            productId: string;
+            before: string[];
+            after: string[];
+        };
+        ProductLinkRow: {
+            /** Format: uuid */
+            productId: string;
+            complements: string[];
+            alternatives: string[];
+        };
+        ProductLinkSelection: {
+            rows: components["schemas"]["ProductLinkRow"][];
+            items: components["schemas"]["ProductComplementDto"][];
+        };
         ProductListItemDto: {
             /** Format: uuid */
             id: string;
@@ -11448,6 +11498,10 @@ export interface components {
             walletsProvider: null | string;
             /** Format: uuid */
             settlementAccountId?: null | string;
+        };
+        SaveProductLinksRequest: {
+            kind: string;
+            changes: components["schemas"]["ProductLinkChange"][];
         };
         SaveServiceDirectionRequest: {
             description: null | string;
@@ -26781,6 +26835,108 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BulkUpdateProductsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkUpdateProductsResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleReadProductLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": string[];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLinkSelection"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveProductLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveProductLinksRequest"];
             };
         };
         responses: {

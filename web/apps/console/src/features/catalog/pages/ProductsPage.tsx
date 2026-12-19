@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconArchive, IconFileImport, IconPlus } from '@tabler/icons-react'
+import { IconArchive, IconFileImport, IconLink, IconPlus } from '@tabler/icons-react'
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
@@ -31,6 +31,7 @@ import { manualLabelOptions, sortLabels } from '../lib/labels'
 import { activeTab, hasActiveFilters, productHref, productName, productSortToSorting, sortingToProductSort, tabPatch, toProductsQuery, type ProductsTab } from '../lib/productFilters'
 import { useProductsState } from '../lib/useProductsState'
 import { useProductsView } from '../lib/useProductsView'
+import { maxSources } from '../lib/productLinks'
 import '../components/catalog.css'
 
 const CreateProductModal = lazy(() =>
@@ -288,6 +289,16 @@ export function ProductsPage() {
         actions={
           <>
           {openMerge && <Button variant="light" onClick={openMerge}>Об’єднати</Button>}
+          {canEdit && <Button variant="light" leftSection={<IconLink size={16} />}
+            onClick={() => {
+              if (selected.size > maxSources) {
+                notifyInfo(`Вибрано ${selected.size}. Для конструктора залиште до ${maxSources} товарів.`)
+                return
+              }
+              navigate('/catalog/product-links', { state: { sourceIds: [...selected], categoryId: state.categoryId || null } })
+            }}>
+            Конструктор зв’язків{selected.size ? ` · ${selected.size}` : ''}
+          </Button>}
           <Button
             variant={state.archived ? 'filled' : 'default'}
             aria-pressed={Boolean(state.archived)}

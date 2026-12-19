@@ -29,8 +29,13 @@ internal sealed record ProductLinks(Guid[] Complements, Guid[] Alternatives)
         PoliValkoDbContext db, Guid id, CancellationToken ct)
     {
         var links = (await LoadAsync(db, [id], ct)).GetValueOrDefault(id, Empty);
-        var ids = links.Complements.Concat(links.Alternatives).ToArray();
-        if (ids.Length == 0) return ([], []);
+        var items = (await DescribeAsync(db, [.. links.Complements, .. links.Alternatives], ct)).ToDictionary(p => p.Id);
+        return (links.Complements.Select(key => items[key]).ToArray(), links.Alternatives.Select(key => items[key]).ToArray());
+    }
+
+    public static async Task<ProductComplementDto[]> DescribeAsync(PoliValkoDbContext db, Guid[] ids, CancellationToken ct)
+    {
+        if (ids.Length == 0) return [];
         var rows = await db.Set<Product>().AsNoTracking().Where(p => ids.Contains(p.Id))
             .Select(p => new { p.Id, p.Name, p.DisplayName, p.Sku, p.NavkoloId, p.SourceCode, p.IsArchived })
             .ToDictionaryAsync(p => p.Id, ct);
@@ -41,7 +46,7 @@ internal sealed record ProductLinks(Guid[] Complements, Guid[] Alternatives)
             return new(p.Id, string.IsNullOrWhiteSpace(p.DisplayName) ? p.Name : p.DisplayName,
                 p.Sku, ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku, null).Code, p.IsArchived);
         }
-        return (links.Complements.Select(Resolve).ToArray(), links.Alternatives.Select(Resolve).ToArray());
+        return ids.Select(Resolve).ToArray();
     }
 
     public static async Task<bool> ValidTargetsAsync(PoliValkoDbContext db, Guid[] ids, IReadOnlyCollection<Guid> sources, CancellationToken ct) =>
@@ -49,7 +54,19 @@ internal sealed record ProductLinks(Guid[] Complements, Guid[] Alternatives)
             await db.Set<Product>().CountAsync(p => ids.Contains(p.Id) && !p.IsArchived, ct) == ids.Length);
 
     // The caller locks source products and commits settings and edits in one transaction.
-    private void Save(PoliValkoDbContext db, Guid id, PlatformSetting? row, string actor, DateTimeOffset now)
+    public static async Task<Dictionary<Guid, (ProductLinks Links, PlatformSetting? Row)>> LoadForEditAsync(
+        PoliValkoDbContext db, Guid[] ids, CancellationToken ct)
+    {
+        var keys = ids.Select(Key).ToArray();
+        var rows = await db.Set<PlatformSetting>().Where(s => keys.Contains(s.Key)).ToDictionaryAsync(s => s.Key, ct);
+        return ids.ToDictionary(id => id, id =>
+        {
+            var row = rows.GetValueOrDefault(Key(id));
+            return (Read(row), row);
+        });
+    }
+
+    public void Save(PoliValkoDbContext db, Guid id, PlatformSetting? row, string actor, DateTimeOffset now)
     {
         if (Complements.Length == 0 && Alternatives.Length == 0)
         {
@@ -87,12 +104,10 @@ internal sealed record ProductLinks(Guid[] Complements, Guid[] Alternatives)
     public static async Task<string?> AppendAsync(PoliValkoDbContext db, List<Product> products, Guid[] additions,
         HashSet<Guid> changed, string actor, DateTimeOffset now, CancellationToken ct)
     {
-        var keys = products.Select(p => Key(p.Id)).ToArray();
-        var rows = await db.Set<PlatformSetting>().Where(s => keys.Contains(s.Key)).ToDictionaryAsync(s => s.Key, ct);
+        var rows = await LoadForEditAsync(db, products.Select(p => p.Id).ToArray(), ct);
         foreach (var product in products)
         {
-            var row = rows.GetValueOrDefault(Key(product.Id));
-            var current = Read(row);
+            var (current, row) = rows[product.Id];
             if (current.Alternatives.Intersect(additions).Any())
                 return $"У товару «{product.Name}» одна з позицій уже є аналогом. Змін не збережено.";
             var merged = current.Complements.Union(additions).ToArray();

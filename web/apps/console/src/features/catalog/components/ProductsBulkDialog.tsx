@@ -72,7 +72,7 @@ export function ProductsBulkDialog({ action, productIds, categories, categoryMet
         <Stack gap="sm">
           <Text size="sm" className="catalog-bulk-select-hint">
             {action === 'addComplements'
-              ? `Додаємо супутні товари до ${count} карток. Наявні зв’язки залишаться.`
+              ? `Вибрано карток — ${count}. Наявні зв’язки залишаться.`
               : action === 'category'
               ? `Вибрані товари (${count}) перейдуть у вибрану категорію.`
               : action === 'brand'
