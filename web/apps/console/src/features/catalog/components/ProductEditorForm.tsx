@@ -33,6 +33,7 @@ import { attributeRows, newAttributeRow, type AttributeRow } from '../lib/attrib
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { ProductEditorAttributes } from './ProductEditorAttributes'
 import { ProductEditorLabels } from './ProductEditorLabels'
+import { ProductComplementsField } from './ProductComplementsField'
 
 const RichTextField = lazy(() =>
   import('@/shared/ui/RichTextField').then((m) => ({ default: m.RichTextField })),
@@ -123,6 +124,14 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
   const [description, setDescription] = useState(start.description)
   const [attributes, setAttributes] = useState<AttributeRow[]>(start.attributes)
   const [labelIds, setLabelIds] = useState<string[]>(start.labelIds)
+  const [complements, setComplements] = useState(start.product.complements ?? [])
+  const complementIds = complements.map((item) => item.id)
+  const initialComplementIds = (start.product.complements ?? []).map((item) => item.id)
+  const complementsChanged = complementIds.join() !== initialComplementIds.join()
+  const [alternatives, setAlternatives] = useState(start.product.alternatives ?? [])
+  const alternativeIds = alternatives.map((item) => item.id)
+  const initialAlternativeIds = (start.product.alternatives ?? []).map((item) => item.id)
+  const alternativesChanged = alternativeIds.join() !== initialAlternativeIds.join()
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -142,6 +151,8 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
   ), [attributes, start.attributes])
   const dirty = !readOnly && (
     accountChanged
+    || complementsChanged
+    || alternativesChanged
     || description !== start.description
     || attributesChanged
     || (fields !== start.fields && JSON.stringify(fields) !== JSON.stringify(start.fields))
@@ -227,6 +238,8 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
           brand: initial.brand, descriptionHtml: initial.descriptionHtml, isVisible: initial.isVisible,
           seoTitle: initial.seoTitle, seoDescription: initial.seoDescription,
           attributes: initial.attributes, labelIds: initial.labelIds,
+          complementIds: initialComplementIds,
+          alternativeIds: initialAlternativeIds,
           availabilityMode,
           deliveryRestriction: initial.deliveryRestriction ?? 'standard',
         },
@@ -243,6 +256,8 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
         seoDescription: orNull(fields.seoDescription),
         attributes: filledAttributes(attributes),
         labelIds: labels === null ? undefined : labelIds,
+        complementIds: complementsChanged ? complementIds : undefined,
+        alternativeIds: alternativesChanged ? alternativeIds : undefined,
       }
       const result = await withCsrf((headers) => updateProduct(headers, product.id, body))
       if (result.data) {
@@ -357,6 +372,22 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
               disabled={readOnly || disabled || busy || modeBusy}
               error={errors.deliveryRestriction}
               onChange={(value) => { if (value) set('deliveryRestriction', value) }}
+            />
+            <ProductComplementsField
+              kind="complements"
+              exclude={[product.id, ...alternativeIds]}
+              value={complements}
+              onChange={setComplements}
+              disabled={readOnly || disabled || busy || modeBusy}
+              error={errors.complementIds}
+            />
+            <ProductComplementsField
+              kind="alternatives"
+              exclude={[product.id, ...complementIds]}
+              value={alternatives}
+              onChange={setAlternatives}
+              disabled={readOnly || disabled || busy || modeBusy}
+              error={errors.alternativeIds}
             />
           </section>
 

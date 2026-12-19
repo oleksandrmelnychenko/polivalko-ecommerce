@@ -9,6 +9,7 @@ using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Storefront;
 using PoliValko.Infrastructure.Text;
 
@@ -113,6 +114,11 @@ internal static class UpdateProduct
             errors["availabilityMode"] = [$"Допустимі режими: {string.Join(", ", ProductAvailabilityModes.All)}."];
         }
 
+        if (request.ComplementIds is { } ids && !await ProductLinks.ValidTargetsAsync(db, ids, [id], ct))
+            errors["complementIds"] = ["Оберіть до 10 різних товарів поза архівом. Поточний товар додати не можна."];
+        if (request.AlternativeIds is { } alternatives && !await ProductLinks.ValidTargetsAsync(db, alternatives, [id], ct))
+            errors["alternativeIds"] = ["Оберіть до 10 різних аналогів поза архівом. Поточний товар додати не можна."];
+
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -121,6 +127,9 @@ internal static class UpdateProduct
         var before = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode, product.DeliveryRestriction };
         var oldSlug = product.Slug;
         var now = time.GetUtcNow();
+        if ((request.ComplementIds is not null || request.AlternativeIds is not null) &&
+            !await ProductLinks.TrySetAsync(db, id, request, user.StaffName(), now, ct))
+            return TypedResults.Problem(statusCode: 409, detail: "Зв’язки змінилися або товар одночасно вибрано як супутній та аналог. Оновіть картку й перевірте вибір.");
         var availabilityModeChanged = false;
 
         if (normalizedMode is not null && product.Stock.AvailabilityMode != normalizedMode)
@@ -175,6 +184,8 @@ internal static class UpdateProduct
             after = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode, product.DeliveryRestriction },
             attributes = attributes.Count,
             labelIds,
+            request.ComplementIds,
+            request.AlternativeIds,
         });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

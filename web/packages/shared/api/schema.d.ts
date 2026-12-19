@@ -6625,6 +6625,7 @@ export interface components {
             removeLabelIds: null | string[];
             isVisible: null | boolean;
             availabilityMode?: null | string;
+            addComplementIds?: null | string[];
         };
         BulkUpdateProductsResult: {
             /** Format: int32 */
@@ -7329,6 +7330,8 @@ export interface components {
             editedBy?: null | string;
             /** @default standard */
             deliveryRestriction: string;
+            complements?: null | components["schemas"]["ProductComplementDto"][];
+            alternatives?: null | components["schemas"]["ProductComplementDto"][];
         };
         ConsoleProductImageDto: {
             /** Format: uuid */
@@ -10627,6 +10630,14 @@ export interface components {
             inStock: boolean;
             deliveryNote?: null | string;
         };
+        ProductComplementDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            sku: string;
+            internalCode: null | string;
+            isArchived: boolean;
+        };
         ProductDetailsDto: {
             /** Format: uuid */
             id: string;
@@ -10656,6 +10667,8 @@ export interface components {
             byMetre: boolean;
             bundle?: null | components["schemas"]["BundlePartDto"][];
             bundleSavings?: null | components["schemas"]["MoneyDto"];
+            complements?: null | components["schemas"]["ProductListItemDto"][];
+            alternatives?: null | components["schemas"]["ProductListItemDto"][];
         };
         ProductFacets: {
             brands: components["schemas"]["BrandFacet"][];
@@ -10762,6 +10775,8 @@ export interface components {
             labelIds: string[];
             availabilityMode?: null | string;
             deliveryRestriction?: null | string;
+            complementIds?: null | string[];
+            alternativeIds?: null | string[];
         };
         ProductSupplierOfferBrief: {
             /** Format: uuid */
@@ -12351,6 +12366,8 @@ export interface components {
             expectedStorefront?: null | components["schemas"]["ProductStorefrontSnapshot"];
             availabilityMode?: null | string;
             deliveryRestriction?: null | string;
+            complementIds?: null | string[];
+            alternativeIds?: null | string[];
         };
         UpdateProfileRequest: {
             name: null | string;

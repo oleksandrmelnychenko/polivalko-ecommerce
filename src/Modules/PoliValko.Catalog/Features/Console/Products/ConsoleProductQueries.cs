@@ -104,7 +104,9 @@ internal static class ConsoleProductQueries
         var labels = await ProductLabelSet.LoadAsync(db, [p.Id], now, ct);
         var storeTitles = await LoadStoreTitlesAsync(db, [p.Stock.WarehouseStoreId], ct);
         var storeTitle = p.Stock.WarehouseStoreId is { } storeId ? storeTitles.GetValueOrDefault(storeId) : null;
-        return ToDto(p, linked, Labels(labels.For(p.Id, p.Price.Amount, p.Price.OldAmount, p.CreatedAt)), storeTitle);
+        var links = await ProductLinks.ForEditorAsync(db, p.Id, ct);
+        return ToDto(p, linked, Labels(labels.For(p.Id, p.Price.Amount, p.Price.OldAmount, p.CreatedAt)), storeTitle)
+            with { Complements = links.Complements, Alternatives = links.Alternatives };
     }
 
     public static IReadOnlyList<ConsoleProductLabelDto> Labels(IReadOnlyList<ProductLabel> labels) =>

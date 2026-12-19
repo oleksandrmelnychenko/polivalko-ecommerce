@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Persistence;
+using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
@@ -16,6 +19,7 @@ internal static class BulkUpdateProducts
 
     public static async Task<Results<Ok<BulkUpdateProductsResult>, ValidationProblem>> HandleAsync(
         BulkUpdateProductsRequest request,
+        ClaimsPrincipal user,
         PoliValkoDbContext db,
         IOutbox outbox,
         IAuditLog audit,
@@ -50,7 +54,11 @@ internal static class BulkUpdateProducts
             errors["availabilityMode"] = [$"Допустимі режими: {string.Join(", ", ProductAvailabilityModes.All)}."];
         }
 
-        if (errors.Count == 0 && request.CategoryId is null && request.Brand is null && add.Count == 0 && remove.Count == 0 && request.IsVisible is null && normalizedMode is null)
+        var additions = request.AddComplementIds ?? [];
+        if (errors.Count == 0 && !await ProductLinks.ValidTargetsAsync(db, additions, ids, ct))
+            errors["addComplementIds"] = ["Оберіть до 10 різних супутніх товарів поза архівом і поза вибраною групою."];
+
+        if (errors.Count == 0 && additions.Length == 0 && request.CategoryId is null && request.Brand is null && add.Count == 0 && remove.Count == 0 && request.IsVisible is null && normalizedMode is null)
         {
             errors["productIds"] = ["Оберіть, що змінити: розділ, бренд, мітки, видимість або режим наявності."];
         }
@@ -60,6 +68,9 @@ internal static class BulkUpdateProducts
             return TypedResults.ValidationProblem(errors);
         }
 
+        await using var transaction = additions.Length > 0 ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (transaction is not null)
+            await db.Database.ExecuteSqlAsync($"SELECT id FROM catalog.products WHERE id = ANY ({ids.ToArray()}) ORDER BY id FOR UPDATE", ct);
         var products = await db.Set<Product>().Include(p => p.Stock).Where(p => !p.IsArchived && ids.Contains(p.Id)).ToListAsync(ct);
         if (products.Count != ids.Count)
         {
@@ -72,9 +83,11 @@ internal static class BulkUpdateProducts
         var linked = links.Select(l => (l.ProductId, l.LabelId)).ToHashSet();
         var changed = new HashSet<Guid>();
         var now = time.GetUtcNow();
+        if (additions.Length > 0 && await ProductLinks.AppendAsync(db, products, additions, changed, user.StaffName(), now, ct) is { } error)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["addComplementIds"] = [error] });
         foreach (var product in products)
         {
-            var touched = false;
+            var touched = changed.Contains(product.Id);
             if (request.CategoryId is { } target && product.CategoryId != target)
             {
                 product.CategoryId = target;
@@ -133,6 +146,7 @@ internal static class BulkUpdateProducts
             availabilityMode = normalizedMode,
             addLabelIds = add,
             removeLabelIds = remove,
+            request.AddComplementIds,
             skus = updated.Select(p => p.Sku).ToList(),
         });
         if (normalizedMode is not null)
@@ -140,6 +154,7 @@ internal static class BulkUpdateProducts
             outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
         }
         await db.SaveChangesAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         await storefront.InvalidateAsync([StorefrontTags.Catalog, .. ConsoleProductQueries.ProductTags], ct);
         return TypedResults.Ok(new BulkUpdateProductsResult(updated.Count));
     }

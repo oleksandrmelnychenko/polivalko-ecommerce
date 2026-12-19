@@ -28750,6 +28750,16 @@
               "null",
               "string"
             ]
+          },
+          "addComplementIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -31482,6 +31492,24 @@
           "deliveryRestriction": {
             "type": "string",
             "default": "standard"
+          },
+          "complements": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductComplementDto"
+            }
+          },
+          "alternatives": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductComplementDto"
+            }
           }
         }
       },
@@ -43849,6 +43877,37 @@
           }
         }
       },
+      "ProductComplementDto": {
+        "required": [
+          "id",
+          "name",
+          "sku",
+          "internalCode",
+          "isArchived"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isArchived": {
+            "type": "boolean"
+          }
+        }
+      },
       "ProductDetailsDto": {
         "required": [
           "id",
@@ -44001,6 +44060,24 @@
                 "$ref": "#/components/schemas/MoneyDto"
               }
             ]
+          },
+          "complements": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductListItemDto"
+            }
+          },
+          "alternatives": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductListItemDto"
+            }
           }
         }
       },
@@ -44484,6 +44561,26 @@
               "null",
               "string"
             ]
+          },
+          "complementIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "alternativeIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -50833,6 +50930,26 @@
               "null",
               "string"
             ]
+          },
+          "complementIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "alternativeIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },

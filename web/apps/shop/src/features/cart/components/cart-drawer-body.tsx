@@ -11,6 +11,7 @@ import { CartEmpty } from "./cart-empty";
 import { RemoveCartItem } from "./remove-cart-item";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartLine } from "../lib/cart-store";
+import { cartQuantityLabel } from "../lib/cart-quantity";
 import { useCart, useCartActions } from "./cart-provider";
 
 const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, ...line }: CartLine & {
@@ -50,7 +51,7 @@ const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, 
 });
 
 export function CartDrawerBody() {
-  const { ready, saving, error, cart, lines, isOpen, close, count, refresh } = useCart();
+  const { ready, saving, error, cart, lines, isOpen, close, refresh } = useCart();
   const panel = useRef<HTMLElement>(null);
   const quoted = new Map(cart?.items.map(item => [item.productId, item]));
   const amount = (line: typeof lines[number]) =>
@@ -143,7 +144,7 @@ export function CartDrawerBody() {
         {lines.length > 0 && (
           <div className="drawer__foot">
             <dl className="totals">
-              <dt>Разом, {count} шт.</dt>
+              <dt>Разом, {cartQuantityLabel(lines)}</dt>
               <dd className="num"><span className="money">{formatPrice(subtotal)}</span></dd>
             </dl>
             <div className="drawer__actions">

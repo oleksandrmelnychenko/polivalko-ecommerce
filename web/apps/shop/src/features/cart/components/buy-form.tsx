@@ -43,7 +43,7 @@ export function BuyForm({
       {children}
       <div className={actionsClassName}>
         {inCartQuantity > 0 ? (
-          <InCartButton name={product.name} quantity={inCartQuantity} className="btn btn--graphite" />
+          <InCartButton name={product.name} byMetre={product.byMetre} quantity={inCartQuantity} className="btn btn--graphite" />
         ) : live === null ? (
           <button type="button" className="btn btn--quiet" onClick={() => recheckStock(product.productId)}>
             Повторити перевірку наявності

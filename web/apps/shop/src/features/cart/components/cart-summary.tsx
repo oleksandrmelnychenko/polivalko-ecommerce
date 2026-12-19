@@ -3,12 +3,12 @@ import type { Quote } from "@polivalko/shared/api/types";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import { DeliveryIcon } from "@/shared/ui/delivery-icon";
 
-export function CartSummary({ quote, count, blocking }: { quote: Quote | null; count: number; blocking: boolean }) {
+export function CartSummary({ quote, quantityLabel, blocking }: { quote: Quote | null; quantityLabel: string; blocking: boolean }) {
   return (
     <aside className="summary" aria-labelledby="cart-summary-title">
       <h2 id="cart-summary-title">Разом</h2>
       <dl className="totals">
-        <dt>Товари, {count} шт.</dt>
+        <dt>Товари, {quantityLabel}</dt>
         <dd><span className="money">{quote ? formatMoney(quote.subtotal) : "…"}</span></dd>
         <dt className="grand">Сума</dt>
         <dd className="grand"><span className="money">{quote ? formatMoney(quote.total) : "…"}</span></dd>

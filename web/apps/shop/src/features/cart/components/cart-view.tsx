@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useHydrated } from "@/shared/hooks/use-hydrated";
 import { useCartQuote } from "../hooks/use-cart-quote";
 import { cartRows } from "../lib/cart-rows";
+import { cartQuantityLabel } from "../lib/cart-quantity";
 import { CartSuggestions } from "./cart-suggestions";
 import { CartEmpty } from "./cart-empty";
 import { CartLines } from "./cart-lines";
@@ -11,7 +12,7 @@ import { useCart } from "./cart-provider";
 import { CartSummary } from "./cart-summary";
 
 export function CartView() {
-  const { ready, saving, error, refresh, lines, count, setQuantity, remove, clear } = useCart();
+  const { ready, saving, error, refresh, lines, setQuantity, remove, clear } = useCart();
   const { quote, failed, refresh: refreshQuote } = useCartQuote();
   const hydrated = useHydrated();
   const rows = useMemo(() => cartRows(quote, lines), [quote, lines]);
@@ -28,7 +29,7 @@ export function CartView() {
     <div className="cart">
       <p role="status" className="visually-hidden">{saving ? "Зберігаємо кошик…" : ""}</p>
       <CartLines rows={rows} quote={quote} failed={failed} retryQuote={() => void refreshQuote()} setQuantity={setQuantity} remove={remove} clear={clear} />
-      <CartSummary quote={quote} count={count} blocking={blocking} />
+      <CartSummary quote={quote} quantityLabel={cartQuantityLabel(rows)} blocking={blocking} />
       <CartSuggestions />
     </div>
   );

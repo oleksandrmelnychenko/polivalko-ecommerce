@@ -76,7 +76,8 @@ public sealed record ProductDetailsDto(
     string? InternalCode = null,
     string? SupplierSku = null,
     bool HasLongDescription = false, bool ByMetre = false,
-    List<BundlePartDto>? Bundle = null, MoneyDto? BundleSavings = null);
+    List<BundlePartDto>? Bundle = null, MoneyDto? BundleSavings = null,
+    List<ProductListItemDto>? Complements = null, List<ProductListItemDto>? Alternatives = null);
 
 public sealed record BrandFacet(string Name, int Count);
 

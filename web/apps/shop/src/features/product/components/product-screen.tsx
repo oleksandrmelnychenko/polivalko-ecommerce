@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import type { ProductDetails } from "@polivalko/shared/api/types";
 import type { DeliveryFacts } from "@/shared/lib/delivery-facts";
 import { TrackViewItem } from "@/features/analytics";
-import { categoryAncestors, discountPercent, ProductLabels, withoutSaleLabel } from "@/features/catalog";
+import { categoryAncestors, discountPercent, ProductLabels, ProductTiles, withoutSaleLabel } from "@/features/catalog";
 import { Gallery } from "./gallery";
 import { ProductAsk, ProductAskPending } from "./product-ask";
 import { ProductBuybox } from "./product-buybox";
@@ -88,9 +88,23 @@ export function ProductScreen({ product, deliveryFacts, askPhone }: {
       </Suspense>
 
       {overview}
-      <Suspense fallback={null}>
-        <RelatedProducts category={product.category.slug} exclude={product.id} name={product.name} />
-      </Suspense>
+      {!!product.complements?.length && (
+        <section className="related" aria-labelledby="complements-title">
+          <div className="related__head"><h2 id="complements-title">Супутні товари</h2></div>
+          <ProductTiles products={product.complements} />
+        </section>
+      )}
+      {product.alternatives == null ? (
+        <Suspense fallback={null}>
+          <RelatedProducts category={product.category.slug} exclude={product.id} name={product.name}
+            skip={product.complements?.map((item) => item.id)} />
+        </Suspense>
+      ) : product.alternatives.length > 0 && (
+        <section className="related" aria-labelledby="alternatives-title">
+          <div className="related__head"><h2 id="alternatives-title">Аналоги</h2></div>
+          <ProductTiles products={product.alternatives} />
+        </section>
+      )}
     </div>
   );
 }

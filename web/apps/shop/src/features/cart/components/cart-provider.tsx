@@ -104,7 +104,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       error: state.error ?? (sessionFailed ? "Немає зв’язку із сервером. Кошик завантажиться, щойно зв’язок відновиться." : null),
       refresh: () => (sessionFailed ? refreshSession().then(() => undefined) : refreshCart(true)),
       lines,
-      count: lines.reduce((n, l) => n + l.quantity, 0),
+      count: lines.some(l => l.byMetre) && lines.some(l => !l.byMetre)
+        ? lines.length
+        : lines.reduce((n, l) => n + l.quantity, 0),
       subtotal: lines.reduce((sum, l) => sum + Number(l.price) * l.quantity, 0),
       isOpen,
     }),

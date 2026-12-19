@@ -7,6 +7,7 @@ using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Console.Categories;
 using PoliValko.Catalog.Features.Console.Products;
+using PoliValko.Catalog.Features.Storefront;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Navkolo.Features.NightlyStockSync;
 using PoliValko.SharedKernel;
@@ -18,6 +19,80 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
     private const string Products = "/api/v1/console/catalog/products";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Model_search_ignores_case_spaces_and_dashes_and_unique_internal_codes_win()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var controller = await api.AddProductAsync("hospodarchi-tovary", "Контролер Hunter NODE-100", 200m);
+        var valve = await api.AddProductAsync("hospodarchi-tovary", "Контролер NODE-100-Valve-B", 250m);
+        var spaced = await api.AddProductAsync("hospodarchi-tovary", "Контролер Node 100", 220m);
+        await api.AddProductAsync("hospodarchi-tovary", "Контролер NODE-BT-100", 230m);
+        var hose = await api.AddProductAsync("hospodarchi-tovary", "Садовий шланг", 35m);
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == hose.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.SourceCode, "8310"), Ct));
+        var adapter = await api.AddProductAsync("hospodarchi-tovary", "Адаптер 8310-33", 65m);
+        async Task Check(string term, params Guid[] expected)
+        {
+            var q = $"q={Uri.EscapeDataString(term)}";
+            var site = await admin.ReadAsync<ProductSearchResponse>($"/api/v1/products?{q}");
+            site.Items.Select(p => p.Id).ShouldBe(expected, ignoreOrder: true, customMessage: term);
+            (await ListAsync(admin, q)).Items.Select(p => p.Id).ShouldBe(expected, ignoreOrder: true, customMessage: term);
+        }
+        foreach (var text in new[] { "NODE-100", "Node 100", "node100", "NoDe‑100", "node – 100", "node   100" })
+            await Check(text, controller.Id, valve.Id, spaced.Id);
+        await Check("node 100 VALVE b", valve.Id);
+        await Check("8310", hose.Id);
+        await Check("8310-33", adapter.Id);
+    }
+
+    [Fact]
+    public async Task Product_links_keep_order_skip_unavailable_and_support_atomic_bulk_additions()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var hose = await api.AddProductAsync("hospodarchi-tovary", "Шланг з ручним підбором", 35m);
+        var second = await api.AddProductAsync("hospodarchi-tovary", "Другий шланг", 37m);
+        var connector = await api.AddProductAsync("novyi-rik", "Конектор", 90m);
+        var adapter = await api.AddProductAsync("novyi-rik", "Перехідник", 25m);
+        var missing = await api.AddProductAsync("novyi-rik", "Відсутня муфта", 30m, stock: 0);
+        var hidden = await api.AddProductAsync("novyi-rik", "Прихована муфта", 45m, visible: false);
+        var alternative = await api.AddProductAsync("hospodarchi-tovary", "Подібний шланг", 45m);
+        var nozzle = await api.AddProductAsync("novyi-rik", "Насадка", 0.02m);
+        var route = $"{Products}/{hose.Id}";
+        var initial = new ProductStorefrontSnapshot(null, hose.Slug, hose.CategoryId, null, null, true, null, null, [], [],
+            ComplementIds: [], AlternativeIds: []);
+        var edit = new UpdateProductRequest(null, hose.Slug, null, null, null, true, null, null, [],
+            ExpectedStorefront: initial, ComplementIds: [connector.Id, missing.Id, adapter.Id, hidden.Id], AlternativeIds: [alternative.Id]);
+        Task<HttpResponseMessage> Save(UpdateProductRequest request) => admin.PutAsJsonAsync(route, request, TestJson.Options, Ct);
+        Task<List<ProductListItemDto>> Cart(string ids) => admin.ReadAsync<List<ProductListItemDto>>($"/api/v1/products/cart-suggestions/list?products={ids}");
+        (await Save(edit with { ComplementIds = [hose.Id] })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Save(edit with { ComplementIds = [adapter.Id, adapter.Id] })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Save(edit)).EnsureSuccessStatusCode();
+        (await Save(edit with { ComplementIds = [] })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var saved = await admin.ReadAsync<ConsoleProductDto>(route);
+        saved.Complements!.Select(x => x.Id).ShouldBe(edit.ComplementIds!);
+        saved.Alternatives!.ShouldHaveSingleItem().Id.ShouldBe(alternative.Id);
+        var details = await admin.ReadAsync<ProductDetailsDto>($"/api/v1/products/{hose.Slug}");
+        details.Complements!.Select(x => x.Id).ShouldBe([connector.Id, adapter.Id]);
+        details.Alternatives!.ShouldHaveSingleItem().Id.ShouldBe(alternative.Id);
+        (await Cart(hose.Id.ToString())).Select(x => x.Id).ShouldBe([connector.Id, adapter.Id]);
+        var mixed = await Cart($"{hose.Id},{connector.Id}");
+        mixed[0].Id.ShouldBe(adapter.Id);
+        mixed.ShouldContain(p => p.Id == nozzle.Id);
+        mixed.ShouldNotContain(p => p.Id == connector.Id || p.Id == alternative.Id || p.Id == hose.Id);
+        var bulk = new BulkUpdateProductsRequest([second.Id, hose.Id], null, null, null, null, null, AddComplementIds: [alternative.Id]);
+        (await admin.PostAsJsonAsync($"{Products}/bulk", bulk, TestJson.Options, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.ReadAsync<ConsoleProductDto>($"{Products}/{second.Id}")).Complements!.ShouldBeEmpty();
+        bulk = bulk with { AddComplementIds = [connector.Id, nozzle.Id] };
+        foreach (var expected in new[] { 2, 0 })
+            (await (await admin.PostAsJsonAsync($"{Products}/bulk", bulk, TestJson.Options, Ct)).ReadAsync<BulkUpdateProductsResult>()).Updated.ShouldBe(expected);
+        (await Cart(hose.Id.ToString())).Select(x => x.Id).ShouldBe([connector.Id, adapter.Id, nozzle.Id]);
+        (await Cart($"{hose.Id},{second.Id}")).Select(x => x.Id).ShouldBe([connector.Id, nozzle.Id, adapter.Id]);
+        (await Save(edit with { ComplementIds = [], ExpectedStorefront = null, AlternativeIds = null })).EnsureSuccessStatusCode();
+        var automatic = await Cart(hose.Id.ToString());
+        automatic.ShouldNotBeEmpty();
+        automatic.ShouldNotContain(p => p.Id == alternative.Id);
+    }
 
     [Fact]
     public async Task Cart_suggestions_use_configured_category_skip_cart_and_expired_promotions()

@@ -15,7 +15,7 @@ export function AddToCart({ product, inStock, fallback = null }: { product: Cart
   const { add } = useCartActions();
   const inCartQuantity = useCartItemQuantity(product.productId);
   const live = useLiveStock(product.productId);
-  if (inCartQuantity > 0) return <InCartButton name={product.name} quantity={inCartQuantity} className="tile__buy" />;
+  if (inCartQuantity > 0) return <InCartButton name={product.name} byMetre={product.byMetre} quantity={inCartQuantity} className="tile__buy" />;
   if (!(live ? live.inStock : inStock)) return fallback;
   return (
     <button type="button" className="tile__buy cart-purchase" onClick={() => add(product, 1)} aria-label={`До кошика: ${product.name}`}>

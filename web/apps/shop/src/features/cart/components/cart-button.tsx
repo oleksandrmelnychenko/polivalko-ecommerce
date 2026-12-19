@@ -3,9 +3,10 @@
 import { ShoppingBagIcon } from "@polivalko/shared/ui/icons";
 import { preloadCartDrawer } from "./cart-drawer";
 import { useCart } from "./cart-provider";
+import { cartQuantityLabel } from "../lib/cart-quantity";
 
 export function CartButton() {
-  const { count, open, close, isOpen } = useCart();
+  const { count, lines, open, close, isOpen } = useCart();
   return (
     <button
       type="button"
@@ -16,7 +17,7 @@ export function CartButton() {
       onClick={isOpen ? close : open}
       aria-expanded={isOpen}
       aria-controls="mini-cart"
-      aria-label={count > 0 ? `Кошик, позицій: ${count}` : "Кошик"}
+      aria-label={count > 0 ? `Кошик, ${cartQuantityLabel(lines)}` : "Кошик"}
     >
       <ShoppingBagIcon />
       {count > 0 && <span key={count} className="cart-button__count" aria-hidden="true">

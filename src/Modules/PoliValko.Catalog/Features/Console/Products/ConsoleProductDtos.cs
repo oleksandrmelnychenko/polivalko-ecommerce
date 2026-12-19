@@ -171,7 +171,8 @@ public sealed record BulkUpdateProductsRequest(
     IReadOnlyList<Guid>? AddLabelIds,
     IReadOnlyList<Guid>? RemoveLabelIds,
     bool? IsVisible,
-    string? AvailabilityMode = null);
+    string? AvailabilityMode = null,
+    Guid[]? AddComplementIds = null);
 
 public sealed record BulkUpdateProductsResult(int Updated);
 
@@ -190,6 +191,8 @@ public sealed record NavkoloProductFieldsDto(
     DateOnly? SaleUntil = null);
 
 public sealed record ConsoleProductImageDto(Guid Id, string Url, string Alt, int SortOrder, string? Credit);
+
+public sealed record ProductComplementDto(Guid Id, string Name, string Sku, string? InternalCode, bool IsArchived);
 
 public sealed record ConsoleProductDto(
     Guid Id,
@@ -217,7 +220,9 @@ public sealed record ConsoleProductDto(
     string AvailabilityMode = ProductAvailabilityModes.Auto,
     DateTimeOffset? EditedAt = null,
     string? EditedBy = null,
-    string DeliveryRestriction = DeliveryRestrictions.Standard);
+    string DeliveryRestriction = DeliveryRestrictions.Standard,
+    IReadOnlyList<ProductComplementDto>? Complements = null,
+    IReadOnlyList<ProductComplementDto>? Alternatives = null);
 
 public sealed record UpdateProductRequest(
     string? DisplayName,
@@ -233,14 +238,18 @@ public sealed record UpdateProductRequest(
     ProductAccountingEdit? Accounting = null,
     ProductStorefrontSnapshot? ExpectedStorefront = null,
     string? AvailabilityMode = null,
-    string? DeliveryRestriction = null);
+    string? DeliveryRestriction = null,
+    Guid[]? ComplementIds = null,
+    Guid[]? AlternativeIds = null);
 
 public sealed record ProductStorefrontSnapshot(
     string? DisplayName, string Slug, Guid CategoryId, string? Brand, string? DescriptionHtml,
     bool IsVisible, string? SeoTitle, string? SeoDescription,
     IReadOnlyList<ProductAttributeDto> Attributes, IReadOnlyList<Guid> LabelIds,
     string? AvailabilityMode = null,
-    string? DeliveryRestriction = null);
+    string? DeliveryRestriction = null,
+    Guid[]? ComplementIds = null,
+    Guid[]? AlternativeIds = null);
 
 public sealed record ProductAccountingFields(string Sku, string Name, string? GroupRef, string? VariantGroup, string? VariantLabel);
 

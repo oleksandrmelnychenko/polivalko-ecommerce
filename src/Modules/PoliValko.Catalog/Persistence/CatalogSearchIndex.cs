@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
@@ -15,7 +16,7 @@ namespace PoliValko.Catalog.Persistence;
 /// (products, categories/groups, and brands). Checks a lightweight catalog version fingerprint on each call so
 /// mutations are reflected immediately with zero stale results while warm queries execute in-memory in ~1-2ms.
 /// </summary>
-internal sealed class CatalogSearchIndex : IDisposable
+internal sealed partial class CatalogSearchIndex : IDisposable
 {
     private static readonly HashSet<string> BarcodeAttrSet = new(SearchBarcodeParser.BarcodeAttributeNames, StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> CodeAttrSet = new(SearchBarcodeParser.CodeAttributeNames, StringComparer.OrdinalIgnoreCase);
@@ -76,7 +77,7 @@ internal sealed class CatalogSearchIndex : IDisposable
         CancellationToken ct)
     {
         var snapshot = await LoadStorefrontAsync(db, ct);
-        return snapshot.Products.Search(query, allowedKeys: allowedProductIds);
+        return snapshot.Products.SearchAnalyzed(SearchQueryAnalyzer.Analyze(query), allowedKeys: allowedProductIds);
     }
 
     public async Task<IReadOnlyList<CategorySearchHitDto>> SearchStorefrontCategoriesAsync(
@@ -124,7 +125,7 @@ internal sealed class CatalogSearchIndex : IDisposable
         CancellationToken ct)
     {
         var snapshot = await LoadConsoleAsync(db, archived, ct);
-        return snapshot.Products.Search(query, allowedKeys: allowedProductIds, limit: limit);
+        return snapshot.Products.SearchAnalyzed(SearchQueryAnalyzer.Analyze(query), allowedKeys: allowedProductIds, limit: limit);
     }
 
     public async Task<(Guid[] ProductIds, IReadOnlyList<CategorySearchHit> Categories)> SearchConsoleAsync(
@@ -438,7 +439,7 @@ internal sealed class CatalogSearchIndex : IDisposable
         }
 
         return new StorefrontSnapshot(
-            SearchCorpus<Guid>.BuildCancellable(productDocs, cacheTitleOrder: true, cancellationToken: ct),
+            new ProductIndex(products, productDocs, ct),
             SearchCorpus<Guid>.Build(categoryDocs),
             categoryMeta,
             SearchCorpus<Guid>.Build(brandDocs),
@@ -546,12 +547,64 @@ internal sealed class CatalogSearchIndex : IDisposable
         }
 
         return new ConsoleSnapshot(
-            SearchCorpus<Guid>.Build(productDocs, cacheTitleOrder: true),
+            new ProductIndex(products, productDocs, ct),
             SearchCorpus<Guid>.Build(categoryDocs),
             categoryMeta);
     }
 
     private sealed record MergeAlias(Guid PrimaryId, string? OldCode, string OldSku);
+
+    // Keep model aliases out of the general-purpose search engine (orders, people, addresses).
+    [GeneratedRegex(@"[a-zA-Z0-9]+(?:[\s\p{Pd}\u2212\u00AD]+[a-zA-Z0-9]+)+", RegexOptions.NonBacktracking)]
+    private static partial Regex ModelParts();
+
+    private static void AddModelAliases(List<SearchFieldInput> fields, string? title)
+    {
+        if (title is null || !title.Any(char.IsAsciiDigit)) return;
+        foreach (Match match in ModelParts().Matches(title))
+        {
+            var part = match.Value;
+            if (part.Any(char.IsAsciiLetter) && part.Any(char.IsAsciiDigit))
+                fields.Add(new(SearchFieldKind.Variant, SearchTextNormalizer.CompactAlphanumeric(part)));
+        }
+    }
+
+    private sealed class ProductIndex
+    {
+        private readonly SearchCorpus<Guid> _corpus;
+        private readonly Dictionary<string, Guid> _uniqueCodes = new(StringComparer.Ordinal);
+
+        public ProductIndex(List<ProductRow> products, List<SearchDocumentInput<Guid>> documents, CancellationToken ct)
+        {
+            _corpus = SearchCorpus<Guid>.BuildCancellable(documents, cacheTitleOrder: true, cancellationToken: ct);
+            foreach (var p in products)
+            {
+                var code = ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku, null).Code;
+                if (code is not null && code.All(char.IsAsciiDigit) && !_uniqueCodes.TryAdd(code, p.Id))
+                    _uniqueCodes[code] = Guid.Empty; // Ambiguous codes still need normal ranking.
+            }
+        }
+
+        public SearchResult<Guid> SearchAnalyzed(AnalyzedQuery query, IReadOnlySet<Guid>? allowedKeys = null, int? limit = null)
+        {
+            if (_uniqueCodes.TryGetValue(query.Raw.Trim(), out var id) && id != Guid.Empty &&
+                (allowedKeys is null || allowedKeys.Contains(id)))
+                return new([new SearchHit<Guid>(id, 10_000, 5, true, true, 1)], false, null);
+
+            // Try the same model token first for NODE-100, Node 100 and node100. If it isn't a
+            // model (e.g. a product name and a separate size), retain the normal multi-word search.
+            var compact = query.CompactCode;
+            if (compact.Length >= 3 && compact.Any(char.IsAsciiLetter) && compact.Any(char.IsAsciiDigit) &&
+                query.Normalized != compact && query.Normalized.All(c => char.IsAsciiLetterOrDigit(c) ||
+                    char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.DashPunctuation ||
+                    c is '\u2212' or '\u00ad'))
+            {
+                var match = _corpus.Search(compact, allowedKeys: allowedKeys, limit: limit);
+                if (!match.Approximate && match.Hits.Count > 0) return match;
+            }
+            return _corpus.SearchAnalyzed(query, allowedKeys: allowedKeys, limit: limit);
+        }
+    }
 
     private static SearchDocumentInput<Guid> BuildProductDocument(
         ProductRow p,
@@ -568,6 +621,8 @@ internal sealed class CatalogSearchIndex : IDisposable
         }
 
         fields.Add(new SearchFieldInput(SearchFieldKind.Name, p.Name));
+        AddModelAliases(fields, p.Name);
+        if (p.DisplayName != p.Name) AddModelAliases(fields, p.DisplayName);
         fields.Add(new SearchFieldInput(SearchFieldKind.Code, p.Sku));
         fields.Add(new SearchFieldInput(SearchFieldKind.Slug, p.Slug));
 
@@ -692,7 +747,8 @@ internal sealed class CatalogSearchIndex : IDisposable
                 {
                     barcodes.Add(trimmedValue);
                 }
-                else if (CodeAttrSet.Contains(trimmedName))
+                else if (CodeAttrSet.Contains(trimmedName) || trimmedName.Equals("Модель", StringComparison.OrdinalIgnoreCase)
+                    || trimmedName.Equals("Model", StringComparison.OrdinalIgnoreCase))
                 {
                     secondaryCodes.Add(trimmedValue);
                 }
@@ -1036,14 +1092,14 @@ internal sealed class CatalogSearchIndex : IDisposable
     }
 
     private sealed record StorefrontSnapshot(
-        SearchCorpus<Guid> Products,
+        ProductIndex Products,
         SearchCorpus<Guid> Categories,
         Dictionary<Guid, CategorySearchHitDto> CategoryMeta,
         SearchCorpus<Guid> Brands,
         Dictionary<Guid, BrandSearchHitDto> BrandMeta);
 
     private sealed record ConsoleSnapshot(
-        SearchCorpus<Guid> Products,
+        ProductIndex Products,
         SearchCorpus<Guid> Categories,
         Dictionary<Guid, CategorySearchHit> CategoryMeta);
 

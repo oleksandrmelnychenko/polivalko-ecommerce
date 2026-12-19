@@ -5,7 +5,7 @@ import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
-import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
+import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
@@ -51,6 +51,7 @@ const getRowId = (row: ProductRow) => row.id
 const countFormat = new Intl.NumberFormat('uk-UA')
 
 const BULK_DONE: Record<BulkAction, string> = {
+  addComplements: 'Додано супутні товари до карток',
   category: 'Категорію змінено',
   brand: 'Бренд змінено',
   addLabel: 'Мітку додано',
@@ -242,14 +243,14 @@ export function ProductsPage() {
     setBulkAction(action)
   }
 
-  async function applyBulk(action: BulkAction, value: string) {
+  async function applyBulk(action: BulkAction, value: string, addComplementIds?: string[]) {
     setBulkBusy(true)
     setBulkError(null)
     try {
       const productIds = [...selected]
       const result = action === 'availabilityMode'
         ? await withCsrf((headers) => setProductsAvailabilityMode(headers, productIds, value as ProductAvailabilityMode))
-        : await withCsrf((headers) => bulkUpdateProducts(headers, bulkBody(action, value, productIds)))
+        : await withCsrf((headers) => bulkUpdateProducts(headers, { ...bulkBody(action, value, productIds), addComplementIds }))
       if (result.response.ok) {
         const updated = result.data?.updated ?? 0
         setBulkAction(null)
@@ -258,7 +259,7 @@ export function ProductsPage() {
         else notifySuccess(`${BULK_DONE[action]}: ${updated}.`)
         reloadAll()
       } else {
-        setBulkError(problemMessage(result.error, 'Зміни не збережено.'))
+        setBulkError(fieldErrors(result.error).addComplementIds ?? problemMessage(result.error, 'Зміни не збережено.'))
       }
     } catch {
       setBulkError(NETWORK_ERROR)
@@ -475,14 +476,14 @@ export function ProductsPage() {
         <Suspense fallback={null}>
           <ProductsBulkDialog
             action={bulkAction}
-            count={selected.size}
+            productIds={[...selected]}
             categories={categories}
             categoryMeta={categoryMeta}
             brands={brandOptions ? [{ value: NO_BRAND, label: 'Без бренду (прибрати бренд)' }, ...brandOptions] : []}
             labels={manualLabels ?? []}
             busy={bulkBusy}
             error={bulkError}
-            onSubmit={(action, value) => void applyBulk(action, value)}
+            onSubmit={(action, value, ids) => void applyBulk(action, value, ids)}
             onClose={() => {
               if (!bulkBusy) setBulkAction(null)
             }}

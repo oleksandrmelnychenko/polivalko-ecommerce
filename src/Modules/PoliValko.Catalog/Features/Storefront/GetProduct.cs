@@ -148,6 +148,10 @@ internal static class GetProduct
             }
             else mainAvailability = mainAvailability with { InStock = false };
         }
+        var links = (await ProductLinks.LoadAsync(db, [row.Id], ct)).GetValueOrDefault(row.Id, ProductLinks.Empty);
+        var linked = await CartSuggestions.AvailableAsync(db, visibleProducts, [.. links.Complements, .. links.Alternatives], time, ct);
+        List<ProductListItemDto>? Selected(Guid[] ids) =>
+            ids.Length == 0 ? null : linked.Where(p => ids.Contains(p.Id)).ToList();
         return TypedResults.Ok(new ProductDetailsDto(
             row.Id,
             row.Slug,
@@ -169,6 +173,7 @@ internal static class GetProduct
             await BrandPages.SlugForAsync(db, visibleProducts, row.Brand, ct),
             mainAvailability.DeliveryNote, codes.Code, codes.Article, GetSitemap.HasLongDescription(row.DescriptionHtml),
             StorefrontProduct.ByMetre(row.Attributes.FirstOrDefault(a => a.Name.Trim().ToLowerInvariant() is
-                "одиниця виміру" or "од. виміру" or "unit")?.Value), bundle, savings));
+                "одиниця виміру" or "од. виміру" or "unit")?.Value), bundle, savings,
+            Selected(links.Complements), Selected(links.Alternatives)));
     }
 }

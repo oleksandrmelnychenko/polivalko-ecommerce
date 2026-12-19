@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { memo, type ReactNode } from "react";
 import type { Quote } from "@polivalko/shared/api/types";
-import { countProducts, formatMoney } from "@polivalko/shared/lib/format";
+import { formatMoney } from "@polivalko/shared/lib/format";
 import { thumb } from "@/shared/lib/images";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
-import { RemoveCartItem, type CartRow } from "@/features/cart";
+import { cartQuantityLabel, RemoveCartItem, type CartRow } from "@/features/cart";
 
 const SummaryLine = memo(function SummaryLine({ setQuantity, remove, ...item }: Pick<CartRow,
-  "issue" | "deliveryNote" | "productId" | "imageUrl" | "slug" | "name" | "unit" | "quantity" | "total"
+  "issue" | "deliveryNote" | "productId" | "imageUrl" | "slug" | "name" | "unit" | "byMetre" | "quantity" | "total"
 > & {
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -22,7 +22,7 @@ const SummaryLine = memo(function SummaryLine({ setQuantity, remove, ...item }: 
           {item.slug ? <Link href={`/product/${item.slug}`}>{item.name}</Link> : item.name}
         </p>
         <p className="co-summary__unit">
-          <span className="money">{item.unit}</span> за шт.
+          <span className="money">{item.unit}</span> за {item.byMetre ? "м" : "шт."}
         </p>
         {deliveryNote && <p className="line__note">{deliveryNote}</p>}
         <div className="line__controls">
@@ -67,12 +67,11 @@ export function CheckoutSummary({
   remove: (productId: string) => void;
   consent: ReactNode;
 }) {
-  const count = rows.reduce((sum, item) => sum + item.quantity, 0);
   return (
     <aside className="summary co-summary" aria-labelledby="summary-title">
       <header className="co-summary__head">
         <h2 id="summary-title">Ваше замовлення</h2>
-        {count > 0 && <span>{countProducts(count)}</span>}
+        {rows.length > 0 && <span>{cartQuantityLabel(rows)}</span>}
       </header>
       {quoteError && (
         <p className="notice notice--error" role="alert">
@@ -106,6 +105,7 @@ export function CheckoutSummary({
             slug={item.slug}
             name={item.name}
             unit={item.unit}
+            byMetre={item.byMetre}
             quantity={item.quantity}
             total={item.total}
             setQuantity={setQuantity}
