@@ -3,7 +3,7 @@
 import { ProductCodes } from "@/shared/ui/product-codes";
 import Link from "next/link";
 import { memo, useEffect, useEffectEvent, useRef } from "react";
-import { formatPrice } from "@polivalko/shared/lib/format";
+import { formatMoney, formatPrice } from "@polivalko/shared/lib/format";
 import { thumb } from "@/shared/lib/images";
 import { CloseIcon } from "@polivalko/shared/ui/icons";
 import { CartSuggestions } from "./cart-suggestions";
@@ -13,9 +13,14 @@ import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartLine } from "../lib/cart-store";
 import { cartQuantityLabel } from "../lib/cart-quantity";
 import { useCart, useCartActions } from "./cart-provider";
+import { useCartQuote } from "../hooks/use-cart-quote";
+import { shortageMessage } from "../lib/shortage";
+import { StockWarning } from "./stock-warning";
+import { CartPayment } from "./cart-payment";
 
-const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, ...line }: CartLine & {
+const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, warning, total, ...line }: CartLine & {
   unavailable: boolean;
+  warning: string | null;
   deliveryNote: string | null;
   total: number;
 }) {
@@ -46,6 +51,7 @@ const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, 
         </div>
       </div>
       <p className="line__total"><span className="money">{formatPrice(total)}</span></p>
+      <StockWarning message={warning} />
     </li>
   );
 });
@@ -53,11 +59,16 @@ const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, 
 export function CartDrawerBody() {
   const { ready, saving, error, cart, lines, isOpen, close, refresh } = useCart();
   const panel = useRef<HTMLElement>(null);
-  const quoted = new Map(cart?.items.map(item => [item.productId, item]));
-  const amount = (line: typeof lines[number]) =>
-    quoted.get(line.productId)?.issue === "unavailable" ? 0 : Number(line.price) * line.quantity;
+  const { quote, failed, refresh: retryQuote } = useCartQuote();
+  const items = quote?.items ?? cart?.items;
+  const quoted = new Map(items?.map(item => [item.productId, item]));
+  const amount = (line: typeof lines[number]) => {
+    const item = quoted.get(line.productId);
+    if (quote && item) return Number(item.lineTotal.value);
+    return item?.issue === "unavailable" ? 0 : Number(line.price) * line.quantity;
+  };
   const subtotal = lines.reduce((sum, line) => sum + amount(line), 0);
-  const blocked = cart?.items.some(item => item.issue) ?? false;
+  const blocked = items?.some(item => item.issue) ?? false;
   const sync = useEffectEvent(() => {
     if (document.visibilityState === "visible" && ready && !saving && lines.length) void refresh();
   });
@@ -135,7 +146,8 @@ export function CartDrawerBody() {
               const quotedItem = quoted.get(line.productId);
               const unavailable = quotedItem?.issue === "unavailable";
               const deliveryNote = !unavailable && quotedItem?.deliveryNote?.trim() ? quotedItem.deliveryNote.trim() : null;
-              return <DrawerLine key={line.productId} {...line} unavailable={unavailable} deliveryNote={deliveryNote} total={amount(line)} />;
+              const warning = quotedItem && quote ? shortageMessage(quotedItem) : null;
+              return <DrawerLine key={line.productId} {...line} unavailable={unavailable} deliveryNote={deliveryNote} warning={warning} total={amount(line)} />;
             })}
             {isOpen && lines.length > 0 && <li style={{ minWidth: 0 }}><CartSuggestions /></li>}
           </ul>
@@ -145,8 +157,14 @@ export function CartDrawerBody() {
           <div className="drawer__foot">
             <dl className="totals">
               <dt>Разом, {cartQuantityLabel(lines)}</dt>
-              <dd className="num"><span className="money">{formatPrice(subtotal)}</span></dd>
+              <dd className="num"><span className="money">{quote ? formatMoney(quote.total) : formatPrice(subtotal)}</span></dd>
             </dl>
+            {failed ? (
+              <p className="field__help" role="status">
+                Не вдалося перевірити залишки й оплату.{" "}
+                <button className="link" type="button" onClick={() => void retryQuote()}>Повторити</button>
+              </p>
+            ) : <CartPayment quote={quote} />}
             <div className="drawer__actions">
               <Link href="/cart" className="btn btn--quiet" onClick={close}>Перейти до кошика</Link>
               {!blocked && <Link href="/checkout" className="btn drawer__checkout" onClick={close}>

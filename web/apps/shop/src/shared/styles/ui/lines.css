@@ -10,3 +10,18 @@
 .line__controls { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-xs); }
 .line__total { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .line__issue { margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--color-error); }
+.stock-warning {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fff4e5;
+  color: #803c0b;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.stock-warning::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e37814; }
+.cart-line .stock-warning, .buybox .stock-warning { margin-top: 10px; }

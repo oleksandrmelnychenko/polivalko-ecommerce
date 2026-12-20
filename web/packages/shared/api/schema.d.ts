@@ -10905,6 +10905,7 @@ export interface components {
             /** @default false */
             byMetre: boolean;
             oldPrice?: null | components["schemas"]["MoneyDto"];
+            shortage?: null | components["schemas"]["StockShortageDto"];
         };
         QuoteRequest: {
             items: null | components["schemas"]["CartLineRequest"][];
@@ -11916,6 +11917,11 @@ export interface components {
             /** Format: uuid */
             targetStoreId?: null | string;
             targetStore?: null | string;
+        };
+        StockShortageDto: {
+            /** Format: int32 */
+            missing: number;
+            requiresConfirmation: boolean;
         };
         StorefrontModeDto: {
             mode: string;

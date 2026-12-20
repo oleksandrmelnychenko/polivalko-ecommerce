@@ -2,8 +2,11 @@ import Link from "next/link";
 import type { Quote } from "@polivalko/shared/api/types";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import { DeliveryIcon } from "@/shared/ui/delivery-icon";
+import { paymentTerms, paymentTitle } from "@/shared/lib/payment-terms";
+import { CartPayment } from "./cart-payment";
 
 export function CartSummary({ quote, quantityLabel, blocking }: { quote: Quote | null; quantityLabel: string; blocking: boolean }) {
+  const terms = paymentTerms(quote?.codPrepayment);
   return (
     <aside className="summary" aria-labelledby="cart-summary-title">
       <h2 id="cart-summary-title">Разом</h2>
@@ -13,6 +16,7 @@ export function CartSummary({ quote, quantityLabel, blocking }: { quote: Quote |
         <dt className="grand">Сума</dt>
         <dd className="grand"><span className="money">{quote ? formatMoney(quote.total) : "…"}</span></dd>
       </dl>
+      {quote && <CartPayment quote={quote} />}
 
       {quote && quote.deliveryMethods.length > 0 && (
         <section className="cart-ways" aria-labelledby="cart-ways-title">
@@ -25,7 +29,7 @@ export function CartSummary({ quote, quantityLabel, blocking }: { quote: Quote |
                   <b>{d.name}</b>
                   {d.description && <span>{d.description}</span>}
                   <span>{d.priceNote || (d.code === "pickup" ? "Безкоштовно" : "За тарифами перевізника")}</span>
-                  {d.paymentMethods.length > 0 && <small>Оплата: {d.paymentMethods.map((p) => p.name).join(", ")}</small>}
+                  {d.paymentMethods.length > 0 && <small>Оплата: {d.paymentMethods.map((p) => paymentTitle(p, terms)).join(", ")}</small>}
                 </div>
               </li>
             ))}

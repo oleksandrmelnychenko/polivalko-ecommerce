@@ -6,9 +6,10 @@ import { thumb } from "@/shared/lib/images";
 import { RemoveCartItem } from "./remove-cart-item";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartRow } from "../lib/cart-rows";
+import { StockWarning } from "./stock-warning";
 
 const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }: Pick<CartRow,
-  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "internalCode" | "byMetre" | "oldPrice" | "unit" | "quantity" | "total"
+  "issue" | "warning" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "internalCode" | "byMetre" | "oldPrice" | "unit" | "quantity" | "total"
 > & {
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -48,6 +49,7 @@ const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }:
       </div>
       <p className="line__total"><span className="money">{row.total}</span></p>
       <RemoveCartItem name={row.name} onRemove={() => remove(row.productId)} />
+      <StockWarning message={row.warning} />
     </li>
   );
 });
@@ -100,6 +102,7 @@ export function CartLines({
           <CartLineItem
             key={row.productId}
             issue={row.issue}
+            warning={row.warning}
             deliveryNote={row.deliveryNote}
             productId={row.productId}
             slug={row.slug}

@@ -27,7 +27,11 @@ public sealed record QuoteLineDto(
     string? Issue,
     string? DeliveryNote = null,
     string? InternalCode = null,
-    string? SupplierSku = null, bool ByMetre = false, MoneyDto? OldPrice = null);
+    string? SupplierSku = null, bool ByMetre = false, MoneyDto? OldPrice = null,
+    StockShortageDto? Shortage = null);
+
+/// <summary>Only the part of a purchasable line that exceeds free warehouse stock. Never a blocking issue.</summary>
+public sealed record StockShortageDto(int Missing, bool RequiresConfirmation);
 
 public sealed record PaymentMethodOptionDto(string Code, string Name, IReadOnlyList<CardPaymentOptionDto>? Providers = null);
 

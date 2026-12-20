@@ -260,14 +260,46 @@ public sealed class CheckoutApiTests(ApiFactory api)
         quote.Items[0].Issue.ShouldBeNull();
         quote.Items[0].InStock.ShouldBeTrue();
         quote.Items[0].LineTotal.ShouldBe(new MoneyDto("900.00", "UAH"));
+        quote.Items[0].Shortage.ShouldBeNull();
         quote.Items[1].Issue.ShouldBeNull();
         quote.Items[1].InStock.ShouldBeTrue();
+        quote.Items[1].Shortage.ShouldBe(new StockShortageDto(2, true));
+        quote.Items[2].Shortage.ShouldBeNull();
         quote.Items[2].Issue.ShouldBe(QuoteIssues.Unavailable);
         quote.Items[2].InStock.ShouldBeFalse();
         quote.Subtotal.ShouldBe(new MoneyDto("4500.00", "UAH"));
         quote.RequiresConfirmation.ShouldBeTrue();
         quote.DeliveryMethods.Select(d => d.Code).ShouldBe([DeliveryCodes.NovaPoshta, DeliveryCodes.NovaPoshtaCourier, DeliveryCodes.Pickup]);
         quote.DataFresh.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(60, 5, 1, 60, 0)]
+    [InlineData(100, 2, 2, 200, 0)]
+    [InlineData(80, 4, 5, 200, 200)]
+    [InlineData(192, 4, 5, 200, 760)]
+    [InlineData(60, 5, 6, 200, 160)]
+    [InlineData(85, 9, 10, 200, 650)]
+    public async Task Quote_prices_full_quantity_and_warns_only_above_free_stock(
+        int price, int stock, int quantity, int upfront, int balance)
+    {
+        var product = await api.AddProductAsync("vse-dlia-polyvu", "Товар для перевірки передоплати", price, stock: stock);
+        var response = await _client.PostAsJsonAsync("/api/v1/checkout/quote",
+            new QuoteRequest([new(product.Id, quantity)]), TestJson.Options, Ct);
+        var quote = await response.ReadAsync<QuoteDto>();
+        var item = quote.Items.ShouldHaveSingleItem();
+        item.Issue.ShouldBeNull();
+        item.InStock.ShouldBeTrue();
+        item.Shortage.ShouldBe(quantity > stock ? new StockShortageDto(quantity - stock, true) : null);
+        quote.RequiresConfirmation.ShouldBe(quantity > stock);
+        quote.Total.ShouldBe(MoneyDto.Hryvnia(price * quantity));
+        quote.CodPrepayment!.Required.ShouldBe(MoneyDto.Hryvnia(upfront));
+        quote.CodPrepayment.OnDelivery.ShouldBe(MoneyDto.Hryvnia(balance));
+        var branch = quote.DeliveryMethods.Single(m => m.Code == DeliveryCodes.NovaPoshta);
+        branch.PaymentMethods.Single(p => p.Code == PaymentCodes.CashOnDelivery).Name
+            .ShouldBe(balance == 0 ? "Повна передоплата" : "Післяплата у відділенні");
+        quote.DeliveryMethods.Single(m => m.Code == DeliveryCodes.Pickup).PaymentMethods
+            .ShouldContain(p => p.Code == PaymentCodes.PayOnPickup);
     }
 
     [Fact]

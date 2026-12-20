@@ -93,6 +93,7 @@ function CheckoutFields({ mailDelivers, phone, pickupPoint }: CheckoutFormProps)
         quoteError={checkout.quoteError}
         retryQuote={() => void checkout.refreshQuote()}
         delivery={checkout.delivery}
+        payment={checkout.effectivePayment}
         priceNote={checkout.deliveryOption?.priceNote}
         sending={checkout.sending}
         canConfirm={checkout.canConfirm}

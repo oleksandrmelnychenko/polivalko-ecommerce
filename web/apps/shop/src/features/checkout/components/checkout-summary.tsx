@@ -2,12 +2,13 @@ import Link from "next/link";
 import { memo, type ReactNode } from "react";
 import type { Quote } from "@polivalko/shared/api/types";
 import { formatMoney } from "@polivalko/shared/lib/format";
+import { selectedTerms } from "@/shared/lib/payment-terms";
 import { thumb } from "@/shared/lib/images";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
-import { cartQuantityLabel, RemoveCartItem, type CartRow } from "@/features/cart";
+import { cartQuantityLabel, RemoveCartItem, StockWarning, type CartRow } from "@/features/cart";
 
 const SummaryLine = memo(function SummaryLine({ setQuantity, remove, ...item }: Pick<CartRow,
-  "issue" | "deliveryNote" | "productId" | "imageUrl" | "slug" | "name" | "unit" | "byMetre" | "quantity" | "total"
+  "issue" | "warning" | "deliveryNote" | "productId" | "imageUrl" | "slug" | "name" | "unit" | "byMetre" | "quantity" | "total"
 > & {
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -38,6 +39,7 @@ const SummaryLine = memo(function SummaryLine({ setQuantity, remove, ...item }: 
         {unavailable && <p className="line__issue">Немає в наявності</p>}
       </div>
       <p className="line__total"><span className="money">{item.total}</span></p>
+      <StockWarning message={item.warning} />
     </li>
   );
 });
@@ -47,6 +49,7 @@ export function CheckoutSummary({
   quoteError,
   retryQuote,
   delivery,
+  payment,
   priceNote,
   sending,
   canConfirm,
@@ -59,6 +62,7 @@ export function CheckoutSummary({
   quoteError: boolean;
   retryQuote: () => void;
   delivery: string;
+  payment: string;
   priceNote?: string | null;
   sending: boolean;
   canConfirm: boolean;
@@ -67,6 +71,7 @@ export function CheckoutSummary({
   remove: (productId: string) => void;
   consent: ReactNode;
 }) {
+  const terms = quote && !quote.items.some(item => item.issue) ? selectedTerms(quote, payment) : null;
   return (
     <aside className="summary co-summary" aria-labelledby="summary-title">
       <header className="co-summary__head">
@@ -99,6 +104,7 @@ export function CheckoutSummary({
           <SummaryLine
             key={item.productId}
             issue={item.issue}
+            warning={item.warning}
             deliveryNote={item.deliveryNote}
             productId={item.productId}
             imageUrl={item.imageUrl}
@@ -122,6 +128,14 @@ export function CheckoutSummary({
           <dd>{delivery === "pickup" ? "Безкоштовно" : priceNote || "За тарифами перевізника"}</dd>
           <dt className="grand">{delivery === "pickup" ? "До сплати" : "Разом за товари"}</dt>
           <dd className="grand"><span className="money">{formatMoney(quote.total)}</span></dd>
+          {terms && (
+            <>
+              <dt>Передоплата</dt>
+              <dd className="money">{terms.upfront}</dd>
+              <dt>{payment === "pay_on_pickup" ? "При самовивозі" : "Залишок за товари"}</dt>
+              <dd className="money">{terms.balance}</dd>
+            </>
+          )}
         </dl>
       )}
       <div className="co-summary__confirm">

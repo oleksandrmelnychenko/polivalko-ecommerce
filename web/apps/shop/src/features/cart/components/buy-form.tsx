@@ -8,6 +8,9 @@ import { PurchaseIcon } from "./purchase-icon";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartProduct } from "../lib/cart-store";
 import { useCartActions, useCartItemQuantity } from "./cart-provider";
+import { useProductQuote } from "../hooks/use-cart-quote";
+import { shortageMessage } from "../lib/shortage";
+import { StockWarning } from "./stock-warning";
 
 export function BuyForm({
   product,
@@ -30,6 +33,9 @@ export function BuyForm({
   const live = useLiveStock(product.productId);
   const inStockNow = live ? live.inStock : inStock;
   const [quantity, setQuantity] = useState(1);
+  const requested = inCartQuantity || quantity;
+  const { quote, failed } = useProductQuote(product.productId, inStockNow && live !== null ? requested : 0);
+  const item = quote?.items[0];
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -64,6 +70,7 @@ export function BuyForm({
         )}
         {aside}
       </div>
+      <StockWarning message={item ? shortageMessage(item) : failed ? "Не вдалося перевірити залишок. Уточнимо наявність у кошику." : null} />
     </form>
   );
 }

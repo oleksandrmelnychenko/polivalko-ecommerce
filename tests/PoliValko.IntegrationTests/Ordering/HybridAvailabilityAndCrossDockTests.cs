@@ -31,7 +31,7 @@ public sealed class HybridAvailabilityAndCrossDockTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Storefront_availability_cart_and_checkout_hide_exact_stock_counts_and_allow_ordering_above_shelf_stock()
+    public async Task Only_the_quote_reports_a_shortfall_and_allows_ordering_above_shelf_stock()
     {
         var inStockProduct = await api.AddProductAsync("vse-dlia-polyvu", "Дощувач без цифр залишку", 150m, stock: 2);
         var soldOutProduct = await api.AddProductAsync("vse-dlia-polyvu", "Товар без залишку", 90m, stock: 0);
@@ -60,6 +60,7 @@ public sealed class HybridAvailabilityAndCrossDockTests(ApiFactory api)
         var cartLine = cart.Items.ShouldHaveSingleItem();
         cartLine.InStock.ShouldBeTrue();
         cartLine.Issue.ShouldBeNull();
+        cartLine.Shortage.ShouldBeNull();
         cartLine.Quantity.ShouldBe(25);
 
         // 3. /api/v1/checkout/quote prices full 25 units, never flags insufficient_stock, and sets RequiresConfirmation = true.
@@ -76,6 +77,8 @@ public sealed class HybridAvailabilityAndCrossDockTests(ApiFactory api)
         quote.Items[0].InStock.ShouldBeTrue();
         quote.Items[0].Issue.ShouldBeNull();
         quote.Items[0].LineTotal.ShouldBe(MoneyDto.Hryvnia(3750m));
+        quote.Items[0].Shortage.ShouldBe(new StockShortageDto(23, true));
+        quote.Items[1].Shortage.ShouldBeNull();
         quote.Items[1].InStock.ShouldBeFalse();
         quote.Items[1].Issue.ShouldBe(QuoteIssues.Unavailable);
         quote.Items[1].LineTotal.ShouldBe(MoneyDto.Hryvnia(0m));

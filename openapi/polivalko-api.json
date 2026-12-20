@@ -45061,6 +45061,16 @@
                 "$ref": "#/components/schemas/MoneyDto"
               }
             ]
+          },
+          "shortage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StockShortageDto"
+              }
+            ]
           }
         }
       },
@@ -49218,6 +49228,22 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "StockShortageDto": {
+        "required": [
+          "missing",
+          "requiresConfirmation"
+        ],
+        "type": "object",
+        "properties": {
+          "missing": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "requiresConfirmation": {
+            "type": "boolean"
           }
         }
       },

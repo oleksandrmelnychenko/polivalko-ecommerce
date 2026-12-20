@@ -10,18 +10,19 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
     public const int MaxLines = 50;
     public const int MaxQuantity = 9999;
 
-    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(IReadOnlyList<CardPaymentOption> cards, DeliveryAvailability availability, bool bankTransfer = false) =>
-        DeliveryOptions(availability, cards.Count > 0, cards, bankTransfer);
+    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(IReadOnlyList<CardPaymentOption> cards, DeliveryAvailability availability, bool bankTransfer = false, DeliveryPrepaymentDto? prepayment = null) =>
+        DeliveryOptions(availability, cards.Count > 0, cards, bankTransfer, prepayment);
 
-    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(DeliveryAvailability availability, bool card, IReadOnlyList<CardPaymentOption>? cardOptions = null, bool bankTransfer = false)
+    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(DeliveryAvailability availability, bool card, IReadOnlyList<CardPaymentOption>? cardOptions = null, bool bankTransfer = false, DeliveryPrepaymentDto? prepayment = null)
     {
         var options = new List<DeliveryMethodOptionDto>(3);
-        if (availability.NovaPoshta && Payments(availability, card, cardOptions, bankTransfer, "Післяплата у відділенні") is { Count: > 0 } branch)
+        var full = prepayment?.OnDelivery == MoneyDto.Hryvnia(0m) ? "Повна передоплата" : null;
+        if (availability.NovaPoshta && Payments(availability, card, cardOptions, bankTransfer, full ?? "Післяплата у відділенні") is { Count: > 0 } branch)
         {
             options.Add(new(DeliveryCodes.NovaPoshta, "Нова пошта: відділення або поштомат", branch));
         }
 
-        if (availability.Courier && Payments(availability, card, cardOptions, bankTransfer, "Післяплата кур'єру") is { Count: > 0 } courier)
+        if (availability.Courier && Payments(availability, card, cardOptions, bankTransfer, full ?? "Післяплата кур'єру") is { Count: > 0 } courier)
         {
             options.Add(new(
                 DeliveryCodes.NovaPoshtaCourier,
@@ -71,15 +72,17 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         return (lines, lines.Sum(l => l.LineTotal));
     }
 
-    internal static bool RequiresConfirmationForShortage(
-        IReadOnlyList<PricedLine> lines,
-        SupplierAvailabilitySettings settings) =>
-        lines.Any(l =>
-            l.Issue is null
-            && l.Product is not null
-            && l.Quantity > l.Product.OwnFreeQuantity
-            && (settings.CheckoutPolicyWhenShort == CheckoutShortagePolicies.AwaitingConfirmation
-                || l.Quantity > l.Product.OwnFreeQuantity + l.Product.SupplierAvailableQuantity));
+    internal static QuoteLineDto ToQuoteLine(PricedLine line, SupplierAvailabilitySettings settings)
+    {
+        var item = ToDto(line);
+        if (line.Issue is not null || line.Product is not { } product || line.Quantity <= product.OwnFreeQuantity)
+            return item;
+
+        var missing = line.Quantity - product.OwnFreeQuantity;
+        var confirm = settings.CheckoutPolicyWhenShort == CheckoutShortagePolicies.AwaitingConfirmation
+            || missing > product.SupplierAvailableQuantity;
+        return item with { Shortage = new StockShortageDto(missing, confirm) };
+    }
 
     public static string DeliveryRestriction(IReadOnlyList<PricedLine> lines) =>
         DeliveryRestrictions.Strictest(lines.Select(line => line.Product?.DeliveryRestriction ?? DeliveryRestrictions.Standard));
