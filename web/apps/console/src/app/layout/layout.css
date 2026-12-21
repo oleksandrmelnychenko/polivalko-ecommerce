@@ -605,8 +605,9 @@
   font-size: 13px;
   font-weight: 500;
   gap: 8px;
+  line-height: 1.2;
   min-height: 42px;
-  padding: 0 10px;
+  padding: 5px 10px;
   text-decoration: none;
 }
 
@@ -849,8 +850,8 @@
 }
 
 .console-sidebar .console-mobile-link {
-  min-height: 38px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 5px 12px;
 }
 
 .console-sidebar .console-mobile-link:not(.is-active):hover {
