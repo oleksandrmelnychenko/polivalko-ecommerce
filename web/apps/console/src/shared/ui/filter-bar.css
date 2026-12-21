@@ -210,8 +210,19 @@
 }
 
 @media (max-width: 48em) {
+  .app-filter-bar {
+    gap: 6px 8px;
+    padding: 8px 10px;
+  }
+
+  .app-filter-fields {
+    flex: 1 1 100%;
+    gap: 6px 8px;
+  }
+
   .app-filter-fields > .app-filter-wide {
-    flex: 1 1 0;
+    flex: 1 1 160px;
+    min-width: 0;
   }
 
   .app-filter-fields > .app-filter-toggle {
@@ -232,7 +243,7 @@
     display: flex;
     flex: 1 1 100%;
     flex-wrap: wrap;
-    gap: 8px 10px;
+    gap: 6px 8px;
     min-width: 0;
   }
 
@@ -241,25 +252,20 @@
   }
 
   .app-filter-actions {
+    gap: 6px;
     justify-content: space-between;
     margin-left: 0;
+    min-height: 32px;
     width: 100%;
+  }
+
+  .app-filter-fields:has(> .app-filter-wide) > .mantine-Select-root:not(.app-status-select) {
+    flex: 1 1 140px;
   }
 }
 
 @media (max-width: 36em) {
   .app-filter-summary {
     display: none;
-  }
-}
-
-@media (max-width: 48em) {
-  .app-filter-bar .app-filter-fields > .app-filter-wide {
-    flex: 1 0 100%;
-    width: 100%;
-    min-width: 0;
-  }
-  .app-filter-fields:has(> .app-filter-wide) > .mantine-Select-root:not(.app-status-select) {
-    flex-grow: 1;
   }
 }

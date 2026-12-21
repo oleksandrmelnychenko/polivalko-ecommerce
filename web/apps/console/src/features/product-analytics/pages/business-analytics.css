@@ -183,6 +183,28 @@
   font-weight: 550;
   margin-bottom: 3px;
 }
+@media (max-width: 40em) {
+  .ba-toolbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .ba-toolbar > * {
+    min-width: 0;
+  }
+  .ba-toolbar .ba-section-select {
+    flex: 1 1 145px;
+    width: auto;
+  }
+  .ba-toolbar .supplier-filter {
+    flex: 1 1 145px;
+    max-width: none;
+  }
+  .ba-toolbar .mantine-TextInput-root,
+  .ba-toolbar .mantine-Select-root {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+}
 .ba-report-tabs {
   display: flex;
   flex-wrap: wrap;

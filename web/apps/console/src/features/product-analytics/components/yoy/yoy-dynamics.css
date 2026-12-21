@@ -2006,6 +2006,41 @@
 }
 
 @media (max-width: 640px) {
+  .yoy-toolbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .yoy-toolbar-compact {
+    gap: 6px;
+  }
+
+  .yoy-toolbar-compact .ba-section-select {
+    flex: 1 1 145px;
+    width: auto;
+  }
+
+  .yoy-toolbar-compact .yoy-search-input {
+    flex: 1 1 140px;
+    max-width: none;
+  }
+
+  .yoy-toolbar-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .yoy-toolbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .yoy-toolbar-actions > * {
+    flex: 0 0 auto;
+  }
+
   .yoy-kpi-strip {
     grid-template-columns: minmax(0, 1fr);
   }
