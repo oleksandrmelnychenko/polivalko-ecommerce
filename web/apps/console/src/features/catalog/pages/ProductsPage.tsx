@@ -289,7 +289,7 @@ export function ProductsPage() {
         actions={
           <>
           {openMerge && <Button variant="light" onClick={openMerge}>Об’єднати</Button>}
-          {canEdit && <Button variant="light" leftSection={<IconLink size={16} />}
+          {canEdit && <Button leftSection={<IconLink size={16} />}
             onClick={() => {
               if (selected.size > maxSources) {
                 notifyInfo(`Вибрано ${selected.size}. Для конструктора залиште до ${maxSources} товарів.`)
