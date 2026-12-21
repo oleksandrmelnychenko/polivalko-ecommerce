@@ -73,8 +73,10 @@
 .pl-tools button:disabled { cursor: default; opacity: .5; }
 .pl-tools button:hover, .pl-switch:hover { text-decoration: underline; }
 .pl-filters, .pl-settings, .pl-submit { display: grid; gap: 8px; padding: 0 12px 10px; }
+.pl-filters { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 6px; }
 .pl-settings p, .pl-summary { margin: 0; font-size: 13px; line-height: 1.45; color: var(--mantine-color-gray-7); }
 .pl-tools, .pl-pager { background: var(--pl-pale); min-height: 36px; padding-block: 5px; }
+.pl-hint-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-pager, .pl-submit, .pl-items { border-top: 1px solid var(--pl-line); }
 .pl-items { flex: 1 1 0; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 .pl-option, .pl-picked {

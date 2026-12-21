@@ -158,15 +158,17 @@ export function ProductLinksPage() {
           <b>{clear ? 'Очищення' : `${items.length}/10`}</b>
         </div>
         <div className="pl-settings">
-          <Select aria-label="Дія зі списком" allowDeselect={false} value={mode}
+          <Select size="xs" aria-label="Дія зі списком" allowDeselect={false} value={mode}
             data={Object.entries(modes).map(([value, option]) => ({ value, label: option.label }))}
             onChange={value => {
               if (!value || value === mode) return
               update({ mode: value as LinkMode, items: remove || value === 'clear' || value === 'remove' ? [] : items })
             }} />
-          <p>{modes[mode].hint}{clear && ` Повернеться ${fallback}.`}</p>
           {sources.length === 1 && existing.length > 0 && !items.length && !remove && !clear &&
             <Button size="compact-xs" variant="subtle" onClick={() => update({ mode: 'replace', items: existing })}>Редагувати наявний список · {existing.length}</Button>}
+        </div>
+        <div className="pl-tools pl-hint-bar">
+          <span>{modes[mode].hint}{clear && ` Повернеться ${fallback}.`}</span>
         </div>
         <div className="pl-items">
           {!items.length && <div className="pl-empty">

@@ -74,11 +74,11 @@ export function LinkProductList({ source, title, categories, initialCategory, se
       </button>}
     </div>
     {!showLocal && <div className="pl-filters">
-      <TextInput aria-label={source ? 'Пошук основних товарів' : 'Пошук для підбору'} placeholder="Код, назва або артикул"
-        value={search} leftSection={<IconSearch size={16} />}
-        rightSection={search && <ActionIcon variant="subtle" color="gray" aria-label="Очистити пошук" onClick={() => { setSearch(''); setPage(1) }}><IconX size={15} /></ActionIcon>}
+      <TextInput size="xs" aria-label={source ? 'Пошук основних товарів' : 'Пошук для підбору'} placeholder="Код, назва або артикул"
+        value={search} leftSection={<IconSearch size={14} />}
+        rightSection={search && <ActionIcon size="xs" variant="subtle" color="gray" aria-label="Очистити пошук" onClick={() => { setSearch(''); setPage(1) }}><IconX size={13} /></ActionIcon>}
         onChange={event => { setSearch(event.currentTarget.value); setPage(1) }} />
-      <Select searchable clearable filter={smartOptionsFilter} data={categories}
+      <Select size="xs" searchable clearable filter={smartOptionsFilter} data={categories}
         aria-label={source ? 'Категорія основних товарів' : 'Категорія для підбору'}
         placeholder="Усі категорії" nothingFoundMessage="Категорію не знайдено" value={category}
         onChange={value => { setCategory(value); setPage(1) }} />
