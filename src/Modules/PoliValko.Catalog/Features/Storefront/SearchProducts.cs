@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Features.Console.Promotions;
 using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
@@ -164,6 +165,10 @@ internal static class SearchProducts
         var facetSourceScope = includeCategoryFacet && hasCategoryScope ? preCategoryScope : baseScope;
         var facetCategoryFilter = includeCategoryFacet && hasCategoryScope ? selectedCategoryIds : null;
 
+        ResolvedPromotionsScope? promoScope = query.OnSale == true
+            ? await PromotionsSettingsStore.ResolveScopeAsync(db, settings, ct)
+            : null;
+
         ProductFacets facets;
         Guid[]? hiddenPackIds;
         if (query.IncludeFacets is false)
@@ -186,7 +191,8 @@ internal static class SearchProducts
                     priceMax,
                     normalizedAttrFilters,
                     IncludeCategoryFacet: includeCategoryFacet,
-                    CategoryIds: facetCategoryFilter),
+                    CategoryIds: facetCategoryFilter,
+                    PromotionsScope: promoScope),
                 supplierEligibleIds,
                 searchScores,
                 ct);
@@ -194,9 +200,9 @@ internal static class SearchProducts
 
         var products = baseScope;
 
-        if (query.OnSale == true)
+        if (promoScope is not null)
         {
-            products = products.Where(p => p.Price.Amount > 0m && p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount && (p.Price.SaleUntil == null || p.Price.SaleUntil >= StorefrontProduct.Today));
+            products = PromotionsSettingsStore.ApplySaleFilter(products, promoScope);
         }
 
         if (parsedBrands.Count > 0)

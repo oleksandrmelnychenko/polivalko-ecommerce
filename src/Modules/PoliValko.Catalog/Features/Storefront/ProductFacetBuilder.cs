@@ -1,6 +1,7 @@
 using PoliValko.Catalog.Contracts;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Features.Console.Promotions;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Text.Search;
 using PoliValko.SharedKernel;
@@ -16,7 +17,8 @@ internal sealed record ActiveFacetFilters(
     decimal? PriceMax,
     IReadOnlyDictionary<string, HashSet<string>> NormalizedAttributes,
     bool IncludeCategoryFacet,
-    IReadOnlySet<Guid>? CategoryIds = null);
+    IReadOnlySet<Guid>? CategoryIds = null,
+    ResolvedPromotionsScope? PromotionsScope = null);
 
 internal static class ProductFacetBuilder
 {
@@ -113,7 +115,10 @@ internal static class ProductFacetBuilder
                 : "p:" + r.Id.ToString("N");
             var normBrand = string.IsNullOrWhiteSpace(r.Brand) ? null : Brand.Normalize(r.Brand);
             var purchasable = ProductListing.IsPurchasable(r.FreeStock, r.Amount, r.AvailabilityMode, supplierSet?.Contains(r.Id) == true);
-            var onSale = r.Amount > 0m && r.OldAmount is { } old && old > r.Amount;
+            var hasDiscount = r.Amount > 0m && r.OldAmount is { } old && old > r.Amount;
+            var onSale = active.PromotionsScope is { } promoScope
+                ? PromotionsSettingsStore.MatchesRow(promoScope, r.Id, r.CategoryId, hasDiscount)
+                : hasDiscount;
             attrsByProduct.TryGetValue(r.Id, out var prodAttrs);
             items[i] = new EvaluatedRow(r, cardKey, normBrand, purchasable, onSale, prodAttrs);
         }

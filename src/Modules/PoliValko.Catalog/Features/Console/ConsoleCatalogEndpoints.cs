@@ -8,6 +8,7 @@ using PoliValko.Catalog.Features.Console.Categories;
 using PoliValko.Catalog.Features.Console.Collections;
 using PoliValko.Catalog.Features.Console.Labels;
 using PoliValko.Catalog.Features.Console.Products;
+using PoliValko.Catalog.Features.Console.Promotions;
 using PoliValko.Catalog.Features.Console.Redirects;
 using PoliValko.Catalog.Features.Console.Settings;
 
@@ -28,6 +29,7 @@ internal static class ConsoleCatalogEndpoints
         AttributeEndpoints.Map(catalog);
         BrandEndpoints.Map(catalog);
         LabelEndpoints.Map(catalog);
+        PromotionEndpoints.Map(catalog);
         SupplierAvailabilitySettingsEndpoints.Map(console);
 
         return console;
