@@ -6,6 +6,24 @@
   border-color: var(--brand-ink);
 }
 
+/* Unified checkbox standard for all console tables (matches DataTable size="xs"). */
+:is(table, .mantine-Table-table) :is(th, td) .mantine-Checkbox-root {
+  --checkbox-size: 16px;
+  --checkbox-radius: 4px;
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+:is(table, .mantine-Table-table) :is(th, td) .mantine-Checkbox-input {
+  cursor: pointer;
+}
+
+:is(table, .mantine-Table-table) :is(th, td) .mantine-Checkbox-input:disabled {
+  cursor: not-allowed;
+}
+
 .mantine-Switch-track {
   --switch-color: var(--brand-ink);
   border-radius: var(--app-compact-radius);
