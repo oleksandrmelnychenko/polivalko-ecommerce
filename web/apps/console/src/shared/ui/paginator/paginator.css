@@ -115,3 +115,18 @@
   justify-content: flex-end;
   padding: 8px 12px;
 }
+
+@media (max-width: 48em) {
+  .app-table-bottom-pager {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding: 6px 10px;
+    box-shadow: 0 -4px 12px -8px rgb(15 23 42 / 14%);
+  }
+
+  .app-paginator .mantine-Input-input {
+    height: 30px;
+    min-height: 30px;
+  }
+}

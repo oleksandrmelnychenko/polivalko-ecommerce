@@ -117,7 +117,7 @@ export function Paginator({
         max={typeof totalPages === 'number' ? Math.max(1, totalPages) : undefined}
         size="xs"
         value={currentDraft}
-        w={48}
+        w={56}
         onBlur={commitDraft}
         onChange={(value) => setDraft({ page, value: String(value) })}
         onKeyDown={(event) => {
