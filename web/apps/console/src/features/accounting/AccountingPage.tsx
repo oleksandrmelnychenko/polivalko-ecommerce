@@ -176,66 +176,97 @@ function DocumentDetails({
 
   return (
     <Stack gap="sm" className="ledger-workspace ledger-document">
-      <section className="ledger-card doc-summary">
-        <div className="doc-heading">
-          {d.entityType === 'stockOperation' && !d.amount ? (
-            <div className="doc-amount"><div className="doc-value"><DocumentStatus doc={d} /></div></div>
-          ) : (
-            <div className="doc-amount"><span>Сума документа</span><div className="doc-value"><strong>{money(d.amount, d.currency)}</strong><DocumentStatus doc={d} /></div></div>
-          )}
-          <Group gap="xs" wrap="wrap" align="center">
-            <time dateTime={d.day ?? undefined}>{d.day ?? '—'}</time>
-            {isOutgoing ? (
-              <Menu withinPortal position="bottom-end" shadow="md">
-                <Menu.Target>
-                  <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={13} />}>
-                    Друк
-                  </Button>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void triggerDocumentPrint(card, 'waybill', matchedOrg)}>
-                    Видаткова накладна (A4)
-                  </Menu.Item>
-                  <Menu.Item leftSection={<IconQrcode size={14} />} onClick={() => void triggerDocumentPrint(card, 'bill', matchedOrg)}>
-                    Рахунок на оплату (з QR НБУ)
-                  </Menu.Item>
-                  {supportsLabels ? (
-                    <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
-                      Етикетки зі штрихкодами
-                    </Menu.Item>
-                  ) : null}
-                </Menu.Dropdown>
-              </Menu>
-            ) : isIncoming || supportsLabels ? (
-              <Menu withinPortal position="bottom-end" shadow="md">
-                <Menu.Target>
-                  <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={13} />}>
-                    Друк
-                  </Button>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void triggerDocumentPrint(card, 'default', matchedOrg)}>
-                    {isIncoming ? 'Прибуткова накладна (A4)' : 'Друкувати документ (A4)'}
-                  </Menu.Item>
-                  {supportsLabels ? (
-                    <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
-                      {isIncoming ? 'Етикетки зі штрихкодами за надходженням' : 'Етикетки зі штрихкодами'}
-                    </Menu.Item>
-                  ) : null}
-                </Menu.Dropdown>
-              </Menu>
-            ) : (
-              <Button
-                size="xs"
-                radius="xl"
-                variant="default"
-                leftSection={<IconPrinter size={14} />}
-                onClick={() => void triggerDocumentPrint(card, 'default', matchedOrg)}
-              >
-                Друкувати
-              </Button>
+      <section className="ledger-card doc-summary doc-hero">
+        <div className="doc-hero-main">
+          <div className="doc-hero-meta">
+            <DocumentStatus doc={d} />
+            <time className="doc-hero-date" dateTime={d.day ?? undefined}>{d.day ?? '—'}</time>
+          </div>
+          <dl className="doc-hero-facts">
+            {d.entityType !== 'stockOperation' && (
+              <div>
+                <dt>{partnerLabel}</dt>
+                <dd>
+                  {canOpenPartner ? (
+                    <PartnerLink doc={d} chip />
+                  ) : d.partnerTitle ? (
+                    <TableChip tone="document" value={d.partnerTitle} />
+                  ) : d.partnerId ? (
+                    <TableChip tone="document" value="Контрагент" />
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
             )}
-          </Group>
+            <div><dt>Організація</dt><dd>{d.organization || '—'}</dd></div>
+            {d.entityType === 'stockOperation' && lines[0]?.store && <div><dt>Склад</dt><dd>{lines[0].store}</dd></div>}
+            {d.entityType !== 'stockOperation' && <>
+              {d.agreement && <div><dt>Договір</dt><dd>{d.agreement}</dd></div>}
+              <div><dt>Оплата</dt><dd>{paymentNames[d.paymentStatus ?? ''] ?? d.paymentStatus ?? '—'}</dd></div>
+            </>}
+            {d.sourceAccount !== 'polivalko-native' && d.sourceId && d.sourceId !== d.number && (
+              <div><dt>Код документа</dt><dd className="doc-code">{d.sourceId}</dd></div>
+            )}
+          </dl>
+        </div>
+        <div className="doc-hero-side">
+          {!(d.entityType === 'stockOperation' && !d.amount) && (
+            <div className="doc-metric">
+              <span className="doc-metric-label">Сума документа</span>
+              <strong className="doc-metric-value">{money(d.amount, d.currency)}</strong>
+            </div>
+          )}
+          {isOutgoing ? (
+            <Menu withinPortal position="bottom-end" shadow="md">
+              <Menu.Target>
+                <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={13} />}>
+                  Друк
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void triggerDocumentPrint(card, 'waybill', matchedOrg)}>
+                  Видаткова накладна (A4)
+                </Menu.Item>
+                <Menu.Item leftSection={<IconQrcode size={14} />} onClick={() => void triggerDocumentPrint(card, 'bill', matchedOrg)}>
+                  Рахунок на оплату (з QR НБУ)
+                </Menu.Item>
+                {supportsLabels ? (
+                  <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
+                    Етикетки зі штрихкодами
+                  </Menu.Item>
+                ) : null}
+              </Menu.Dropdown>
+            </Menu>
+          ) : isIncoming || supportsLabels ? (
+            <Menu withinPortal position="bottom-end" shadow="md">
+              <Menu.Target>
+                <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={13} />}>
+                  Друк
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void triggerDocumentPrint(card, 'default', matchedOrg)}>
+                  {isIncoming ? 'Прибуткова накладна (A4)' : 'Друкувати документ (A4)'}
+                </Menu.Item>
+                {supportsLabels ? (
+                  <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
+                    {isIncoming ? 'Етикетки зі штрихкодами за надходженням' : 'Етикетки зі штрихкодами'}
+                  </Menu.Item>
+                ) : null}
+              </Menu.Dropdown>
+            </Menu>
+          ) : (
+            <Button
+              size="xs"
+              radius="xl"
+              variant="default"
+              leftSection={<IconPrinter size={14} />}
+              onClick={() => void triggerDocumentPrint(card, 'default', matchedOrg)}
+            >
+              Друкувати
+            </Button>
+          )}
         </div>
         {labelsOpen ? (
           <Suspense fallback={null}>
@@ -247,33 +278,6 @@ function DocumentDetails({
             />
           </Suspense>
         ) : null}
-        <dl className="doc-facts">
-          {d.entityType !== 'stockOperation' && (
-            <div>
-              <dt>{partnerLabel}</dt>
-              <dd>
-                {canOpenPartner ? (
-                  <PartnerLink doc={d} chip />
-                ) : d.partnerTitle ? (
-                  <TableChip tone="document" value={d.partnerTitle} />
-                ) : d.partnerId ? (
-                  <TableChip tone="document" value="Контрагент" />
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-          )}
-          <div><dt>Організація</dt><dd>{d.organization || '—'}</dd></div>
-          {d.entityType === 'stockOperation' && lines[0]?.store && <div><dt>Склад</dt><dd>{lines[0].store}</dd></div>}
-          {d.entityType !== 'stockOperation' && <>
-            {d.agreement && <div><dt>Договір</dt><dd>{d.agreement}</dd></div>}
-            <div><dt>Оплата</dt><dd>{paymentNames[d.paymentStatus ?? ''] ?? d.paymentStatus ?? '—'}</dd></div>
-          </>}
-          {d.sourceAccount !== 'polivalko-native' && d.sourceId && d.sourceId !== d.number && (
-            <div><dt>Код документа</dt><dd className="doc-code">{d.sourceId}</dd></div>
-          )}
-        </dl>
       </section>
       {isNativeInvoice && (
         <Suspense fallback={null}>

@@ -945,13 +945,13 @@ function Movement({ state }: { state: State }) {
         const belowReserve = conflictsWithShopReservation(l)
         return (
           <Table.Tr key={l.productId}>
-            <Table.Td><ProductCode id={l.productId} />{l.title}<Text size="xs" c="dimmed">{l.sku}</Text></Table.Td>
+            <Table.Td><ProductCode id={l.productId} /><strong>{l.title}</strong><Text size="xs" c="dimmed">{l.sku}</Text></Table.Td>
             {recount && <Table.Td className="ledger-number">{l.book == null ? '—' : quantity(l.book)}</Table.Td>}
             <Table.Td className="ledger-number">{quantity(l.quantity)}</Table.Td>
             {income && <Table.Td className="register-money">{money(l.price == null ? null : l.price.toFixed(2), 'UAH')}</Table.Td>}
             <Table.Td className="ledger-number">{quantity(l.before)}</Table.Td>
             <Table.Td className="ledger-number">{signed(l.change)}</Table.Td>
-            <Table.Td className="ledger-number" c={l.after < 0 || belowReserve ? 'red' : undefined}>{quantity(l.after)}</Table.Td>
+            <Table.Td className="ledger-number" fw={600} c={l.after < 0 || belowReserve ? 'red' : undefined}>{quantity(l.after)}</Table.Td>
             {showReserved && (
               <Table.Td className="ledger-number" c={belowReserve ? 'orange' : undefined}>
                 {l.reservedQuantity != null ? quantity(l.reservedQuantity) : '—'}

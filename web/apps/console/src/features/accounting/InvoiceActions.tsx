@@ -764,15 +764,15 @@ function Impact({ state }: { state: State }) {
         const belowReserve = conflictsWithShopReservation(l)
         return (
           <Table.Tr key={l.productId}>
-            <Table.Td><ProductCode id={l.productId} />{l.title}</Table.Td>
-            <Table.Td>{qtyFmt.format(l.before)}</Table.Td>
-            <Table.Td>
+            <Table.Td><ProductCode id={l.productId} /><strong>{l.title}</strong></Table.Td>
+            <Table.Td className="ledger-number">{qtyFmt.format(l.before)}</Table.Td>
+            <Table.Td className="ledger-number">
               {l.change > 0 ? '+' : ''}
               {qtyFmt.format(l.change)}
             </Table.Td>
-            <Table.Td c={l.after < 0 || belowReserve ? 'red' : undefined}>{qtyFmt.format(l.after)}</Table.Td>
+            <Table.Td className="ledger-number" fw={600} c={l.after < 0 || belowReserve ? 'red' : undefined}>{qtyFmt.format(l.after)}</Table.Td>
             {showReserved && (
-              <Table.Td c={belowReserve ? 'orange' : undefined}>
+              <Table.Td className="ledger-number" c={belowReserve ? 'orange' : undefined}>
                 {l.reservedQuantity != null ? qtyFmt.format(l.reservedQuantity) : '—'}
               </Table.Td>
             )}
