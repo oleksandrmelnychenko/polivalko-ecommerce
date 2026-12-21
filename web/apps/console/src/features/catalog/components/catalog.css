@@ -158,15 +158,16 @@
 
 .catalog-edit-status-bar {
   align-items: center;
-  align-self: flex-start;
   background: var(--app-ground);
   border: 1px solid var(--app-line);
   border-radius: var(--app-compact-radius);
   color: var(--mantine-color-gray-7);
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   font-size: 11.5px;
   gap: 4px 10px;
+  margin-bottom: 10px;
+  width: fit-content;
   max-width: 100%;
   padding: 3px 6px 3px 10px;
 }
@@ -182,7 +183,11 @@
   display: inline-flex;
   gap: 5px;
   line-height: 1.25;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
+
+.catalog-edit-status-info svg { flex: none; }
 
 .catalog-edit-status-info b {
   font-weight: 600;

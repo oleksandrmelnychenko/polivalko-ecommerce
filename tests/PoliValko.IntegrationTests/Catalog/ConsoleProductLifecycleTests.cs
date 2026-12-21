@@ -3,8 +3,12 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PoliValko.Catalog.Contracts;
+using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Console.Categories;
 using PoliValko.Catalog.Features.Console.Products;
+using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Settings;
+using PoliValko.Infrastructure.Sync;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Features.Console.Orders;
 using PoliValko.SharedKernel;
@@ -14,6 +18,67 @@ namespace PoliValko.IntegrationTests;
 public sealed class ConsoleProductLifecycleTests(ApiFactory api)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Numbering_uses_numeric_internal_codes_including_archive_and_retains_the_last_allocation()
+    {
+        var legacy = await api.AddProductAsync("ruchnyi-instrument", "Архівний товар", 1m, stock: 0, visible: false);
+        var imported = await api.AddProductAsync("ruchnyi-instrument", "Імпортований товар", 2m);
+        var other = await api.AddProductAsync("ruchnyi-instrument", "Товар із текстовим кодом", 3m);
+        await api.WithScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<PoliValkoDbContext>();
+            var settings = services.GetRequiredService<ISettingsStore>();
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            await ProductImportExclusions.LockAsync(db, Ct);
+            await db.Database.ExecuteSqlRawAsync("LOCK TABLE catalog.products IN SHARE ROW EXCLUSIVE MODE", Ct);
+            // Keep the synthetic codes and the counter inside this rolled-back transaction.
+            await db.Set<Product>().Where(p => p.Id == legacy.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.NavkoloId, "dntrade-code:10000000000000000000")
+                .SetProperty(p => p.IsArchived, true), Ct);
+            await db.Set<Product>().Where(p => p.Id == imported.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.SourceCode, "9999999999999999999"), Ct);
+            await db.Set<Product>().Where(p => p.Id == other.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.SourceCode, "ABC99999999999999999999")
+                .SetProperty(p => p.Sku, "99999999999999999999"), Ct);
+
+            Task<string> Next() => ProductLifecycle.NextProductCodeAsync(db, settings, "test", Ct);
+            (await Next()).ShouldBe("10000000000000000001");
+            (await Next()).ShouldBe("10000000000000000002");
+            await db.Set<Product>().Where(p => p.Id == imported.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.SourceCode, " 10000000000000000010 "), Ct);
+            (await Next()).ShouldBe("10000000000000000011");
+            await tx.RollbackAsync(Ct);
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task Concurrent_copies_get_distinct_searchable_codes_and_keep_their_own_articles()
+    {
+        const string path = "/api/v1/console/catalog/products";
+        using var admin = await Staff.AdminAsync(api);
+        var original = await api.AddProductAsync("ruchnyi-instrument", "Копія товару", 10);
+        var placeholder = new CreateCatalogProductRequest(original.Name, "", original.CategoryId);
+        async Task<Guid> Create(string sku) =>
+            await (await admin.PostAsJsonAsync(path, placeholder with { Sku = sku }, Ct)).ReadAsync<Guid>(HttpStatusCode.Created);
+
+        var skus = new[] { $"a-{Guid.NewGuid():N}", $"b-{Guid.NewGuid():N}" };
+        var ids = await Task.WhenAll(skus.Select(Create));
+        var codes = await admin.ReadAsync<Dictionary<Guid, string?>>(
+            $"/api/v1/console/catalog/product-codes?ids={ids[0]}&ids={ids[1]}");
+        codes[ids[0]].ShouldNotBe(codes[ids[1]]);
+        for (var i = 0; i < ids.Length; i++)
+        {
+            var code = codes[ids[i]].ShouldNotBeNull();
+            code.ShouldMatch("^[0-9]+$");
+            var page = await admin.ReadAsync<PagedResponse<ConsoleProductListItemDto>>($"{path}?q={code}");
+            var row = page.Items.Single(p => p.Id == ids[i]);
+            row.InternalCode.ShouldBe(code);
+            row.Sku.ShouldBe(skus[i]);
+        }
+        (await api.WithDbAsync(db => db.Set<Product>().SingleAsync(p => p.Id == original.Id, Ct))).SourceCode.ShouldBeNull();
+    }
 
     [Fact]
     public async Task Created_product_preserves_delivery_limits_and_starts_without_stock_or_visibility()

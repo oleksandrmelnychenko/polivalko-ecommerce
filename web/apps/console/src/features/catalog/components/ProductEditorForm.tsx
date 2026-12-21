@@ -17,6 +17,7 @@ import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import {
   PRODUCT_AVAILABILITY_MODE_OPTIONS,
@@ -365,7 +366,6 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
             <Select
               mt="xs"
               label="Доставка товару"
-              description="Обмеження діє на все замовлення, зокрема на набори з цим товаром."
               allowDeselect={false}
               data={PRODUCT_DELIVERY_OPTIONS}
               value={fields.deliveryRestriction}
@@ -426,7 +426,9 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
         {gallery}
         <fieldset className="catalog-fieldset" disabled={readOnly || disabled || busy}>
           <section className="catalog-card" aria-labelledby="accounting-title">
-            <CatalogSectionTitle id="accounting-title" icon={IconBarcode}>Облікові дані</CatalogSectionTitle>
+            <CatalogSectionTitle id="accounting-title" icon={IconBarcode}>
+              Облікові дані <ProductCode id={product.id} />
+            </CatalogSectionTitle>
             <div className="product-account-fields">
               {accountingInputs.map(([key, label, limit]) => (
                 <TextInput key={key} form={formId} label={label} maxLength={limit} value={account[key] ?? ''}

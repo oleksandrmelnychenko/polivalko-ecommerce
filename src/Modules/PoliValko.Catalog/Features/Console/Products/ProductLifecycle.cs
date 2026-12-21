@@ -8,6 +8,8 @@ using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Settings;
 using PoliValko.Infrastructure.Storefront;
 using PoliValko.Infrastructure.Sync;
 using PoliValko.Infrastructure.Text;
@@ -51,6 +53,7 @@ internal static class ProductLifecycle
         CreateCatalogProductRequest input,
         ClaimsPrincipal user,
         PoliValkoDbContext db,
+        ISettingsStore settings,
         IRichTextSanitizer sanitizer,
         IAuditLog audit,
         IStorefrontCache storefront,
@@ -117,7 +120,8 @@ internal static class ProductLifecycle
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Imported SKUs have a non-unique index. Serialize manual creation with other catalog writers.
+        // Use the same lock order as catalog imports. Allocate only after all validation succeeds.
+        await ProductImportExclusions.LockAsync(db, ct);
         await db.Database.ExecuteSqlRawAsync("LOCK TABLE catalog.products IN SHARE ROW EXCLUSIVE MODE", ct);
         var key = sku!.ToLowerInvariant();
         if (await db.Set<Product>().AnyAsync(p => p.Sku.ToLower() == key, ct))
@@ -143,12 +147,14 @@ internal static class ProductLifecycle
 
         var isVisible = input.IsVisible == true;
         var defaultWarehouse = await CatalogWarehouseSource.ReadDefaultWarehouseAsync(db, ct);
+        var internalCode = await NextProductCodeAsync(db, settings, user.StaffName(), ct);
         var product = new Product
         {
             Id = id,
             Name = name!,
             DisplayName = displayName,
             NavkoloId = $"local:{id:N}",
+            SourceCode = internalCode,
             Sku = sku!,
             Slug = slug,
             CategoryId = input.CategoryId,
@@ -219,6 +225,7 @@ internal static class ProductLifecycle
         audit.Record("catalog.product_created", "Product", sku, new
         {
             id,
+            internalCode,
             name,
             displayName,
             input.CategoryId,
@@ -240,6 +247,30 @@ internal static class ProductLifecycle
         }
 
         return TypedResults.Created($"/api/v1/console/catalog/products/{id}", id);
+    }
+
+    // Called inside the creation transaction with catalog writes serialized. Keep the last
+    // allocation even if the newest local product is permanently removed. A later import can
+    // advance the counter. Only internal codes participate, never articles, barcodes or UUIDs.
+    internal static async Task<string> NextProductCodeAsync(
+        PoliValkoDbContext db, ISettingsStore settings, string actor, CancellationToken ct)
+    {
+        const string key = "catalog.last-product-code.v1";
+        var previous = await settings.GetAsync<string>(key, ct, useCache: false) ?? "0";
+        var next = await db.Database.SqlQuery<string>($"""
+            WITH codes AS (
+                SELECT btrim(CASE WHEN navkolo_id ILIKE 'dntrade-code:%'
+                    THEN substr(navkolo_id, 14) ELSE source_code END) AS code
+                FROM catalog.products
+                UNION ALL
+                SELECT btrim(substr(navkolo_id, 14)) FROM catalog.deleted_products
+                WHERE navkolo_id ILIKE 'dntrade-code:%'
+            )
+            SELECT (greatest(max(code::numeric), {previous}::numeric) + 1)::text AS "Value"
+            FROM codes WHERE code ~ '^[0-9]+$'
+            """).SingleAsync(ct);
+        await settings.SaveAsync(key, next, actor, ct);
+        return next;
     }
 
     public static async Task<Results<NoContent, ProblemHttpResult>> SetArchiveAsync(Guid id, SetProductArchiveRequest input,

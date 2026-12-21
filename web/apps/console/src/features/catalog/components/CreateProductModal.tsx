@@ -440,7 +440,8 @@ export function CreateProductModal({
       <form id="new-product-form" onSubmit={handleSubmit} onPaste={handlePaste} className="create-product-form">
         {draft && (
           <Text size="xs" c="dimmed" mb="sm">
-            Введіть новий артикул і перевірте назву. Ціну, фото, штрихкод та залишки потрібно задати окремо.
+            Введіть новий артикул і перевірте назву. Код товару присвоїмо автоматично під час збереження.
+            Ціну, фото, штрихкод та залишки задайте окремо.
           </Text>
         )}
         {error ? <Alert color="red" role="alert" mb="sm">{error}</Alert> : null}
