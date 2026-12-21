@@ -70,6 +70,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { path: '/catalog/products', title: 'Товари', permissionKey: PermissionKeys.Catalog.ViewProducts, page: Pages.ProductsPage },
   { path: '/catalog/product-links', title: 'Конструктор зв’язків', permissionKey: PermissionKeys.Catalog.EditProducts, page: Pages.ProductLinksPage },
   { path: '/catalog/prices', title: 'Ціни', permissionKey: PermissionKeys.Analytics.ViewProducts, page: Pages.PricesPage },
+  { path: '/catalog/promotions', title: 'Акції', permissionKey: PermissionKeys.Catalog.ViewProducts, page: Pages.PromotionsPage },
   {
     path: '/catalog/price-benchmarks',
     title: 'Звірка цін',

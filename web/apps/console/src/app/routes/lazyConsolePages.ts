@@ -21,6 +21,7 @@ export const AccountPage = lazy(() => import('@/features/customers/pages/Account
 export const ProductsPage = lazy(() => import('@/features/catalog/pages/ProductsPage').then((m) => ({ default: m.ProductsPage })))
 export const ProductLinksPage = lazy(() => import('@/features/catalog/pages/ProductLinksPage').then((m) => ({ default: m.ProductLinksPage })))
 export const PricesPage = lazy(() => import('@/features/catalog/pages/PricesPage').then((m) => ({ default: m.PricesPage })))
+export const PromotionsPage = lazy(() => import('@/features/catalog/pages/PromotionsPage').then((m) => ({ default: m.PromotionsPage })))
 export const PriceBenchmarksPage = lazy(() => import('@/features/price-benchmarks').then((m) => ({ default: m.PriceBenchmarksPage })))
 export const ProductPage = lazy(() => import('@/features/catalog/pages/ProductPage').then((m) => ({ default: m.ProductPage })))
 export const CategoriesPage = lazy(() => import('@/features/catalog/pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })))

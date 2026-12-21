@@ -57,6 +57,7 @@ import {
   type ProductsQuery,
 } from '../api/catalogApi'
 import { getBrands } from '../api/dictionariesApi'
+import { BulkDiscountModal } from '../components/BulkDiscountModal'
 import { ProductThumb } from '../components/ProductThumb'
 import { categorySearchMeta, consoleCategoryOptions, descendantIds } from '../lib/categoryTree'
 import {
@@ -283,6 +284,7 @@ const PriceTableRow = memo(function PriceTableRow({
     <tr className={rowClass}>
       <td>
         <Checkbox
+          size="xs"
           aria-label={`Вибрати ${productName(snapshot)}`}
           checked={selected}
           onChange={() => onToggleRow(row.id)}
@@ -1126,6 +1128,8 @@ export function PricesPage() {
     />
   ) : null
 
+  const [groupDiscountOpen, setGroupDiscountOpen] = useState(false)
+
   return (
     <ListPage className="catalog-products-page">
       <LeaveGuard when={totalDirtyCount > 0} message="Зміни цін не збережено. Піти зі сторінки без збереження?" />
@@ -1133,6 +1137,13 @@ export function PricesPage() {
         title="Коригування цін"
         actions={
           <>
+            <Button
+              leftSection={<IconPercentage size={15} />}
+              disabled={saving}
+              onClick={() => setGroupDiscountOpen(true)}
+            >
+              {selected.size > 0 ? `Знижка на вибрані (${selected.size})` : 'Знижка на групу'}
+            </Button>
             {totalDirtyCount > 0 ? (
               <Button
                 variant={showChangedOnly ? 'filled' : 'light'}
@@ -1454,6 +1465,7 @@ export function PricesPage() {
               <tr>
                 <th style={{ width: 40 }}>
                   <Checkbox
+                    size="xs"
                     aria-label="Вибрати всі на сторінці"
                     checked={allVisibleSelected}
                     indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
@@ -1582,6 +1594,20 @@ export function PricesPage() {
           </AppModalFooter>
         </AppModal>
       ) : null}
+
+      <BulkDiscountModal
+        opened={groupDiscountOpen}
+        onClose={() => setGroupDiscountOpen(false)}
+        categories={categoriesQuery.data ?? []}
+        initialCategories={
+          selected.size === 0 && categoryId ? [{ categoryId, includeSubcategories: true }] : []
+        }
+        initialProductIds={Array.from(selected)}
+        onApplied={() => {
+          setSelected(new Set())
+          productsQuery.reload()
+        }}
+      />
     </ListPage>
   )
 }

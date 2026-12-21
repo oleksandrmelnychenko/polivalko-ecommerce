@@ -32,6 +32,7 @@ import {
   IconListCheck,
   IconPackageExport,
   IconPackageImport,
+  IconPercentage,
   IconPhoto,
   IconPlugConnected,
   IconReceipt,
@@ -152,6 +153,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { id: 'products', label: 'Товари', path: '/catalog/products', permissionKey: PermissionKeys.Catalog.ViewProducts, icon: IconTag },
       { id: 'product-links', label: 'Конструктор зв’язків', path: '/catalog/product-links', permissionKey: PermissionKeys.Catalog.EditProducts, icon: IconLink },
       { id: 'prices', label: 'Ціни', path: '/catalog/prices', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconCash },
+      { id: 'promotions', label: 'Акції', path: '/catalog/promotions', permissionKey: PermissionKeys.Catalog.ViewProducts, icon: IconPercentage },
       {
         id: 'price-benchmarks',
         label: 'Звірка цін',
