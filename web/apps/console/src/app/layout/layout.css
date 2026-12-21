@@ -1193,7 +1193,7 @@
   padding: 10px 16px;
 }
 
-@media (max-width: 52em) {
+@media (max-width: 74em) {
   [data-section='system']:not([data-site-workspace]) .console-list-page {
     overflow-y: auto;
   }
@@ -1207,7 +1207,7 @@
 
   [data-section='system']:not([data-site-workspace]) .app-split-list {
     border-right: 0;
-    height: clamp(150px, 32vh, 280px);
+    height: clamp(180px, 34vh, 300px);
   }
 
   [data-section='system']:not([data-site-workspace]) .app-split-detail {
@@ -1217,7 +1217,9 @@
   [data-section='system']:not([data-site-workspace]) .console-list-body:has(> .app-split-layout) {
     flex: none;
   }
+}
 
+@media (max-width: 52em) {
   [data-section='system']:not([data-site-workspace]) .integration-tiles {
     gap: 6px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
