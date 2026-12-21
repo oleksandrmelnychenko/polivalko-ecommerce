@@ -8361,6 +8361,10 @@ export interface components {
             startsAt: null | string;
             /** Format: date-time */
             endsAt: null | string;
+            theme?: null | string;
+            badge?: null | string;
+            buttonLabel?: null | string;
+            dismissible?: boolean;
         };
         HomeBannerDto: {
             /** Format: uuid */
@@ -8391,6 +8395,9 @@ export interface components {
             perks: components["schemas"]["HomeItemDto"][];
             steps: components["schemas"]["HomeItemDto"][];
             visit: components["schemas"]["HomeItemDto"];
+            announcements?: components["schemas"]["HomeAnnouncementDto"][];
+            /** Format: int32 */
+            announcementIntervalSeconds?: number;
         };
         HttpValidationProblemDetails: {
             type?: null | string;
@@ -11738,6 +11745,9 @@ export interface components {
             steps: components["schemas"]["HomeItemDto"][];
             visit: components["schemas"]["HomeItemDto"];
             banners: components["schemas"]["HomeBannerDto"][];
+            announcements?: components["schemas"]["HomeAnnouncementDto"][];
+            /** Format: int32 */
+            announcementIntervalSeconds?: number;
         };
         SitemapDto: {
             categories: components["schemas"]["SitemapEntryDto"][];

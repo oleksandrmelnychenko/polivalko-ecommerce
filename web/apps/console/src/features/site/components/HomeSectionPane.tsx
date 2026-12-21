@@ -112,9 +112,12 @@ export function HomeSectionPane({ section, state, values, errors, banners, patch
       </header>
 
       {section === 'announcement' ? (
-        <Card title="Текст і період">
-          <AnnouncementFields value={values.announcement} errors={errors} onChange={(announcement) => patch({ announcement })} onClearField={onClearField} />
-        </Card>
+        <AnnouncementFields
+          items={values.announcements}
+          errors={errors}
+          onChange={(announcements) => patch({ announcements })}
+          onClearField={onClearField}
+        />
       ) : null}
 
       {section === 'hero' ? <HeroCard banners={banners} /> : null}

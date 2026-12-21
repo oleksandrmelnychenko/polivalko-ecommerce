@@ -8,11 +8,26 @@ internal static class HomeSettingsStore
 
     public const int MaxItems = 6;
 
+    public const int MaxAnnouncements = 10;
+
+    public const int DefaultAnnouncementIntervalSeconds = 5;
+
+    public static int NormalizeInterval(int seconds) =>
+        seconds is < 3 or > 30 ? DefaultAnnouncementIntervalSeconds : seconds;
+
     public static readonly IReadOnlyList<string> BlockKeys = ["hero", "perks", "categories", "collections", "offers", "services", "steps", "visit"];
+
+    public static readonly IReadOnlySet<string> AnnouncementThemes =
+        new HashSet<string>(["promo", "dark", "season", "urgent"], StringComparer.Ordinal);
+
+    public static string NormalizeTheme(string? theme) =>
+        theme is not null && AnnouncementThemes.Contains(theme.Trim().ToLowerInvariant())
+            ? theme.Trim().ToLowerInvariant()
+            : "promo";
 
     public static HomeSettingsDto Defaults { get; } = new(
         BlockKeys.Select(k => new HomeBlockDto(k, true)).ToList(),
-        new HomeAnnouncementDto(string.Empty, null, false, null, null),
+        new HomeAnnouncementDto(string.Empty, null, false, null, null, "promo", null, null, true),
         [
             new("Доставка по Україні", "Нова пошта: відділення, поштомат або кур'єр. Доставку оплачуєте за тарифами перевізника."),
             new("Самовивіз", "Безкоштовно. Забирайте, коли менеджер повідомить, що замовлення зібране."),
@@ -36,14 +51,29 @@ internal static class HomeSettingsStore
             .DistinctBy(b => b.Key)
             .ToList();
         blocks.AddRange(BlockKeys.Where(k => blocks.All(b => b.Key != k)).Select(k => new HomeBlockDto(k, true)));
-        var announcement = value.Announcement ?? Defaults.Announcement;
+        var rawList = value.Announcements is { Count: > 0 }
+            ? value.Announcements.Where(a => a is not null).ToList()
+            : [value.Announcement ?? Defaults.Announcement];
+        var announcements = rawList.Select(NormalizeAnnouncement).ToList();
+        var primary = announcements.FirstOrDefault() ?? Defaults.Announcement;
         return new HomeSettingsDto(
             blocks,
-            announcement with { Text = announcement.Text ?? string.Empty },
+            primary,
             Items(value.Perks),
             Items(value.Steps),
-            value.Visit is null ? Defaults.Visit : Item(value.Visit));
+            value.Visit is null ? Defaults.Visit : Item(value.Visit),
+            announcements,
+            NormalizeInterval(value.AnnouncementIntervalSeconds));
     }
+
+    private static HomeAnnouncementDto NormalizeAnnouncement(HomeAnnouncementDto announcement) =>
+        announcement with
+        {
+            Text = announcement.Text ?? string.Empty,
+            Theme = NormalizeTheme(announcement.Theme),
+            Badge = string.IsNullOrWhiteSpace(announcement.Badge) ? null : announcement.Badge.Trim(),
+            ButtonLabel = string.IsNullOrWhiteSpace(announcement.ButtonLabel) ? null : announcement.ButtonLabel.Trim(),
+        };
 
     public static bool IsLive(HomeAnnouncementDto announcement, DateTimeOffset now) =>
         announcement.IsActive

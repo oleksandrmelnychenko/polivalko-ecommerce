@@ -29,7 +29,8 @@ type SectionRow = {
 }
 
 function sectionOf(errorKey: string): string {
-  return errorKey.split('.')[0]
+  const head = errorKey.split('.')[0].split('[')[0]
+  return head === 'announcements' ? 'announcement' : head
 }
 
 export function HomeSettingsForm({ initial, onSaved }: HomeSettingsFormProps) {
@@ -92,14 +93,24 @@ export function HomeSettingsForm({ initial, onSaved }: HomeSettingsFormProps) {
     onSaved(next)
   }
 
-  const { announcement, blocks } = values
+  const { announcements, blocks } = values
   const rows = useMemo<SectionRow[]>(() => {
     const invalid = new Set(errorKeys.split(','))
+    const states = announcements.map((item) =>
+      periodState(item.isActive && Boolean(item.text.trim()), periodStart(item.from), periodEnd(item.to)),
+    )
+    const announcementState: keyof typeof HOME_STATUS = states.includes('live')
+      ? 'live'
+      : states.includes('scheduled')
+        ? 'scheduled'
+        : states.includes('ended')
+          ? 'ended'
+          : 'off'
     return [
       {
         key: 'announcement',
         name: 'Смуга оголошення',
-        state: periodState(announcement.isActive && Boolean(announcement.text.trim()), periodStart(announcement.from), periodEnd(announcement.to)),
+        state: announcementState,
         invalid: invalid.has('announcement'),
       },
       ...blocks.map((block): SectionRow => {
@@ -107,7 +118,7 @@ export function HomeSettingsForm({ initial, onSaved }: HomeSettingsFormProps) {
         return { key, name: blockName(key), state: block.visible ? 'live' : 'off', invalid: invalid.has(key) }
       }),
     ]
-  }, [announcement, blocks, errorKeys])
+  }, [announcements, blocks, errorKeys])
 
 
   return (

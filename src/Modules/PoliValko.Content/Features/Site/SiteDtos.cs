@@ -4,14 +4,25 @@ public sealed record HomeBlockDto(string Key, bool Visible);
 
 public sealed record HomeItemDto(string Title, string Text);
 
-public sealed record HomeAnnouncementDto(string Text, string? Link, bool IsActive, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt);
+public sealed record HomeAnnouncementDto(
+    string Text,
+    string? Link,
+    bool IsActive,
+    DateTimeOffset? StartsAt,
+    DateTimeOffset? EndsAt,
+    string? Theme = null,
+    string? Badge = null,
+    string? ButtonLabel = null,
+    bool Dismissible = true);
 
 public sealed record HomeSettingsDto(
     IReadOnlyList<HomeBlockDto> Blocks,
     HomeAnnouncementDto Announcement,
     IReadOnlyList<HomeItemDto> Perks,
     IReadOnlyList<HomeItemDto> Steps,
-    HomeItemDto Visit);
+    HomeItemDto Visit,
+    IReadOnlyList<HomeAnnouncementDto>? Announcements = null,
+    int AnnouncementIntervalSeconds = 5);
 
 public sealed record HomeBannerDto(
     Guid Id,
@@ -31,7 +42,9 @@ public sealed record SiteHomeDto(
     IReadOnlyList<HomeItemDto> Perks,
     IReadOnlyList<HomeItemDto> Steps,
     HomeItemDto Visit,
-    IReadOnlyList<HomeBannerDto> Banners);
+    IReadOnlyList<HomeBannerDto> Banners,
+    IReadOnlyList<HomeAnnouncementDto>? Announcements = null,
+    int AnnouncementIntervalSeconds = 5);
 
 public sealed record BannerDto(
     Guid Id,

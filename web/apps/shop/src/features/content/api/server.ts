@@ -80,3 +80,19 @@ export async function getAnnouncement(): Promise<Announcement | null> {
   const announcement = (await getSiteHome())?.announcement;
   return announcement?.text.trim() ? announcement : null;
 }
+
+export async function getAnnouncements(): Promise<{ items: Announcement[]; intervalSeconds: number }> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("content", "site", "home");
+  const home = await getSiteHome();
+  const raw = home?.announcements?.length
+    ? home.announcements
+    : home?.announcement
+      ? [home.announcement]
+      : [];
+  const items = raw.filter((item) => item?.text?.trim());
+  const rawInterval = home?.announcementIntervalSeconds;
+  const intervalSeconds = typeof rawInterval === "number" && rawInterval >= 3 && rawInterval <= 30 ? rawInterval : 5;
+  return { items, intervalSeconds };
+}

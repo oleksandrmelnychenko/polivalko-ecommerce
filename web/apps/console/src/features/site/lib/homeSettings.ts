@@ -30,8 +30,24 @@ export const DEFAULT_STEPS: HomeItem[] = [
 
 export const DEFAULT_VISIT: HomeItem = { title: 'Наш магазин', text: 'Товар можна подивитися перед покупкою, а замовлення забрати безкоштовно.' }
 
+export type AnnouncementTheme = 'promo' | 'dark' | 'season' | 'urgent'
+
+export const ANNOUNCEMENT_THEMES: { value: AnnouncementTheme; label: string; hint: string }[] = [
+  { value: 'promo', label: 'Акція', hint: 'Яскравий зелений градієнт' },
+  { value: 'dark', label: 'Преміум', hint: 'Контрастний темний' },
+  { value: 'season', label: 'Сезон', hint: 'Спокійний зелений' },
+  { value: 'urgent', label: 'Термінове', hint: 'Яскравий оранжево-червоний' },
+]
+
+export function normalizeAnnouncementTheme(value: string | null | undefined): AnnouncementTheme {
+  return value === 'dark' || value === 'season' || value === 'urgent' ? value : 'promo'
+}
+
 export const LIMITS = {
   announcementText: 160,
+  announcementBadge: 24,
+  announcementButton: 32,
+  announcements: 10,
   link: 300,
   itemTitle: 80,
   itemText: 300,
@@ -43,15 +59,45 @@ export const LIMITS = {
 
 export type ItemRow = HomeItem & { id: string }
 
+export type AnnouncementRow = {
+  id: string
+  text: string
+  link: string
+  isActive: boolean
+  from: string
+  to: string
+  theme: AnnouncementTheme
+  badge: string
+  buttonLabel: string
+  dismissible: boolean
+}
+
 export type HomeForm = {
   blocks: HomeBlock[]
-  announcement: { text: string; link: string; isActive: boolean; from: string; to: string }
+  announcements: AnnouncementRow[]
+  announcementIntervalSeconds: number
   perks: ItemRow[]
   steps: ItemRow[]
   visit: HomeItem
 }
 
 let rowSeed = 0
+
+export function newAnnouncementRow(initial?: Partial<Omit<AnnouncementRow, 'id'>>): AnnouncementRow {
+  rowSeed += 1
+  return {
+    id: `ann-${rowSeed}`,
+    text: initial?.text ?? '',
+    link: initial?.link ?? '',
+    isActive: initial?.isActive ?? true,
+    from: initial?.from ?? '',
+    to: initial?.to ?? '',
+    theme: initial?.theme ?? 'promo',
+    badge: initial?.badge ?? '',
+    buttonLabel: initial?.buttonLabel ?? '',
+    dismissible: initial?.dismissible ?? true,
+  }
+}
 
 export function itemRows(items: HomeItem[]): ItemRow[] {
   return items.map((item) => newItemRow(item))
@@ -71,16 +117,33 @@ export function blockHint(key: string): string {
 }
 
 export function toHomeForm(value: Partial<HomeSettings> | undefined): HomeForm {
-  const announcement = value?.announcement
+  const rawList = value?.announcements?.length
+    ? value.announcements
+    : value?.announcement
+      ? [value.announcement]
+      : []
+
+  const announcements = rawList.length
+    ? rawList.map((item) =>
+        newAnnouncementRow({
+          text: item?.text ?? '',
+          link: item?.link ?? '',
+          isActive: item?.isActive ?? false,
+          from: periodDay(item?.startsAt),
+          to: periodDay(item?.endsAt),
+          theme: normalizeAnnouncementTheme(item?.theme),
+          badge: item?.badge ?? '',
+          buttonLabel: item?.buttonLabel ?? '',
+          dismissible: item?.dismissible ?? true,
+        }),
+      )
+    : [newAnnouncementRow({ isActive: false })]
+
+  const interval = value?.announcementIntervalSeconds
   return {
     blocks: normalizeBlocks(value?.blocks),
-    announcement: {
-      text: announcement?.text ?? '',
-      link: announcement?.link ?? '',
-      isActive: announcement?.isActive ?? false,
-      from: periodDay(announcement?.startsAt),
-      to: periodDay(announcement?.endsAt),
-    },
+    announcements,
+    announcementIntervalSeconds: typeof interval === 'number' && interval >= 3 && interval <= 30 ? interval : 5,
     perks: itemRows(value?.perks ?? DEFAULT_PERKS),
     steps: itemRows(value?.steps ?? DEFAULT_STEPS),
     visit: { title: value?.visit?.title ?? DEFAULT_VISIT.title, text: value?.visit?.text ?? DEFAULT_VISIT.text },
@@ -89,15 +152,33 @@ export function toHomeForm(value: Partial<HomeSettings> | undefined): HomeForm {
 
 export function toHomeBody(form: HomeForm): HomeSettings {
   const clean = (items: ItemRow[]) => items.map((item) => ({ title: item.title.trim(), text: item.text.trim() }))
+  const announcements = form.announcements.map((item) => ({
+    text: item.text.trim(),
+    link: item.link.trim() || null,
+    isActive: item.isActive,
+    startsAt: periodStart(item.from),
+    endsAt: periodEnd(item.to),
+    theme: item.theme,
+    badge: item.badge.trim() || null,
+    buttonLabel: item.buttonLabel.trim() || null,
+    dismissible: item.dismissible,
+  }))
+  const primary = announcements[0] ?? {
+    text: '',
+    link: null,
+    isActive: false,
+    startsAt: null,
+    endsAt: null,
+    theme: 'promo',
+    badge: null,
+    buttonLabel: null,
+    dismissible: true,
+  }
   return {
     blocks: form.blocks.map((block) => ({ key: block.key, visible: block.visible })),
-    announcement: {
-      text: form.announcement.text.trim(),
-      link: form.announcement.link.trim() || null,
-      isActive: form.announcement.isActive,
-      startsAt: periodStart(form.announcement.from),
-      endsAt: periodEnd(form.announcement.to),
-    },
+    announcement: primary,
+    announcements,
+    announcementIntervalSeconds: Math.min(30, Math.max(3, Math.round(form.announcementIntervalSeconds || 5))),
     perks: clean(form.perks),
     steps: clean(form.steps),
     visit: { title: form.visit.title.trim(), text: form.visit.text.trim() },
@@ -106,10 +187,11 @@ export function toHomeBody(form: HomeForm): HomeSettings {
 
 export function validateHome(form: HomeForm): Record<string, string> {
   const errors: Record<string, string> = {}
-  const announcement = form.announcement
-  if (announcement.isActive && !announcement.text.trim()) errors['announcement.text'] = 'Вкажіть текст оголошення або вимкніть смугу.'
-  if (announcement.link.trim() && !isLink(announcement.link.trim())) errors['announcement.link'] = 'Посилання має починатися з / або https://.'
-  if (invalidPeriod(announcement.from, announcement.to)) errors['announcement.endsAt'] = 'Дата завершення раніше за дату початку.'
+  form.announcements.forEach((item, index) => {
+    if (item.isActive && !item.text.trim()) errors[`announcements.${index}.text`] = 'Вкажіть текст оголошення або вимкніть його.'
+    if (item.link.trim() && !isLink(item.link.trim())) errors[`announcements.${index}.link`] = 'Посилання має починатися з / або https://.'
+    if (invalidPeriod(item.from, item.to)) errors[`announcements.${index}.endsAt`] = 'Дата завершення раніше за дату початку.'
+  })
   checkItems(form.perks, 'perks', errors)
   checkItems(form.steps, 'steps', errors)
   if (!form.visit.title.trim()) errors['visit.title'] = 'Вкажіть заголовок блоку.'

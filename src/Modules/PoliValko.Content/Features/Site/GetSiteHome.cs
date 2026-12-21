@@ -15,12 +15,18 @@ internal static class GetSiteHome
     {
         var home = await HomeSettingsStore.LoadAsync(settings, ct);
         var now = time.GetUtcNow();
+        var liveAnnouncements = (home.Announcements ?? [home.Announcement])
+            .Where(a => HomeSettingsStore.IsLive(a, now))
+            .Take(1)
+            .ToList();
         return TypedResults.Ok(new SiteHomeDto(
-            HomeSettingsStore.IsLive(home.Announcement, now) ? home.Announcement : null,
+            liveAnnouncements.FirstOrDefault(),
             home.Blocks,
             home.Perks,
             home.Steps,
             home.Visit,
-            await banners.GetLiveAsync(now, ct)));
+            await banners.GetLiveAsync(now, ct),
+            liveAnnouncements,
+            home.AnnouncementIntervalSeconds));
     }
 }

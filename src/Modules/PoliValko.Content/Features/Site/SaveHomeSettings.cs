@@ -50,27 +50,60 @@ internal static class SaveHomeSettings
             errors["blocks"] = ["Кожен блок має бути в списку один раз."];
         }
 
-        var announcement = request.Announcement ?? HomeSettingsStore.Defaults.Announcement;
-        var text = announcement.Text?.Trim() ?? string.Empty;
-        if (text.Length > AnnouncementLength)
+        var rawAnnouncements = request.Announcements is { Count: > 0 }
+            ? request.Announcements.Where(a => a is not null).ToList()
+            : [request.Announcement ?? HomeSettingsStore.Defaults.Announcement];
+
+        if (rawAnnouncements.Count > HomeSettingsStore.MaxAnnouncements)
         {
-            errors["announcement.text"] = [$"Оголошення має бути не довшим за {AnnouncementLength} символів."];
-        }
-        else if (announcement.IsActive && text.Length == 0)
-        {
-            errors["announcement.text"] = ["Вкажіть текст оголошення або вимкніть смугу."];
+            errors["announcements"] = [$"Не більше {HomeSettingsStore.MaxAnnouncements} оголошень у смузі."];
         }
 
-        var link = SiteLinks.Clean(announcement.Link);
-        if (link is not null && (link.Length > LinkLength || !SiteLinks.IsValid(link)))
+        var validatedAnnouncements = new List<HomeAnnouncementDto>(rawAnnouncements.Count);
+        for (var i = 0; i < rawAnnouncements.Count; i++)
         {
-            errors["announcement.link"] = [SiteLinks.InvalidMessage];
+            var item = rawAnnouncements[i];
+            var prefix = request.Announcements is { Count: > 0 } ? $"announcements[{i}]" : "announcement";
+            var text = item.Text?.Trim() ?? string.Empty;
+            if (text.Length > AnnouncementLength)
+            {
+                errors[$"{prefix}.text"] = [$"Оголошення має бути не довшим за {AnnouncementLength} символів."];
+            }
+            else if (item.IsActive && text.Length == 0)
+            {
+                errors[$"{prefix}.text"] = ["Вкажіть текст оголошення або вимкніть його."];
+            }
+
+            var link = SiteLinks.Clean(item.Link);
+            if (link is not null && (link.Length > LinkLength || !SiteLinks.IsValid(link)))
+            {
+                errors[$"{prefix}.link"] = [SiteLinks.InvalidMessage];
+            }
+
+            if (item.StartsAt is { } startsAt && item.EndsAt is { } endsAt && endsAt < startsAt)
+            {
+                errors[$"{prefix}.endsAt"] = ["Дата завершення не може бути ранішою за дату початку."];
+            }
+
+            var badge = string.IsNullOrWhiteSpace(item.Badge) ? null : item.Badge.Trim();
+            if (badge is { Length: > 24 })
+            {
+                errors[$"{prefix}.badge"] = ["Бейдж має бути не довшим за 24 символи."];
+            }
+
+            var buttonLabel = string.IsNullOrWhiteSpace(item.ButtonLabel) ? null : item.ButtonLabel.Trim();
+            if (buttonLabel is { Length: > 32 })
+            {
+                errors[$"{prefix}.buttonLabel"] = ["Підпис кнопки має бути не довшим за 32 символи."];
+            }
+
+            var theme = HomeSettingsStore.NormalizeTheme(item.Theme);
+            var isActive = item.IsActive && !validatedAnnouncements.Any(a => a.IsActive);
+            validatedAnnouncements.Add(new HomeAnnouncementDto(
+                text, link, isActive, item.StartsAt, item.EndsAt, theme, badge, buttonLabel, item.Dismissible));
         }
 
-        if (announcement.StartsAt is { } startsAt && announcement.EndsAt is { } endsAt && endsAt < startsAt)
-        {
-            errors["announcement.endsAt"] = ["Дата завершення не може бути ранішою за дату початку."];
-        }
+        var interval = HomeSettingsStore.NormalizeInterval(request.AnnouncementIntervalSeconds);
 
         var perks = Items(errors, "perks", request.Perks);
         var steps = Items(errors, "steps", request.Steps);
@@ -86,12 +119,15 @@ internal static class SaveHomeSettings
             errors["visit.text"] = [$"Текст має бути не довшим за {VisitTextLength} символів."];
         }
 
+        var primaryAnnouncement = validatedAnnouncements.FirstOrDefault() ?? HomeSettingsStore.Defaults.Announcement;
         value = HomeSettingsStore.Normalize(new HomeSettingsDto(
             blocks,
-            new HomeAnnouncementDto(text, link, announcement.IsActive, announcement.StartsAt, announcement.EndsAt),
+            primaryAnnouncement,
             perks,
             steps,
-            new HomeItemDto(visitTitle, visitText)));
+            new HomeItemDto(visitTitle, visitText),
+            validatedAnnouncements,
+            interval));
         return errors;
     }
 
