@@ -246,13 +246,17 @@ test('organic search requires both catalog and analytics access', () => {
   assert.equal(isNavItemAllowed(item, value => keys.includes(value)), true)
 })
 
-test('places Звірка цін right under prices in catalog navigation with expected permissions', () => {
+test('keeps Ціни, Акції and Звірка цін together with their respective catalog permissions', () => {
   const catalog = NAV_SECTIONS.find((s) => s.id === 'catalog')
   assert.ok(catalog)
   const pricesIdx = catalog.items.findIndex((i) => i.path === '/catalog/prices')
   const benchIdx = catalog.items.findIndex((i) => i.path === '/catalog/price-benchmarks')
   assert.ok(pricesIdx >= 0)
-  assert.equal(benchIdx, pricesIdx + 1)
+  const promotions = catalog.items[pricesIdx + 1]
+  assert.equal(promotions.path, '/catalog/promotions')
+  assert.equal(promotions.label, 'Акції')
+  assert.equal(promotions.permissionKey, 'Catalog.ViewProducts')
+  assert.equal(benchIdx, pricesIdx + 2)
   const item = catalog.items[benchIdx]
   assert.equal(item.label, 'Звірка цін')
   assert.equal(item.permissionKey, 'Analytics.ViewProducts')

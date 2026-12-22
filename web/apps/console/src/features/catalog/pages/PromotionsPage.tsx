@@ -25,18 +25,19 @@ import {
   IconSparkles,
   IconX,
 } from '@tabler/icons-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
+import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
-import { getCategories, getProducts, type ConsoleCategory, type ProductRow } from '../api/catalogApi'
+import { getCategories, getProducts, type ConsoleCategory } from '../api/catalogApi'
 import {
   getPromotionsOverview,
   revertBulkDiscount,
@@ -67,8 +68,6 @@ export function PromotionsPage() {
 
   const [categories, setCategories] = useState<ConsoleCategory[]>([])
   const [overview, setOverview] = useState<PromotionsOverview | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
 
   const [draft, setDraft] = useState<PromotionsSettings | null>(null)
   const [selectedRefMap, setSelectedRefMap] = useState<Record<string, PromotionRefProduct>>({})
@@ -82,11 +81,24 @@ export function PromotionsPage() {
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
+  const query = useMemo(() => ({
+    search: debouncedSearch, filter, categoryId: categoryFilter ?? undefined, page, pageSize,
+  }), [debouncedSearch, filter, categoryFilter, page, pageSize])
+  const [settled, setSettled] = useState<{ query: typeof query; error?: string } | null>(null)
+  const loading = settled?.query !== query
+  const error = loading ? null : settled?.error
+  const refreshCurrentPage = useRef<(() => Promise<void>) | null>(null)
 
   // Product picker search
   const [prodQuery, setProdQuery] = useState('')
   const [debouncedProdQuery] = useDebouncedValue(prodQuery, 250)
-  const [prodOptions, setProdOptions] = useState<ProductRow[]>([])
+  const term = debouncedProdQuery.trim()
+  const picker = useApiQuery(
+    `promotions-picker:${term}`,
+    (signal) => getProducts({ q: term, page: 1, pageSize: 20 }, signal),
+    { enabled: term.length >= 2 },
+  )
+  const prodOptions = term === prodQuery.trim() ? picker.data?.items ?? [] : []
 
   // Selection checkboxes
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
@@ -104,49 +116,42 @@ export function PromotionsPage() {
     })
   }, [])
 
-  const loadOverview = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await getPromotionsOverview({
-        search: debouncedSearch,
-        filter,
-        categoryId: categoryFilter ?? undefined,
-        page,
-        pageSize,
-      })
-      if (res.error || !res.data) {
-        setError(problemMessage(res.error, 'Не вдалося завантажити розділ «Акції».'))
-        return
-      }
-      setOverview(res.data)
-      setDraft(res.data.settings)
-      setDirty(false)
-      setSelectedRefMap((prev) => {
-        const next = { ...prev }
-        for (const p of [...res.data!.selectedProducts, ...res.data!.excludedProducts]) {
-          next[p.id] = p
+  useEffect(() => {
+    let latestRequest = 0
+    const fallback = 'Не вдалося завантажити розділ «Акції».'
+    function fetchOverview() {
+      const request = ++latestRequest
+      return getPromotionsOverview(query).then(({ data, error }) => {
+        if (request !== latestRequest) return
+        if (error || !data) {
+          setSettled({ query, error: problemMessage(error, fallback) })
+          return
         }
-        return next
+        setSettled({ query })
+        setOverview(data)
+        setDraft(data.settings)
+        setDirty(false)
+        setSelectedRefMap((prev) => {
+          const next = { ...prev }
+          for (const p of [...data.selectedProducts, ...data.excludedProducts]) next[p.id] = p
+          return next
+        })
+      }).catch(() => {
+        if (request === latestRequest) setSettled({ query, error: fallback })
       })
-    } finally {
-      setLoading(false)
     }
-  }, [debouncedSearch, filter, categoryFilter, page, pageSize])
-
-  useEffect(() => {
-    void loadOverview()
-  }, [loadOverview])
-
-  useEffect(() => {
-    if (debouncedProdQuery.trim().length < 2) {
-      setProdOptions([])
-      return
+    refreshCurrentPage.current = fetchOverview
+    void fetchOverview()
+    return () => {
+      latestRequest++
+      refreshCurrentPage.current = null
     }
-    void getProducts({ q: debouncedProdQuery.trim(), page: 1, pageSize: 20 }).then((res) => {
-      if (res.data?.items) setProdOptions(res.data.items)
-    })
-  }, [debouncedProdQuery])
+  }, [query])
+
+  function loadOverview() {
+    setSettled(null)
+    return refreshCurrentPage.current?.()
+  }
 
   function patchDraft(updater: (prev: PromotionsSettings) => PromotionsSettings) {
     setDraft((prev) => (prev ? updater(prev) : prev))

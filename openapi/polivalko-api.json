@@ -21990,6 +21990,331 @@
         }
       }
     },
+    "/api/v1/console/catalog/promotions": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Налаштування розділу «Акції» (/sale) та список товарів, які зараз у ньому показуються",
+        "operationId": "ConsoleGetPromotions",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionsOverviewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Зберегти правила відображення розділу «Акції» на вітрині",
+        "operationId": "ConsoleSavePromotions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionsSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionsSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/promotions/discount-preview": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Попередній розрахунок масової знижки на групи/підгрупи/товари з контролем маржі або націнки",
+        "operationId": "ConsolePreviewBulkDiscount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDiscountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDiscountPreviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/promotions/discount-apply": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Застосувати масову знижку на групи/підгрупи/товари з контролем маржі або націнки",
+        "operationId": "ConsoleApplyBulkDiscount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDiscountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDiscountApplyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/promotions/discount-revert": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Скасувати акційні знижки та повернути попередню ціну",
+        "operationId": "ConsoleRevertBulkDiscount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDiscountRevertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDiscountRevertResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/settings/supplier-availability": {
       "get": {
         "tags": [
@@ -28811,6 +29136,349 @@
           }
         }
       },
+      "BulkDiscountApplyResult": {
+        "required": [
+          "updated",
+          "clamped",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clamped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BulkDiscountPreviewDto": {
+        "required": [
+          "totalMatched",
+          "willApplyFull",
+          "willClampToFloor",
+          "willSkipFloor",
+          "willSkipNoCost",
+          "willSkipZeroPrice",
+          "willSkipUnchanged",
+          "willApplyTotal",
+          "truncated",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "totalMatched": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "willApplyFull": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "willClampToFloor": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "willSkipFloor": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "willSkipNoCost": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "willSkipZeroPrice": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "willSkipUnchanged": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "willApplyTotal": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkDiscountPreviewItemDto"
+            }
+          }
+        }
+      },
+      "BulkDiscountPreviewItemDto": {
+        "required": [
+          "productId",
+          "sku",
+          "name",
+          "categoryName",
+          "currentPrice",
+          "currentOldPrice",
+          "lastPurchasePrice",
+          "proposedPrice",
+          "proposedOldPrice",
+          "effectiveDiscountPct",
+          "resultMarkupPct",
+          "resultMarginPct",
+          "status",
+          "warning"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "categoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentPrice": {
+            "type": "number",
+            "format": "double"
+          },
+          "currentOldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "lastPurchasePrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "proposedPrice": {
+            "type": "number",
+            "format": "double"
+          },
+          "proposedOldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "effectiveDiscountPct": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "resultMarkupPct": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "resultMarginPct": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "status": {
+            "type": "string"
+          },
+          "warning": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BulkDiscountRequest": {
+        "required": [
+          "categories",
+          "productIds",
+          "excludedProductIds",
+          "discountPercent"
+        ],
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PromotionCategoryRule"
+            }
+          },
+          "productIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "excludedProductIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "discountPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "baseMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "default": "compare_or_current"
+          },
+          "floorMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "default": "markup"
+          },
+          "floorPercent": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "default": 25
+          },
+          "floorAction": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "default": "clamp"
+          },
+          "missingCostAction": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "default": "skip"
+          },
+          "rounding": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "default": "int"
+          },
+          "saleUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "onlyVisible": {
+            "type": "boolean",
+            "default": true
+          },
+          "onlyInStock": {
+            "type": "boolean",
+            "default": false
+          },
+          "customPrices": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        }
+      },
+      "BulkDiscountRevertRequest": {
+        "required": [
+          "categories",
+          "productIds",
+          "excludedProductIds"
+        ],
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PromotionCategoryRule"
+            }
+          },
+          "productIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "excludedProductIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "allDiscounted": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "BulkDiscountRevertResult": {
+        "required": [
+          "reverted"
+        ],
+        "type": "object",
+        "properties": {
+          "reverted": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "BulkUpdateProductsRequest": {
         "required": [
           "productIds",
@@ -35560,6 +36228,28 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "theme": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "badge": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "buttonLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dismissible": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -35697,6 +36387,20 @@
           },
           "visit": {
             "$ref": "#/components/schemas/HomeItemDto"
+          },
+          "announcements": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/HomeAnnouncementDto"
+            }
+          },
+          "announcementIntervalSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "default": 5
           }
         }
       },
@@ -44920,6 +45624,314 @@
           }
         }
       },
+      "PromotionCategoryFacetDto": {
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PromotionCategoryRule": {
+        "required": [
+          "categoryId"
+        ],
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "includeSubcategories": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "PromotionProductSummaryDto": {
+        "required": [
+          "id",
+          "sku",
+          "name",
+          "categoryId",
+          "categoryName",
+          "price",
+          "oldPrice",
+          "lastPurchasePrice",
+          "discountPct",
+          "markupPct",
+          "marginPct",
+          "saleUntil",
+          "isVisible",
+          "stock",
+          "source",
+          "hasDiscount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "categoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          },
+          "oldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "lastPurchasePrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "discountPct": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "markupPct": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "marginPct": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "saleUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "stock": {
+            "type": "number",
+            "format": "double"
+          },
+          "source": {
+            "type": "string"
+          },
+          "hasDiscount": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PromotionRefProductDto": {
+        "required": [
+          "id",
+          "sku",
+          "name",
+          "price",
+          "oldPrice"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          },
+          "oldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "PromotionsOverviewDto": {
+        "required": [
+          "settings",
+          "stats",
+          "page",
+          "pageSize",
+          "totalItems",
+          "items",
+          "selectedProducts",
+          "excludedProducts",
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/PromotionsSettingsDto"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/PromotionStatsDto"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalItems": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromotionProductSummaryDto"
+            }
+          },
+          "selectedProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromotionRefProductDto"
+            }
+          },
+          "excludedProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromotionRefProductDto"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromotionCategoryFacetDto"
+            }
+          }
+        }
+      },
+      "PromotionsSettingsDto": {
+        "required": [
+          "mode",
+          "requireDiscount",
+          "categories",
+          "productIds",
+          "excludedProductIds"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "requireDiscount": {
+            "type": "boolean"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromotionCategoryRule"
+            }
+          },
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "excludedProductIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "PromotionStatsDto": {
+        "required": [
+          "totalOnSale",
+          "discountedCount",
+          "withoutDiscountCount",
+          "curatedCategoryCount",
+          "curatedProductCount",
+          "excludedProductCount"
+        ],
+        "type": "object",
+        "properties": {
+          "totalOnSale": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "discountedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "withoutDiscountCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "curatedCategoryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "curatedProductCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "excludedProductCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "QuoteDto": {
         "required": [
           "items",
@@ -48608,6 +49620,20 @@
             "items": {
               "$ref": "#/components/schemas/HomeBannerDto"
             }
+          },
+          "announcements": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/HomeAnnouncementDto"
+            }
+          },
+          "announcementIntervalSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "default": 5
           }
         }
       },

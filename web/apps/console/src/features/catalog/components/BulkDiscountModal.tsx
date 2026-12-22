@@ -15,7 +15,7 @@ import {
   Tooltip,
 } from '@mantine/core'
 import { IconAlertTriangle, IconCheck, IconPercentage } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
@@ -84,7 +84,10 @@ export function BulkDiscountModal({
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  // The parent may recreate its category array on each render. Reset only on opening.
+  const [wasOpened, setWasOpened] = useState(opened)
+  if (opened !== wasOpened) {
+    setWasOpened(opened)
     if (opened) {
       setSelectedCats(initialCategories)
       setPreview(null)
@@ -92,7 +95,7 @@ export function BulkDiscountModal({
       setCustomPrices({})
       setError(null)
     }
-  }, [opened, initialCategories])
+  }
 
   function handleCategoriesChange(next: PromotionCategoryRule[]) {
     setSelectedCats(next)

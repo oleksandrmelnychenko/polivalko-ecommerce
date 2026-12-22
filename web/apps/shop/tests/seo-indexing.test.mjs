@@ -370,7 +370,8 @@ test("header utility bars, announcement bar, mobile dock, and footer legal/conta
 
   assert.match(layout("header-topbar.tsx"), /<div className="site-header__top"[^>]*data-nosnippet/);
   assert.match(layout("site-header.tsx"), /<div className="site-header__actions"[^>]*data-nosnippet/);
-  assert.match(layout("announcement-bar.tsx"), /<aside className="announce"[^>]*data-nosnippet/);
+  assert.match(layout("announcement-bar.tsx"), /<AnnouncementBarClient\b/);
+  assert.match(layout("announcement-bar-client.tsx"), /<aside\s+className="announce"(?:[^>{]|\{[^}]*\})*?\sdata-nosnippet=""/);
   assert.match(layout("mobile-dock.tsx"), /<nav className="mobile-dock"[^>]*data-nosnippet/);
   const footer = layout("site-footer.tsx");
   assert.match(footer, /<div className="footer__about"[^>]*data-nosnippet/);

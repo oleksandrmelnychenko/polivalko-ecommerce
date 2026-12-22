@@ -37,10 +37,14 @@ test('price cards preserve every numeric column in the desktop order, including 
   assert.match(styles, /\.prices-register \.prices-table-wrap\s*\{ flex: none; overflow: visible/)
 })
 
-test('short screens can scroll filters and narrow screens keep the entire search row', () => {
+test('short screens can scroll filters and narrow screens fit search next to the filter toggle', () => {
   const filters = source('./features/catalog/components/catalog.css')
   assert.match(filters, /\.products-filters-popover\s*\{[^}]*max-height: calc\(100dvh[^}]*overflow-y: auto/)
-  assert.match(source('./shared/ui/filter-bar.css'), /\.app-filter-fields > \.app-filter-wide\s*\{\s*flex: 1 0 100%/)
+  const narrow = source('./shared/ui/filter-bar.css').split('@media (max-width: 48em)')[1]
+  assert.match(narrow, /\.app-filter-fields\s*\{\s*flex: 1 1 100%/)
+  assert.match(narrow, /\.app-filter-fields > \.app-filter-wide\s*\{\s*flex: 1 1 160px;\s*min-width: 0;/)
+  assert.match(narrow, /\.app-filter-fields > \.app-filter-toggle\s*\{[^}]*flex: 0 0 auto;/)
+  assert.match(narrow, /\.app-filter-bar:not\(\[data-expanded\]\) \.app-filter-more\s*\{\s*display: none;/)
   assert.match(source('./features/accounting/registers.css'), /\.ledger-form-block\.draft-details\s*\{ grid-template-columns: minmax\(0, 1fr\)/)
 })
 

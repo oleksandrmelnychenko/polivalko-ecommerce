@@ -5041,6 +5041,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Налаштування розділу «Акції» (/sale) та список товарів, які зараз у ньому показуються */
+        get: operations["ConsoleGetPromotions"];
+        /** Зберегти правила відображення розділу «Акції» на вітрині */
+        put: operations["ConsoleSavePromotions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/promotions/discount-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Попередній розрахунок масової знижки на групи/підгрупи/товари з контролем маржі або націнки */
+        post: operations["ConsolePreviewBulkDiscount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/promotions/discount-apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Застосувати масову знижку на групи/підгрупи/товари з контролем маржі або націнки */
+        post: operations["ConsoleApplyBulkDiscount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/promotions/discount-revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скасувати акційні знижки та повернути попередню ціну */
+        post: operations["ConsoleRevertBulkDiscount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/settings/supplier-availability": {
         parameters: {
             query?: never;
@@ -6649,6 +6718,101 @@ export interface components {
             /** Format: double */
             initialOldPrice?: null | number;
             initialInStock?: null | boolean;
+        };
+        BulkDiscountApplyResult: {
+            /** Format: int32 */
+            updated: number;
+            /** Format: int32 */
+            clamped: number;
+            /** Format: int32 */
+            skipped: number;
+        };
+        BulkDiscountPreviewDto: {
+            /** Format: int32 */
+            totalMatched: number;
+            /** Format: int32 */
+            willApplyFull: number;
+            /** Format: int32 */
+            willClampToFloor: number;
+            /** Format: int32 */
+            willSkipFloor: number;
+            /** Format: int32 */
+            willSkipNoCost: number;
+            /** Format: int32 */
+            willSkipZeroPrice: number;
+            /** Format: int32 */
+            willSkipUnchanged: number;
+            /** Format: int32 */
+            willApplyTotal: number;
+            truncated: boolean;
+            items: components["schemas"]["BulkDiscountPreviewItemDto"][];
+        };
+        BulkDiscountPreviewItemDto: {
+            /** Format: uuid */
+            productId: string;
+            sku: string;
+            name: string;
+            categoryName: null | string;
+            /** Format: double */
+            currentPrice: number;
+            /** Format: double */
+            currentOldPrice: null | number;
+            /** Format: double */
+            lastPurchasePrice: null | number;
+            /** Format: double */
+            proposedPrice: number;
+            /** Format: double */
+            proposedOldPrice: null | number;
+            /** Format: double */
+            effectiveDiscountPct: null | number;
+            /** Format: double */
+            resultMarkupPct: null | number;
+            /** Format: double */
+            resultMarginPct: null | number;
+            status: string;
+            warning: null | string;
+        };
+        BulkDiscountRequest: {
+            categories: null | components["schemas"]["PromotionCategoryRule"][];
+            productIds: null | string[];
+            excludedProductIds: null | string[];
+            /** Format: double */
+            discountPercent: number;
+            /** @default compare_or_current */
+            baseMode: null | string;
+            /** @default markup */
+            floorMode: null | string;
+            /**
+             * Format: double
+             * @default 25
+             */
+            floorPercent: null | number;
+            /** @default clamp */
+            floorAction: null | string;
+            /** @default skip */
+            missingCostAction: null | string;
+            /** @default int */
+            rounding: null | string;
+            /** Format: date */
+            saleUntil?: null | string;
+            /** @default true */
+            onlyVisible: boolean;
+            /** @default false */
+            onlyInStock: boolean;
+            customPrices?: null | {
+                [key: string]: number;
+            };
+        };
+        BulkDiscountRevertRequest: {
+            categories: null | components["schemas"]["PromotionCategoryRule"][];
+            productIds: null | string[];
+            excludedProductIds: null | string[];
+            /** @default false */
+            allDiscounted: boolean;
+        };
+        BulkDiscountRevertResult: {
+            /** Format: int32 */
+            reverted: number;
         };
         BulkUpdateProductsRequest: {
             productIds: null | string[];
@@ -8364,7 +8528,8 @@ export interface components {
             theme?: null | string;
             badge?: null | string;
             buttonLabel?: null | string;
-            dismissible?: boolean;
+            /** @default true */
+            dismissible: boolean;
         };
         HomeBannerDto: {
             /** Format: uuid */
@@ -8395,9 +8560,12 @@ export interface components {
             perks: components["schemas"]["HomeItemDto"][];
             steps: components["schemas"]["HomeItemDto"][];
             visit: components["schemas"]["HomeItemDto"];
-            announcements?: components["schemas"]["HomeAnnouncementDto"][];
-            /** Format: int32 */
-            announcementIntervalSeconds?: number;
+            announcements?: null | components["schemas"]["HomeAnnouncementDto"][];
+            /**
+             * Format: int32
+             * @default 5
+             */
+            announcementIntervalSeconds: number;
         };
         HttpValidationProblemDetails: {
             type?: null | string;
@@ -10880,6 +11048,92 @@ export interface components {
             id: string;
             deliveryNote?: null | string;
         };
+        PromotionCategoryFacetDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            count: number;
+        };
+        PromotionCategoryRule: {
+            /** Format: uuid */
+            categoryId: string;
+            /** @default true */
+            includeSubcategories: boolean;
+        };
+        PromotionProductSummaryDto: {
+            /** Format: uuid */
+            id: string;
+            sku: string;
+            name: string;
+            /** Format: uuid */
+            categoryId: null | string;
+            categoryName: null | string;
+            /** Format: double */
+            price: number;
+            /** Format: double */
+            oldPrice: null | number;
+            /** Format: double */
+            lastPurchasePrice: null | number;
+            /** Format: double */
+            discountPct: null | number;
+            /** Format: double */
+            markupPct: null | number;
+            /** Format: double */
+            marginPct: null | number;
+            /** Format: date */
+            saleUntil: null | string;
+            isVisible: boolean;
+            /** Format: double */
+            stock: number;
+            source: string;
+            hasDiscount: boolean;
+        };
+        PromotionRefProductDto: {
+            /** Format: uuid */
+            id: string;
+            sku: string;
+            name: string;
+            /** Format: double */
+            price: number;
+            /** Format: double */
+            oldPrice: null | number;
+        };
+        PromotionsOverviewDto: {
+            settings: components["schemas"]["PromotionsSettingsDto"];
+            stats: components["schemas"]["PromotionStatsDto"];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalItems: number;
+            items: components["schemas"]["PromotionProductSummaryDto"][];
+            selectedProducts: components["schemas"]["PromotionRefProductDto"][];
+            excludedProducts: components["schemas"]["PromotionRefProductDto"][];
+            categories: components["schemas"]["PromotionCategoryFacetDto"][];
+        };
+        PromotionsSettingsDto: {
+            mode: string;
+            requireDiscount: boolean;
+            categories: components["schemas"]["PromotionCategoryRule"][];
+            productIds: string[];
+            excludedProductIds: string[];
+        };
+        PromotionStatsDto: {
+            /** Format: int32 */
+            totalOnSale: number;
+            /** Format: int32 */
+            discountedCount: number;
+            /** Format: int32 */
+            withoutDiscountCount: number;
+            /** Format: int32 */
+            curatedCategoryCount: number;
+            /** Format: int32 */
+            curatedProductCount: number;
+            /** Format: int32 */
+            excludedProductCount: number;
+        };
         QuoteDto: {
             items: components["schemas"]["QuoteLineDto"][];
             subtotal: components["schemas"]["MoneyDto"];
@@ -11745,9 +11999,12 @@ export interface components {
             steps: components["schemas"]["HomeItemDto"][];
             visit: components["schemas"]["HomeItemDto"];
             banners: components["schemas"]["HomeBannerDto"][];
-            announcements?: components["schemas"]["HomeAnnouncementDto"][];
-            /** Format: int32 */
-            announcementIntervalSeconds?: number;
+            announcements?: null | components["schemas"]["HomeAnnouncementDto"][];
+            /**
+             * Format: int32
+             * @default 5
+             */
+            announcementIntervalSeconds: number;
         };
         SitemapDto: {
             categories: components["schemas"]["SitemapEntryDto"][];
@@ -28731,6 +28988,254 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetPromotions: {
+        parameters: {
+            query?: {
+                search?: string;
+                filter?: string;
+                categoryId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionsOverviewDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSavePromotions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionsSettingsDto"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionsSettingsDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePreviewBulkDiscount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDiscountRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDiscountPreviewDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleApplyBulkDiscount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDiscountRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDiscountApplyResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleRevertBulkDiscount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDiscountRevertRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDiscountRevertResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

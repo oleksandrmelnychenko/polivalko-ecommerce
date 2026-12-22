@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Group, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconArrowRight, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { TableChip } from '@/shared/ui/TableChip'
 import { fieldError, type FieldErrors } from '@/shared/lib/useSaveForm'
@@ -37,12 +37,6 @@ export function AnnouncementFields({
 }: AnnouncementFieldsProps) {
   const [selectedId, setSelectedId] = useState<string>(() => items[0]?.id ?? '')
 
-  useEffect(() => {
-    if (!items.some((item) => item.id === selectedId) && items[0]) {
-      setSelectedId(items[0].id)
-    }
-  }, [items, selectedId])
-
   const selectedIndex = Math.max(0, items.findIndex((item) => item.id === selectedId))
   const value = items[selectedIndex] ?? items[0]
 
@@ -76,7 +70,7 @@ export function AnnouncementFields({
     }
     const next = items.filter((_, idx) => idx !== index)
     onChange(next)
-    if (items[index]?.id === selectedId) {
+    if (index === selectedIndex) {
       setSelectedId(next[Math.max(0, index - 1)]?.id ?? next[0]?.id ?? '')
     }
   }
