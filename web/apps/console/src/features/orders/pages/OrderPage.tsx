@@ -45,7 +45,7 @@ function OrderDetail({ number }: { number: string }) {
       && can(PermissionKeys.Accounting.View)
       && can(PermissionKeys.Accounting.Edit)
       && can(PermissionKeys.Accounting.Post)
-      && can(PermissionKeys.Accounting.Pay)
+      && (can(PermissionKeys.Accounting.Pay) || can(PermissionKeys.Accounting.PosSales))
       && data.deliveryMethod === 'pickup'
       && data.status !== 'completed'
       && data.status !== 'cancelled'

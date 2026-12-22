@@ -1,4 +1,4 @@
-export const PERMISSION_CATALOG_VERSION = '2026-12-21.1'
+export const PERMISSION_CATALOG_VERSION = '2026-12-22.1'
 
 export const PermissionKeys = {
   Accounting: {
@@ -6,6 +6,7 @@ export const PermissionKeys = {
     Edit: 'accounting.registers.edit',
     Post: 'accounting.invoices.post',
     Pay: 'accounting.payments.record',
+    PosSales: 'pos.sales.record',
     SupplierPurchasing: 'accounting.suppliers.purchasing',
     Trade: 'accounting.trade.manage',
     SupplierMovement: 'accounting.suppliers.movement',
@@ -98,6 +99,7 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'accounting.registers.edit': 'Облік: створення записів',
   'accounting.invoices.post': 'Проведення накладних',
   'accounting.payments.record': 'Реєстрація оплат',
+  'pos.sales.record': 'Продажі через касу',
   'accounting.stock.open': 'Введення початкових залишків',
   'accounting.settlements.open': 'Підтвердження початкових боргів',
   'accounting.organizations.manage': 'Організації (ФОП): редагування реквізитів',

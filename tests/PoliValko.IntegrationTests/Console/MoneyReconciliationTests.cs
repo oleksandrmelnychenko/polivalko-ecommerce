@@ -54,6 +54,15 @@ public sealed class MoneyReconciliationTests(ApiFactory api)
         actual.Items.ShouldContain(t => t.Amount == "20.00");
         actual.Items.ShouldContain(t => t.Amount == "-10.00");
         var allocated = (await admin.ReadAsync<List<OrderManualPaymentDto>>($"/api/v1/console/orders/{order.Number}/manual-payments")).ShouldHaveSingleItem();
+        using var manager = await Staff.ManagerAsync(api);
+        var path = $"/api/v1/console/orders/{order.Number}/manual-payments";
+        var hidden = (await manager.ReadAsync<List<OrderManualPaymentDto>>(path)).ShouldHaveSingleItem();
+        hidden.AccountId.ShouldBeNull();
+        hidden.AccountTitle.ShouldBeEmpty();
+        hidden.Organization.ShouldBeNull();
+        hidden.Amount.ShouldBe(allocated.Amount);
+        (await manager.DeleteAsync($"{path}/{allocated.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.GetAsync("/api/v1/console/orders/payment-accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         allocated.AccountId.ShouldBe(account);
         allocated.AccountTitle.ShouldBe((await admin.ReadAsync<List<MoneyAccountRow>>(Root+"/accounts")).Single(a => a.Id == account).Title);
     }

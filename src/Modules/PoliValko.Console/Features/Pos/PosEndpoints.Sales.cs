@@ -9,6 +9,7 @@ using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Security.Permissions;
 
 namespace PoliValko.Console.Features.Pos;
 
@@ -247,6 +248,10 @@ public static partial class PosEndpoints
                     WHERE order_id = {pickupOrder.Id} AND NOT released AND NOT consumed
                     """).ToArrayAsync(ct);
             }
+
+            // POS-only staff use the configured defaults. Never accept an account override from them.
+            if (!await http.HasStaffPermissionAsync(PermissionKeys.AccountingPay, ct))
+                req = req with { CashAccountId = null, BankAccountId = null };
 
             AccountLockInfo? cashAccount = null;
             if (req.CashAmount > 0)

@@ -2,7 +2,7 @@ namespace PoliValko.Infrastructure.Security.Permissions;
 
 public static class PermissionCatalog
 {
-    public const string Version = "2026-12-21.1";
+    public const string Version = "2026-12-22.1";
 
     public static readonly IReadOnlyList<PermissionDefinition> Permissions =
     [
@@ -10,6 +10,7 @@ public static class PermissionCatalog
         new(PermissionKeys.AccountingEdit, "Облік: створення записів", "Створення контрагентів, чернеток накладних, списань, кас і довідників організацій (ФОП) та складів.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingPost, "Проведення накладних", "Оприбуткування, списання та відвантаження зі складу, визнання боргу за накладною і сторнування операцій у касах.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingPay, "Реєстрація оплат", "Зарахування отриманих і сплачених коштів за проведеними накладними, перекази між касами та витрати з кас.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.PosSales, "Продажі через касу", "Роздрібні продажі, повернення за чеком і робота зі зміною без службових внесень, вилучень і переказів.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingOpening, "Введення початкових залишків", "Звірена кількість товару за організацією і складом до першого проведення.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingBalanceOpening, "Підтвердження початкових боргів", "Вибір звіту переходу й зарахування звіреного боргу контрагенту.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.SupplierPurchasing, "Рекомендації до закупівлі", "Перегляд потреби в товарах і формування замовлення за постачальниками.", "accounting", "Облік", PermissionRisk.High),
@@ -74,7 +75,6 @@ public static class PermissionCatalog
     [
         PermissionKeys.OrdersView,
         PermissionKeys.OrdersStatusChange,
-        PermissionKeys.OrdersRefundCreate,
         PermissionKeys.CustomersView,
         PermissionKeys.RequestsView,
         PermissionKeys.RequestsStatusChange,
@@ -85,7 +85,7 @@ public static class PermissionCatalog
         PermissionKeys.AccountingView,
         PermissionKeys.AccountingEdit,
         PermissionKeys.AccountingPost,
-        PermissionKeys.AccountingPay,
+        PermissionKeys.PosSales,
         PermissionKeys.SupplierPurchasing,
         PermissionKeys.Trade,
         PermissionKeys.SupplierMovement,

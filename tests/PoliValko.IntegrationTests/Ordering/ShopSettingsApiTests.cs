@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using PoliValko.Console.Features.Audit;
 using PoliValko.Content.Features.SiteContent;
+using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Ordering.Features.Checkout;
 using PoliValko.Ordering.Features.Shop;
 using PoliValko.SharedKernel;
@@ -36,6 +37,15 @@ public sealed class ShopSettingsApiTests(ApiFactory api)
             saved.SpecialDays.Select(d => d.Date).ShouldBe([today.AddDays(-3), today.AddDays(2), today.AddDays(10)]);
             saved.SpecialDays.Single(d => d.Date == today.AddDays(2)).Hours.ShouldBeNull();
             api.Storefront.Tags.ShouldContain("content");
+
+            // A shop editor may change hours and contacts without seeing or replacing payout details.
+            using var editor = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.SettingsShopManage);
+            var visible = await editor.ReadAsync<ShopSettingsDto>(Shop);
+            visible.Seller.Iban.ShouldBeNull();
+            (await editor.PutAsJsonAsync(Shop, saved, TestJson.Options, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            var result = await (await editor.PutAsJsonAsync(Shop, visible, TestJson.Options, Ct)).ReadAsync<ShopSettingsDto>();
+            result.Seller.Iban.ShouldBeNull();
+            (await admin.ReadAsync<ShopSettingsDto>(Shop)).Seller.Iban.ShouldBe(saved.Seller.Iban);
 
             var reloaded = await admin.ReadAsync<ShopSettingsDto>(Shop);
             reloaded.Seller.ShouldBe(saved.Seller);

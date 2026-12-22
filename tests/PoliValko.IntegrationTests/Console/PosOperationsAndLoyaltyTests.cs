@@ -73,6 +73,23 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             restricted.CashAccountCurrentBalance.ShouldBeNull();
             restricted.SuggestedOpeningCash.ShouldBeNull();
             restricted.RecentClosedShifts.ShouldBeEmpty();
+            restricted.OrgAccounts.ShouldBeEmpty();
+            restricted.CurrentShift.CashAccountId.ShouldBeNull();
+            restricted.CurrentShift.BankAccountId.ShouldBeNull();
+            var context = await manager.ReadAsync<PosContextDto>($"{PosRoot}/context");
+            context.Registers.ShouldNotBeEmpty();
+            foreach (var register in context.Registers)
+            {
+                register.CashAccountId.ShouldBeNull();
+                register.CashAccountTitle.ShouldBeNull();
+                register.BankAccountId.ShouldBeNull();
+                register.BankAccountTitle.ShouldBeNull();
+            }
+            (await manager.PostAsJsonAsync($"{PosRoot}/cash-operations", new { }, Ct))
+                .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await manager.PostAsJsonAsync($"{PosRoot}/store-shift/open",
+                new OpenPosStoreShiftRequest(Guid.NewGuid(), orgId, storeId, regId, OpeningCash: 100m,
+                    OpenCheckboxShift: true, ServiceDepositInCheckbox: true), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
             // Duplicate open shift on same register/store returns 409 Conflict.
             var dupShiftResp = await admin.PostAsJsonAsync($"{PosRoot}/store-shift/open",

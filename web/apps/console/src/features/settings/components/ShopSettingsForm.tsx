@@ -101,7 +101,7 @@ function filled(values: string[]): number {
 }
 
 export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormProps) {
-  const { can } = usePermissions()
+  const { can, isSuperuser } = usePermissions()
   const canSaveSupplierAvailability = can(PermissionKeys.Settings.ManageShop) || can(PermissionKeys.Catalog.EditProducts)
   const formRef = useRef<HTMLFormElement>(null)
   const form = useSaveForm(formRef)
@@ -151,7 +151,8 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
 
   const c = values.contacts
   const upcoming = values.specialDays.filter((day) => !isPastDay(day.date)).length
-  const sellerReady = filled([values.seller.name, values.seller.taxId, values.seller.address, values.seller.iban]) === 4
+  const sellerFields = isSuperuser ? SELLER : SELLER.filter(field => field.name !== 'iban')
+  const sellerReady = filled([values.seller.name, values.seller.taxId, values.seller.address]) === 3 && (!isSuperuser || !!values.seller.iban)
 
   const sections: SettingsSection<ShopSectionKey>[] = [
     { key: 'connection', name: "Зв'язок", hint: 'Телефони й ел. пошта на сторінці контактів, головній і внизу сайту.', icon: IconPhone, state: <FillState filled={filled([c.storePhone, c.buchaPhone, c.servicesPhone, c.email])} total={4} /> },
@@ -304,7 +305,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
                   }} />
               </>
             )}
-            {active === 'seller' && textFields('seller', SELLER)}
+            {active === 'seller' && textFields('seller', sellerFields)}
           </fieldset>
           {active === 'nova' && <NovaSenderPanel />}
           {active === 'supplierAvailability' && <SupplierAvailabilitySettingsPanel canSave={canSaveSupplierAvailability} />}

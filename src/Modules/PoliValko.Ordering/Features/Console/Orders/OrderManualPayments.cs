@@ -55,7 +55,7 @@ internal static class OrderManualPayments
             """).ToListAsync(ct));
     }
 
-    public static async Task<IResult> ListAsync(string number, PoliValkoDbContext db, CancellationToken ct)
+    public static async Task<IResult> ListAsync(string number, HttpContext http, PoliValkoDbContext db, CancellationToken ct)
     {
         var orderId = await db.Set<Order>().AsNoTracking()
             .Where(o => o.Number == number)
@@ -63,9 +63,13 @@ internal static class OrderManualPayments
             .SingleOrDefaultAsync(ct);
         if (orderId is null) return ConsoleOrderMapping.NotFound(number);
 
+        var showAccount = await http.HasStaffPermissionAsync(PermissionKeys.AccountingPay, ct)
+            || await http.HasStaffPermissionAsync(PermissionKeys.FinanceAccountsView, ct);
         var items = await db.Database.SqlQuery<OrderManualPaymentDto>($"""
-            SELECT p.id,p.day,p.amount::numeric(12,2)::text AS amount,p.method,p.account_id,
-                   coalesce(a.title,p.account_title) AS account_title,p.reference,p.recorded_by,p.created_at,o.title AS organization
+            SELECT p.id,p.day,p.amount::numeric(12,2)::text AS amount,p.method,
+                   CASE WHEN {showAccount} THEN p.account_id END AS account_id,
+                   CASE WHEN {showAccount} THEN coalesce(a.title,p.account_title) ELSE '' END AS account_title,
+                   p.reference,p.recorded_by,p.created_at,CASE WHEN {showAccount} THEN o.title END AS organization
             FROM ordering.order_manual_payments p LEFT JOIN accounting.money_accounts a ON a.id=p.account_id
             LEFT JOIN accounting.references o ON o.id=a.org_id
             WHERE p.order_id = {orderId.Value}
@@ -211,7 +215,7 @@ internal static class OrderManualPayments
         CancellationToken ct)
     {
         var access = await accessResolver.GetStaffAccessAsync(http.User, http.Items, ct);
-        if (access is null || !access.Has(PermissionKeys.AccountingPost))
+        if (access is null || !access.Has(PermissionKeys.AccountingPost) || !access.Has(PermissionKeys.AccountingPay))
             return Results.Forbid();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);

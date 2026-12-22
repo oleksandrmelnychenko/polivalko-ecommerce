@@ -49,6 +49,7 @@ public static partial class AccountingRegisters
             .RequireAuthorization(PermissionRequirement.PolicyName([PermissionKeys.ProductHistoryView]))
             .RequireAuthorization(PermissionRequirement.PolicyName([PermissionKeys.ProductsView]));
         history.MapGet("/product-changes/{id:guid}", ProductChanges).WithName("ConsoleProductChanges").Produces<RegisterPage<ProductChange>>();
+        history.MapGet("/product-changes", ProductChangesByReference).WithName("ConsoleProductChangesByReference").Produces<RegisterPage<ProductChange>>();
         history.MapGet("/product-history", ProductHistory).WithName("ConsoleAccountingProductHistory").Produces<RegisterPage<ProductMovement>>();
         group.MapGet("/balance-reports", Reports).WithName("ConsoleAccountingBalanceReports");
         group.MapGet("/balance-reports/{id:guid}", Balances).WithName("ConsoleAccountingBalances").Produces<List<BalanceRow>>();

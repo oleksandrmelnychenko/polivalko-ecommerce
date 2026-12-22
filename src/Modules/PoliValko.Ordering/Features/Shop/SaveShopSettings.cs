@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Settings;
 using PoliValko.Infrastructure.Storefront;
 using PoliValko.Ordering.Configuration;
@@ -21,7 +22,7 @@ internal static partial class SaveShopSettings
     public const int HoursLength = 60;
     public const int MaxSpecialDays = 100;
 
-    public static async Task<Results<Ok<ShopSettingsDto>, ValidationProblem>> HandleAsync(
+    public static async Task<Results<Ok<ShopSettingsDto>, ValidationProblem, ForbidHttpResult>> HandleAsync(
         ShopSettingsDto request,
         ISettingsStore settings,
         IOptions<SellerOptions> sellerOptions,
@@ -30,6 +31,10 @@ internal static partial class SaveShopSettings
         HttpContext http,
         CancellationToken ct)
     {
+        var admin = await http.IsStaffAdminAsync(ct);
+        if (!admin && !string.IsNullOrWhiteSpace(request.Seller?.Iban))
+            return TypedResults.Forbid();
+
         var errors = new Dictionary<string, string[]>();
         var seller = Seller(errors, request.Seller);
         var days = SpecialDays(errors, request.SpecialDays);
@@ -46,10 +51,12 @@ internal static partial class SaveShopSettings
 
         var value = new ShopSettingsDto(seller, days, pixel, request.MetaPixelEnabled == true);
         var before = await ShopSettingsStore.LoadAsync(settings, sellerOptions.Value, ct);
+        // A redacted form must not erase the saved account when changing unrelated settings.
+        if (!admin) value = value with { Seller = value.Seller with { Iban = before.Seller.Iban } };
         audit.Record("settings.shop_updated", "ShopSettings", null, new { before, after = value });
         await settings.SaveAsync(ShopSettingsStore.SettingsKey, value, http.User.StaffName(), ct);
         await storefront.InvalidateAsync([StorefrontTags.Content], ct);
-        return TypedResults.Ok(value);
+        return TypedResults.Ok(admin ? value : GetShopSettings.WithoutIban(value));
     }
 
     private static ShopSellerDto Seller(Dictionary<string, string[]> errors, ShopSellerDto? request)

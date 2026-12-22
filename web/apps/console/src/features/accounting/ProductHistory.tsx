@@ -65,7 +65,6 @@ export function ProductHistory() {
   const { can } = usePermissions()
   const trade = can(PermissionKeys.Accounting.Trade)
   const changesTab = params.get('tab') === 'changes'
-  const catalogId = params.get('productRef')?.match(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)?.[0]
   const location = useLocation()
   const navigate = useNavigate()
   const { openDocument } = useRowNavigate()
@@ -100,7 +99,7 @@ export function ProductHistory() {
 
   const data = useRegister<Page<components['schemas']['ProductMovement']>>(
     'product-history?' + apiParams,
-    hasTarget && !(changesTab && catalogId),
+    hasTarget && !changesTab,
   )
 
   const searchProducts = useCallback(async (q: string, signal: AbortSignal) => {
@@ -199,14 +198,14 @@ export function ProductHistory() {
       }
     />
   )
-  const tabs = catalogId && (
+  const tabs = hasTarget && (
     <SegmentedControl size="sm" w="fit-content" aria-label="Вид історії" value={changesTab ? 'changes' : 'moves'}
       data={[{ value: 'moves', label: 'Рух товару' }, { value: 'changes', label: 'Ціни та зміни' }]}
       onChange={v => updateParams({ tab: v === 'changes' ? 'changes' : null })} />
   )
-  if (changesTab && catalogId)
+  if (changesTab && hasTarget)
     return <Stack gap="sm" className="ledger-workspace">{header}{tabs}
-      <ProductChanges id={catalogId} from={dateRange.from} to={dateRange.to} page={page} changeDate={changeDate}
+      <ProductChanges account={account} productRef={productRef} from={dateRange.from} to={dateRange.to} page={page} changeDate={changeDate}
         changePage={p => updateParams({ page: String(p) }, false)} />
     </Stack>
   if (!hasTarget && !trade) return <Button component={Link} to="/catalog/products">Оберіть товар у каталозі</Button>
@@ -425,19 +424,19 @@ const changeNames: Record<string, string> = {
   'catalog.product_updated': 'Картку відредаговано',
 }
 
-function ProductChanges({ id, from, to, page, changeDate, changePage }: {
-  id: string; from: string; to: string; page: number
+function ProductChanges({ account, productRef, from, to, page, changeDate, changePage }: {
+  account: string; productRef: string; from: string; to: string; page: number
   changeDate: (field: 'from' | 'to', value: string) => void
   changePage: (page: number) => void
 }) {
-  const params = new URLSearchParams({ page: String(page) })
+  const params = new URLSearchParams({ account, productRef, page: String(page) })
   if (from) params.set('from', from)
   if (to) params.set('to', to)
-  const query = useRegister<Page<components['schemas']['ProductChange']>>('product-changes/' + id + '?' + params)
+  const query = useRegister<Page<components['schemas']['ProductChange']>>('product-changes?' + params)
   return <section className="ledger-card product-history-card">
     <Stack gap="sm">
       <Group align="end" gap="xs">
-        <ProductCode id={id} />
+        <ProductCode id={productRef} code={account === 'polivalko-native' ? null : productRef} />
         <AppDateInput label="З дати" value={from} max={to || undefined} onChange={v => changeDate('from', v)} />
         <AppDateInput label="До дати" value={to} min={from || undefined} onChange={v => changeDate('to', v)} />
         <Paginator page={page} pageSize={50} totalPages={Math.max(1, Math.ceil((query.data?.total ?? 0) / 50))}

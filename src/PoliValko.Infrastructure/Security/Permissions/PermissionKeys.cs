@@ -7,6 +7,7 @@ public static class PermissionKeys
     public const string AccountingEdit = "accounting.registers.edit";
     public const string AccountingPost = "accounting.invoices.post";
     public const string AccountingPay = "accounting.payments.record";
+    public const string PosSales = "pos.sales.record";
     public const string AccountingOpening = "accounting.stock.open";
     public const string AccountingBalanceOpening = "accounting.settlements.open";
     public const string SupplierPurchasing = "accounting.suppliers.purchasing";

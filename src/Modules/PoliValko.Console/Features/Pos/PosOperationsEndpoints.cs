@@ -293,7 +293,7 @@ internal static class PosOperationsEndpoints
         group.MapPost("/store-shift/open", OpenStoreShiftAsync)
             .WithName("ConsolePosOpenStoreShift")
             .WithSummary("Відкрити касову зміну із фіксацією початкового залишку готівки та опційним відкриттям зміни Checkbox.")
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosStoreShiftStateDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -301,7 +301,7 @@ internal static class PosOperationsEndpoints
         group.MapPost("/store-shift/close", CloseStoreShiftAsync)
             .WithName("ConsolePosCloseStoreShift")
             .WithSummary("Закрити касову зміну із фіксацією фактичного залишку готівки, розбіжності та опційним Z-звітом Checkbox.")
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosStoreShiftDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -377,7 +377,7 @@ internal static class PosOperationsEndpoints
         if (orgId == Guid.Empty || storeId == Guid.Empty)
             return PosEndpoints.ValidationError("scope", "Оберіть організацію (ФОП) та склад.");
 
-        var state = await BuildStoreShiftStateAsync(db, fiscalPos, time, await http.IsStaffAdminAsync(ct), orgId, storeId, registerId, ct);
+        var state = await BuildStoreShiftStateAsync(db, fiscalPos, time, http, orgId, storeId, registerId, ct);
         return Results.Ok(state);
     }
 
@@ -396,6 +396,8 @@ internal static class PosOperationsEndpoints
             return PosEndpoints.ValidationError("orgId", "Оберіть організацію (ФОП).");
         if (req.StoreId == Guid.Empty)
             return PosEndpoints.ValidationError("storeId", "Оберіть склад.");
+        if (req.ServiceDepositInCheckbox && !await http.HasStaffPermissionAsync(PermissionKeys.AccountingPay, ct))
+            return Results.Forbid();
         if (req.OpeningCash < 0m || decimal.Round(req.OpeningCash, 2) != req.OpeningCash)
             return PosEndpoints.ValidationError("openingCash", "Початковий залишок готівки має бути невід’ємним, до копійки.");
         var note = string.IsNullOrWhiteSpace(req.OpeningNote) ? null : req.OpeningNote.Trim();
@@ -450,7 +452,7 @@ internal static class PosOperationsEndpoints
                 if (openId == req.Id)
                 {
                     await tx.CommitAsync(ct);
-                    return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, await http.IsStaffAdminAsync(ct), req.OrgId, req.StoreId, register?.Id, ct));
+                    return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, http, req.OrgId, req.StoreId, register?.Id, ct));
                 }
 
                 return PosEndpoints.Conflict("Касову зміну для цієї каси вже відкрито. Спочатку закрийте поточну зміну.");
@@ -480,7 +482,7 @@ internal static class PosOperationsEndpoints
             await tx.CommitAsync(ct);
         }
 
-        return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, await http.IsStaffAdminAsync(ct), req.OrgId, req.StoreId, register?.Id, ct));
+        return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, http, req.OrgId, req.StoreId, register?.Id, ct));
     }
 
     private static async Task<IResult> CloseStoreShiftAsync(
@@ -1078,7 +1080,7 @@ internal static class PosOperationsEndpoints
         PoliValkoDbContext db,
         IFiscalPosService fiscalPos,
         TimeProvider time,
-        bool showReport,
+        HttpContext http,
         Guid orgId,
         Guid storeId,
         Guid? registerId,
@@ -1088,12 +1090,14 @@ internal static class PosOperationsEndpoints
         var registersById = registers.ToDictionary(r => r.Id);
 
         var openShift = await FindOpenShiftRawAsync(db, orgId, storeId, registerId, ct);
-        var orgAccounts = await db.Database.SqlQuery<PosCounterpartyAccountDto>($"""
+        var showReport = await http.IsStaffAdminAsync(ct);
+        var canChooseAccounts = await http.HasStaffPermissionAsync(PermissionKeys.AccountingPay, ct);
+        var orgAccounts = canChooseAccounts ? await db.Database.SqlQuery<PosCounterpartyAccountDto>($"""
             SELECT id, title, kind
             FROM accounting.money_accounts
             WHERE org_id = {orgId} AND NOT is_archived
             ORDER BY kind, title, id
-            """).ToListAsync(ct);
+            """).ToListAsync(ct) : [];
         var current = openShift is not null ? ToShiftDto(openShift, registersById, showReport) : null;
         if (!showReport)
         {
@@ -1628,8 +1632,8 @@ internal static class PosOperationsEndpoints
             row.Organization,
             row.StoreId,
             row.Store,
-            row.CashAccountId,
-            row.BankAccountId,
+            showReport ? row.CashAccountId : null,
+            showReport ? row.BankAccountId : null,
             row.Status,
             row.OpenedAt,
             row.OpenedBy,

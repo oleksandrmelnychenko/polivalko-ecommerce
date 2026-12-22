@@ -108,6 +108,8 @@ public sealed class RoleApiTests(ApiFactory api)
         var copied = await admin.ReadAsync<RolePermissionsDto>($"/api/v1/console/roles/{copy.Id}/permissions");
         copied.PermissionKeys.ShouldBe(PermissionCatalog.AssignableKeys);
         using var manager = await Staff.ManagerAsync(api);
+        (await manager.GetAsync("/api/v1/console/accounting/accounts/options", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await legacy.GetAsync("/api/v1/console/accounting/accounts/options", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         foreach (var staff in new[] { manager, legacy })
         {
             await AssertOperationalAccessAsync(staff);
@@ -124,7 +126,7 @@ public sealed class RoleApiTests(ApiFactory api)
             (await staff.GetAsync("/api/v1/console/" + route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden, route);
         }
 
-        foreach (var route in new[] { "orders", "catalog/products", "customers", "accounting/accounts/options" })
+        foreach (var route in new[] { "orders", "catalog/products", "customers" })
         {
             (await staff.GetAsync("/api/v1/console/" + route, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK, route);
         }
@@ -268,9 +270,12 @@ public sealed class RoleApiTests(ApiFactory api)
         (await warehouse.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await warehouse.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // Manager keeps operational account options and register selection.
+        // POS sales do not grant access to bank/cash options or order payouts.
+        PermissionCatalog.ManagerDefaults.ShouldContain(PermissionKeys.PosSales);
+        PermissionCatalog.ManagerDefaults.ShouldNotContain(PermissionKeys.AccountingPay);
+        PermissionCatalog.ManagerDefaults.ShouldNotContain(PermissionKeys.OrdersRefundCreate);
         (await manager.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await manager.GetAsync("/api/v1/console/accounting/accounts/options", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync("/api/v1/console/accounting/accounts/options", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await manager.GetAsync($"/api/v1/console/accounting/accounts/{accountId}/payout-statements", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await manager.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await manager.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);

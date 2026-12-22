@@ -436,26 +436,7 @@ public static partial class AccountingRegisters
         var search = AccountingSearch.Build(q, enableBarcodeParsing: false);
         var effectiveSort = sort ?? "day_desc";
 
-        // Resolve canonical catalog product ID once so product history spans ALL sources (native + imported) unified.
-        Guid? catalogProductId = null;
-        if (Guid.TryParse(productRef, out var directProductId)
-            && await db.Database.SqlQuery<int>($"""
-                SELECT 1 AS "Value" FROM catalog.products WHERE id = {directProductId} LIMIT 1
-                """).AnyAsync(ct))
-        {
-            catalogProductId = directProductId;
-        }
-        else
-        {
-            catalogProductId = await db.Database.SqlQuery<Guid?>($"""
-                SELECT l.catalog_product_id AS "Value"
-                FROM accounting.product_document_lines l
-                WHERE l.source_account = {account}
-                  AND l.product_ref = lower({productRef})
-                  AND l.catalog_product_id IS NOT NULL
-                LIMIT 1
-                """).FirstOrDefaultAsync(ct);
-        }
+        var catalogProductId = await ResolveHistoryProductAsync(db, account, productRef, ct);
 
         // The original postings keep their product IDs. Only the primary card combines both histories.
         var historyIds = catalogProductId is { } primaryId

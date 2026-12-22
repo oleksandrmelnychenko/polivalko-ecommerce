@@ -151,6 +151,7 @@ internal static class PosGiftCertificatesEndpoints
             .WithName("ConsolePosCancelGiftCertificate")
             .WithSummary("Анулювати невикористаний подарунковий сертифікат.")
             .RequirePermission(PermissionKeys.AccountingPost)
+            .RequirePermission(PermissionKeys.AccountingPay)
             .Produces<PosGiftCertificateDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

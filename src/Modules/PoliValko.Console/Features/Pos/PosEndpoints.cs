@@ -213,7 +213,7 @@ public static partial class PosEndpoints
             .WithSummary("Провести роздрібний продаж: видаткова накладна, знижка, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox.")
             .RequirePermission(PermissionKeys.AccountingEdit)
             .RequirePermission(PermissionKeys.AccountingPost)
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosSaleResultDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -223,7 +223,7 @@ public static partial class PosEndpoints
             .WithSummary("Повторити фіскалізацію чека Checkbox для вже проведеного касового продажу.")
             .RequirePermission(PermissionKeys.AccountingEdit)
             .RequirePermission(PermissionKeys.AccountingPost)
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosSaleResultDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -233,7 +233,7 @@ public static partial class PosEndpoints
             .WithSummary("Провести повне або часткове повернення касового продажу: відновлення залишків, повернення коштів із каси/рахунку ФОПа та чек повернення Checkbox.")
             .RequirePermission(PermissionKeys.AccountingEdit)
             .RequirePermission(PermissionKeys.AccountingPost)
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosReturnResultDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -244,7 +244,7 @@ public static partial class PosEndpoints
             .WithSummary("Повторити фіскалізацію чека повернення Checkbox для вже проведеного касового повернення.")
             .RequirePermission(PermissionKeys.AccountingEdit)
             .RequirePermission(PermissionKeys.AccountingPost)
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosReturnResultDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -259,7 +259,7 @@ public static partial class PosEndpoints
         group.MapPost("/shifts/{registerId:guid}/open", OpenShiftAsync)
             .WithName("ConsolePosOpenShift")
             .WithSummary("Відкрити касову зміну Checkbox для вибраного ПРРО.")
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosShiftStatus>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status502BadGateway);
@@ -267,7 +267,7 @@ public static partial class PosEndpoints
         group.MapPost("/shifts/{registerId:guid}/close", CloseShiftAsync)
             .WithName("ConsolePosCloseShift")
             .WithSummary("Закрити касову зміну Checkbox (Z-звіт) для вибраного ПРРО.")
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.PosSales)
             .Produces<PosShiftStatus>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status502BadGateway);
@@ -301,6 +301,7 @@ public static partial class PosEndpoints
 
         var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
 
+        var canChooseAccounts = await http.HasStaffPermissionAsync(PermissionKeys.AccountingPay, ct);
         var registerDtos = registers.Select(r =>
         {
             OrgAccountRow? cash = null;
@@ -326,10 +327,10 @@ public static partial class PosEndpoints
                 r.Enabled,
                 r.HasKeys,
                 r.FiscalNumber,
-                cash?.Id,
-                cash?.Title,
-                bank?.Id,
-                bank?.Title,
+                canChooseAccounts ? cash?.Id : null,
+                canChooseAccounts ? cash?.Title : null,
+                canChooseAccounts ? bank?.Id : null,
+                canChooseAccounts ? bank?.Title : null,
                 taxId);
         }).ToList();
 

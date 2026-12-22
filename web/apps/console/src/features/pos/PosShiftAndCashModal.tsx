@@ -1,3 +1,4 @@
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { usePermissions } from '@/features/auth'
 import {
   Alert,
@@ -88,7 +89,8 @@ export function PosShiftAndCashModal({
   onClose,
   onChanged,
 }: PosShiftAndCashModalProps) {
-  const { isSuperuser } = usePermissions()
+  const { can, isSuperuser } = usePermissions()
+  const canManageCash = can(PermissionKeys.Accounting.Pay)
   const preferredSingleOrgId = useMemo(() => {
     if (register && !register.isEcommerce && register.orgId) return register.orgId
     const retailActive = allRegisters.find((r) => !r.isEcommerce && r.activeInPos && r.enabled && r.orgId)
@@ -304,7 +306,7 @@ export function PosShiftAndCashModal({
           openingCash: openingCashNum,
           openingNote: openingNote.trim() || null,
           openCheckboxShift: openCbShift && Boolean(activeRegister?.enabled),
-          serviceDepositInCheckbox: serviceDepositCb && openCbShift && Boolean(activeRegister?.enabled),
+          serviceDepositInCheckbox: canManageCash && serviceDepositCb && openCbShift && Boolean(activeRegister?.enabled),
         }),
       )
       if (!res.data) {
@@ -462,7 +464,7 @@ export function PosShiftAndCashModal({
   }
 
   const handleSubmitCashOp = async () => {
-    if (!activeOrgId || !storeId || !scopedState || loading || cashOpBusy || !canManageShift) return
+    if (!activeOrgId || !storeId || !scopedState || loading || cashOpBusy || !canManageCash) return
     const amt = toPosMoney(cashOpAmount)
     if (amt <= 0) {
       setCashOpError('Вкажіть суму більшу за 0 грн.')
@@ -512,7 +514,7 @@ export function PosShiftAndCashModal({
   }
 
   const handleRetryCashOpFiscal = async (id: string) => {
-    if (!canManageShift || retryingOpId) return
+    if (!canManageCash || retryingOpId) return
     setRetryingOpId(id)
     try {
       const res = await withCsrf((headers) => retryPosCashOpFiscalize(headers, id))
@@ -553,7 +555,7 @@ export function PosShiftAndCashModal({
       title={
         <Group gap="xs">
           <IconReportMoney size={18} />
-          <Text fw={700} size="sm">Зміна та готівка в касі</Text>
+          <Text fw={700} size="sm">{canManageCash ? 'Зміна та готівка в касі' : 'Касова зміна'}</Text>
           {tab !== 'history' && !(tab === 'xreport' && xAllOrgs) ? (
             currentShift ? (
               <TableChip dot tone="success" value="Зміна відкрита" />
@@ -577,7 +579,7 @@ export function PosShiftAndCashModal({
           data={[
             { value: 'shift', label: currentShift ? 'Зміна і закриття' : 'Відкрити зміну' },
             ...(isSuperuser ? [{ value: 'xreport', label: 'Підсумок за зміну' }, { value: 'history', label: 'Історія змін' }] : []),
-            { value: 'cash', label: 'Покласти / Забрати' },
+            ...(canManageCash ? [{ value: 'cash', label: 'Покласти / Забрати' }] : []),
           ]}
         />
 
@@ -689,7 +691,7 @@ export function PosShiftAndCashModal({
                         onChange={(e) => setOpenCbShift(e.currentTarget.checked)}
                         label={`Також відкрити фіскальну зміну (${activeRegister.label})`}
                       />
-                      {openCbShift && openingCashNum > 0 ? (
+                      {canManageCash && openCbShift && openingCashNum > 0 ? (
                         <Switch
                           size="xs"
                           checked={serviceDepositCb}
@@ -885,7 +887,7 @@ export function PosShiftAndCashModal({
         ) : null}
 
         {/* TAB 3: CASH DEPOSIT / WITHDRAWAL */}
-        {tab === 'cash' ? (
+        {canManageCash && tab === 'cash' ? (
           <Stack gap="xs">
             {lastCashOp ? (
               <Alert color="brand" variant="light" p="xs" title={lastCashOp.kind === 'cash_in' ? 'Готівку додано в касу' : 'Готівку забрано з каси'}>

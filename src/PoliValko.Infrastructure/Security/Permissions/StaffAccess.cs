@@ -20,6 +20,12 @@ public interface IStaffAccessResolver
 
 public static class StaffAccessExtensions
 {
+    public static async Task<bool> HasStaffPermissionAsync(this HttpContext http, string key, CancellationToken ct)
+    {
+        var resolver = http.RequestServices.GetRequiredService<IStaffAccessResolver>();
+        return (await resolver.GetStaffAccessAsync(http.User, http.Items, ct))?.Has(key) == true;
+    }
+
     public static async Task<bool> IsStaffAdminAsync(this HttpContext http, CancellationToken ct)
     {
         var resolver = http.RequestServices.GetRequiredService<IStaffAccessResolver>();

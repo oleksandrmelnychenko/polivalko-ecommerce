@@ -121,7 +121,8 @@ function ManualPaymentsCard({
   const orderTotal = Number(order.total.value) || 0
   const remaining = Math.max(0, Number((orderTotal - paidTotal).toFixed(2)))
   const canRecord = !locked && can(PermissionKeys.Accounting.Pay) && order.status !== 'cancelled' && remaining > 0
-  const canReverse = !locked && can(PermissionKeys.Accounting.Post) && order.refunds.every((r) => r.status === 'failed')
+  const showAccount = can(PermissionKeys.Accounting.Pay) || can(PermissionKeys.Finance.ViewAccounts)
+  const canReverse = !locked && can(PermissionKeys.Accounting.Pay) && can(PermissionKeys.Accounting.Post) && order.refunds.every((r) => r.status === 'failed')
 
   async function confirmReverse() {
     if (!reversing || busyReverse) return
@@ -206,7 +207,7 @@ function ManualPaymentsCard({
                     <Table.Td>{row.method === 'bank' ? 'Банк' : 'Готівка'}</Table.Td>
                     <Table.Td>
                       <span>{row.organization ? row.organization + ' · ' : ''}{row.accountTitle}</span>
-                      {!row.accountId && <Text size="xs" c="orange">Нерозподілена оплата</Text>}
+                      {showAccount && !row.accountId && <Text size="xs" c="orange">Нерозподілена оплата</Text>}
                       <Text size="xs" c="dimmed">{row.recordedBy}</Text>
                     </Table.Td>
                     <Table.Td>{row.reference}</Table.Td>

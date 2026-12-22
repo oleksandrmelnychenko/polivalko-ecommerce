@@ -35,6 +35,36 @@ public sealed class AdjustUpstreamPriceApiTests(ApiFactory api)
         row.Actor.ShouldNotBeNullOrWhiteSpace();
         decimal.Parse(row.Before!, CultureInfo.InvariantCulture).ShouldBe(30m);
         decimal.Parse(row.After!, CultureInfo.InvariantCulture).ShouldBe(31.25m);
+
+        var documentId = Guid.NewGuid();
+        var externalId = Guid.NewGuid().ToString().ToUpperInvariant();
+        var code = "archive-" + documentId.ToString("N");
+        var details = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            user = new { name = "Автор з архіву" },
+            products = new[] { new { product = new { id = externalId, code, title = "Товар" }, quantity = 1, price = 22, total = 22 } }
+        });
+        await api.WithDbAsync(async db =>
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE catalog.products SET navkolo_id = {"dntrade-code:" + code} WHERE id = {first.Id}
+                """, Ct);
+            return await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(id, source_account, source_id, entity_type, kind, number, day, status, store_ids, currency, total, details)
+                VALUES ({documentId}, 'valko-dntrade', {documentId.ToString()}, 'invoice', 'in', {code}, CURRENT_DATE, 'active',
+                    ARRAY[]::text[], '980', 22, {details}::jsonb)
+                """, Ct);
+        });
+        const string root = "/api/v1/console/accounting";
+        var archive = $"account=valko-dntrade&productRef={externalId}";
+        var moves = await manager.ReadAsync<RegisterPage<ProductMovement>>($"{root}/product-history?{archive}");
+        moves.Items.Single(x => x.DocumentId == documentId).Author.ShouldBe("Автор з архіву");
+        var changes = await manager.ReadAsync<RegisterPage<ProductChange>>($"{root}/product-changes?{archive}");
+        changes.Items.ShouldContain(row);
+        var native = await manager.ReadAsync<RegisterPage<ProductChange>>($"{root}/product-changes?account=polivalko-native&productRef={first.Id}");
+        native.Items.ShouldContain(row);
+        var other = await manager.ReadAsync<RegisterPage<ProductChange>>($"{root}/product-changes?account=other&productRef={externalId}");
+        other.Items.ShouldBeEmpty();
     }
 
     [Fact]

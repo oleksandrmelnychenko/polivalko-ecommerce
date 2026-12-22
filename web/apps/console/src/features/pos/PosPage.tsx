@@ -413,8 +413,9 @@ export function PosPage() {
   const canSell =
     can(PermissionKeys.Accounting.Edit) &&
     can(PermissionKeys.Accounting.Post) &&
-    can(PermissionKeys.Accounting.Pay)
-  const canManageShift = can(PermissionKeys.Accounting.Pay)
+    (can(PermissionKeys.Accounting.Pay) || can(PermissionKeys.Accounting.PosSales))
+  const canManageCash = can(PermissionKeys.Accounting.Pay)
+  const canManageShift = canManageCash || can(PermissionKeys.Accounting.PosSales)
   const canBindBarcode = can(PermissionKeys.Catalog.EditProducts)
 
   const [searchParams, setSearchParams] = useSearchParams()
@@ -1462,8 +1463,8 @@ export function PosPage() {
 
   const debtNeedsClient = debtAmount > 0 && !selectedClient
   const pickupBlockedReason = pickupOrder ? pickupOrderBlockReason(pickupOrder) : null
-  const missingCashAccount = cashAmount > 0 && !!effectiveRegister?.orgId && !effectiveRegister.cashAccountId
-  const missingBankAccount = cardAmount > 0 && !!effectiveRegister?.orgId && !effectiveRegister.bankAccountId
+  const missingCashAccount = canManageCash && cashAmount > 0 && !!effectiveRegister?.orgId && !effectiveRegister.cashAccountId
+  const missingBankAccount = canManageCash && cardAmount > 0 && !!effectiveRegister?.orgId && !effectiveRegister.bankAccountId
   const effectiveFiscal = issueFiscalReceipt && !!effectiveRegister
   const canCheckout =
     canSell &&
@@ -2174,7 +2175,7 @@ export function PosPage() {
                   </button>
                 </Tooltip>}
 
-                <Tooltip label="Покласти або забрати готівку з каси">
+                {canManageCash && <Tooltip label="Покласти або забрати готівку з каси">
                   <button
                     type="button"
                     className="pos-toolbar-pill"
@@ -2183,7 +2184,7 @@ export function PosPage() {
                     <IconArrowsExchange size={13} />
                     <span>Готівка</span>
                   </button>
-                </Tooltip>
+                </Tooltip>}
 
                 <Tooltip label="Борги клієнтів та оплата боргу">
                   <button
@@ -4518,7 +4519,7 @@ export function PosPage() {
             activeRegister={effectiveRegister}
             allRegisters={posEligibleRegisters}
             storeId={effectiveStoreId}
-            canPay={canSell}
+            canPay={canSell && canManageCash}
             onClose={() => setDebtModalOpen(false)}
             onRepaid={() => {
               refreshPosData()
@@ -4554,8 +4555,8 @@ export function PosPage() {
             storeId={effectiveStoreId}
             register={effectiveRegister}
             selectedClient={selectedClient}
-            canSell={canSell}
-            canCancel={can(PermissionKeys.Accounting.Post)}
+            canSell={canSell && canManageCash}
+            canCancel={canManageCash && can(PermissionKeys.Accounting.Post)}
             onClose={() => setCertModalOpen(false)}
             onSold={() => {
               refreshPosData()
