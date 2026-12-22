@@ -32,10 +32,20 @@ test('old staff grants only expose operational sections, including on the shared
   runInThisContext(`(exports, require) => { ${js}\n }`)(actual, (id) =>
     id === '@/shared/auth/permissionKeys' ? keys : fakeRequire(id),
   )
-  const legacy = { isSuperuser: false, permissionKeys: keys.PERMISSION_KEYS }
+  const legacy = { isSuperuser: false, permissionKeys: keys.PERMISSION_KEYS.filter(k => ![keys.PermissionKeys.Catalog.AdjustPrices, keys.PermissionKeys.Finance.CreateExpenses,
+    keys.PermissionKeys.Accounting.SupplierPurchasing, keys.PermissionKeys.Accounting.Trade, keys.PermissionKeys.Accounting.SupplierMovement].includes(k)) }
   const visible = (user) => actual.NAV_SECTIONS.flatMap((section) => section.items)
     .filter((item) => actual.isNavItemAllowed(item, (key) => permissions.hasPermission(key, user)))
     .map((item) => item.path)
+  const manager = visible({ isSuperuser: false, permissionKeys: [...legacy.permissionKeys, keys.PermissionKeys.Catalog.AdjustPrices,
+    keys.PermissionKeys.Finance.CreateExpenses, keys.PermissionKeys.Accounting.SupplierPurchasing, keys.PermissionKeys.Accounting.SupplierMovement,
+    keys.PermissionKeys.Accounting.Trade] })
+  for (const path of ['/sales/invoices', '/sales/outgoing', '/sales/returns', '/warehouse/stock', '/warehouse/incoming',
+    '/warehouse/inventory', '/warehouse/write-offs', '/warehouse/transfers', '/warehouse/income', '/warehouse/suppliers', '/warehouse/supplier-returns', '/warehouse/supplier-movement', '/finance/expenses', '/catalog/prices']) {
+    assert.ok(manager.includes(path), path)
+    assert.ok(!visible(legacy).includes(path), path)
+  }
+  for (const path of ['/finance/accounts', '/finance/documents', '/analytics/reports', '/analytics/business']) assert.ok(!manager.includes(path), path)
   const staff = visible(legacy)
   const admin = visible({ isSuperuser: true, permissionKeys: [] })
   for (const path of ['/sales/pos', '/sales/orders', '/catalog/products', '/sales/customers']) {
@@ -123,7 +133,7 @@ test('exposes distinct sidebar entries for returns, warehouse operations, balanc
   assert.ok(returnsIdx >= 0)
   assert.equal(webReturnsIdx, returnsIdx + 1)
   assert.equal(sales.items[returnsIdx].label, 'Повернення покупців')
-  assert.equal(sales.items[returnsIdx].permissionKey, 'Finance.ViewAccounts')
+  assert.equal(sales.items[returnsIdx].permissionKey, 'Accounting.Trade')
   assert.equal(sales.items[returnsIdx].alsoAllowedBy, undefined)
   assert.equal(sales.items[webReturnsIdx].path, '/sales/web-returns')
   assert.equal(sales.items[webReturnsIdx].permissionKey, 'Orders.View')
@@ -141,7 +151,7 @@ test('exposes distinct sidebar entries for returns, warehouse operations, balanc
   assert.ok(warehouse)
   assert.deepEqual(
     warehouse.items.map((i) => i.id),
-    ['stock', 'suppliers', 'incoming', 'supplier-returns', 'inventory', 'income', 'write-offs', 'transfers'],
+    ['stock', 'suppliers', 'supplier-movement', 'incoming', 'supplier-returns', 'inventory', 'income', 'write-offs', 'transfers'],
   )
   assert.equal(findActive(NAV_SECTIONS, '/warehouse/supplier-returns', '')?.item?.id, 'supplier-returns')
   assert.equal(findActive(NAV_SECTIONS, '/warehouse/income', '')?.item?.id, 'income')

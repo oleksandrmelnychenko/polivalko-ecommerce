@@ -14,6 +14,8 @@ using PoliValko.SharedKernel;
 
 namespace PoliValko.Console.Features.Accounting;
 
+public sealed record ExpenseEntryOption(Guid Id, string Title);
+
 public sealed record ExpenseCategoryRow(
     Guid Id,
     string Title,
@@ -139,8 +141,16 @@ internal sealed record EditableAccountExpense(Guid Id, Guid AccountId, Guid OrgI
 
 internal static class ExpenseConstructor
 {
-    internal static void Map(RouteGroupBuilder group)
+    internal static void Map(RouteGroupBuilder group, RouteGroupBuilder operations)
     {
+        operations.MapGet("/expenses/entry-options", async (PoliValkoDbContext db, CancellationToken ct) =>
+            await db.Database.SqlQuery<ExpenseEntryOption>($"""
+                SELECT id, title FROM accounting.expense_categories
+                WHERE NOT is_archived AND NOT is_owner_draw ORDER BY sort_order, title, id
+                """).ToListAsync(ct))
+            .WithName("ConsoleExpenseEntryOptions")
+            .RequirePermission(PermissionKeys.FinanceExpensesCreate)
+            .Produces<List<ExpenseEntryOption>>();
         group.MapGet("/expense-categories", ListCategories)
             .WithName("ConsoleListExpenseCategories")
             .RequirePermission(PermissionKeys.FinanceExpensesView)
@@ -161,9 +171,9 @@ internal static class ExpenseConstructor
             .WithName("ConsoleAssignExpenseCategory")
             .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
-        group.MapPost("/expenses/direct", CreateDirectExpense)
+        operations.MapPost("/expenses/direct", CreateDirectExpense)
             .WithName("ConsoleCreateDirectExpense")
-            .RequirePermission(PermissionKeys.FinanceExpensesManage)
+            .RequirePermission(PermissionKeys.FinanceExpensesCreate, PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
         group.MapDelete("/expenses/direct/{id:guid}", DeleteDirectExpense)
             .WithName("ConsoleDeleteDirectExpense")
@@ -444,8 +454,14 @@ internal static class ExpenseConstructor
             return Results.BadRequest(new { title = "Вкажіть статтю витрат, дату і коректну суму до копійки." });
         }
 
-        var cat = await db.Database.SqlQuery<CategoryMeta>(
-            $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {request.ExpenseCategoryId}")
+        var admin = await http.IsStaffAdminAsync(ct);
+        if (!admin && request.OrgId is not null) return Results.Forbid();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var cat = await db.Database.SqlQuery<CategoryMeta>($"""
+            SELECT id, title, is_archived FROM accounting.expense_categories
+            WHERE id = {request.ExpenseCategoryId} AND ({admin} OR NOT is_owner_draw)
+            FOR SHARE
+            """)
             .SingleOrDefaultAsync(ct);
         if (cat is null) return Results.NotFound(new { title = "Статтю витрат не знайдено." });
         if (cat.IsArchived)
@@ -463,7 +479,6 @@ internal static class ExpenseConstructor
         if (reference.Length > 150)
             return Results.BadRequest(new { title = "Підстава не може перевищувати 150 символів." });
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var existing = await db.Database.SqlQuery<ExistingDirectExpense>($"""
             SELECT id, day, amount, expense_category_id, org_id, reference, note
             FROM accounting.direct_expenses WHERE id = {request.Id}

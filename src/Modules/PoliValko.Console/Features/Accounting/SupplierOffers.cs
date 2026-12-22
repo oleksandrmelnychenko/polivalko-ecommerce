@@ -144,7 +144,7 @@ internal static class SupplierOffers
         StorefrontTags.Stock,
     ];
 
-    internal static void Map(RouteGroupBuilder group)
+    internal static void Map(RouteGroupBuilder group, RouteGroupBuilder trade)
     {
         group.MapGet("/partners/{partnerId:guid}/shop-settings", GetPartnerShopSettings)
             .WithName("ConsoleGetSupplierShopSettings")
@@ -179,7 +179,7 @@ internal static class SupplierOffers
             .WithName("ConsoleImportSupplierOffersFile")
             .Produces<SupplierOfferImportResult>();
 
-        group.MapGet("/products/supplier-stock", GetProductsSupplierStock)
+        trade.MapGet("/products/supplier-stock", GetProductsSupplierStock)
             .WithName("ConsoleGetProductsSupplierStock")
             .Produces<List<ProductSupplierStockDto>>();
     }

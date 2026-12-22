@@ -192,6 +192,7 @@ internal static class BulkDiscountService
         var updated = changedPrices.Count;
         if (updated > 0)
         {
+            ProductFieldWriter.AuditPrices(db, audit, "catalog.price_discounted");
             audit.Record("catalog.bulk_discount_applied", "Product", null, new
             {
                 discountPercent = request.DiscountPercent,
@@ -274,6 +275,7 @@ internal static class BulkDiscountService
         var reverted = changedPrices.Count;
         if (reverted > 0)
         {
+            ProductFieldWriter.AuditPrices(db, audit, "catalog.price_restored");
             audit.Record("catalog.bulk_discount_reverted", "Product", null, new { reverted, allDiscounted = request.AllDiscounted });
             outbox.Enqueue(new StockAvailabilityChanged());
             await db.SaveChangesAsync(ct);

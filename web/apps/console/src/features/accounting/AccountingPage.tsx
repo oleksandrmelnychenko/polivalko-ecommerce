@@ -78,10 +78,12 @@ function Document({ id, overlayState }: { id: string; overlayState?: unknown }) 
   const location = useLocation()
   const navState = (overlayState ?? location.state) as { documentBackground?: unknown } | null
   const navigate = useNavigate()
+  const { can } = usePermissions()
+  const registerPath = can(PermissionKeys.Finance.ViewAccounts) ? DOCUMENTS_PATH : '/warehouse/stock'
   const leaveDocument = useCallback(() => {
     if (navState?.documentBackground) navigate(-1)
-    else navigate(DOCUMENTS_PATH, { replace: true })
-  }, [navState?.documentBackground, navigate])
+    else navigate(registerPath, { replace: true })
+  }, [navState?.documentBackground, navigate, registerPath])
   const { opened, close: closeModal, onExitTransitionEnd } = useRouteModal(leaveDocument)
   const [operationOpen, setOperationOpen] = useState(false)
   const result = useRegister<Card>('documents/' + id)
@@ -122,8 +124,8 @@ function DocumentDetails({
   const { can } = usePermissions()
   const navigate = useNavigate()
   const cashierOnly = isCashierOnlyUser(me, permissions)
-  const canOpenPartner = !cashierOnly && can(PermissionKeys.Accounting.View)
-  const canOpenProductHistory = !cashierOnly && can(PermissionKeys.Accounting.View)
+  const canOpenPartner = !cashierOnly && can(PermissionKeys.Finance.ViewAccounts)
+  const canOpenProductHistory = !cashierOnly && can(PermissionKeys.Catalog.ViewHistory) && can(PermissionKeys.Catalog.ViewProducts)
   const canOpenCatalogProduct = !cashierOnly && can(PermissionKeys.Catalog.ViewProducts)
   const { document: d, lines, parents, related } = card
   const reqs = useRegister<OrganizationRequisitesRow[]>('organizations/requisites')

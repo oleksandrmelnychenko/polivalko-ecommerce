@@ -68,6 +68,7 @@ function DataTableBodyRowInner<TData extends RowData>({ columnWidths, fillerColu
 
   return (
     <Table.Tr
+      data-row-id={row.id}
       aria-selected={isSelected || undefined}
       className={className}
       onClick={

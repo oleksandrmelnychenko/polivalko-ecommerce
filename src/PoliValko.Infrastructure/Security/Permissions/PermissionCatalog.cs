@@ -2,7 +2,7 @@ namespace PoliValko.Infrastructure.Security.Permissions;
 
 public static class PermissionCatalog
 {
-    public const string Version = "2026-12-17.1";
+    public const string Version = "2026-12-21.1";
 
     public static readonly IReadOnlyList<PermissionDefinition> Permissions =
     [
@@ -12,6 +12,10 @@ public static class PermissionCatalog
         new(PermissionKeys.AccountingPay, "Реєстрація оплат", "Зарахування отриманих і сплачених коштів за проведеними накладними, перекази між касами та витрати з кас.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingOpening, "Введення початкових залишків", "Звірена кількість товару за організацією і складом до першого проведення.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingBalanceOpening, "Підтвердження початкових боргів", "Вибір звіту переходу й зарахування звіреного боргу контрагенту.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.SupplierPurchasing, "Рекомендації до закупівлі", "Перегляд потреби в товарах і формування замовлення за постачальниками.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.Trade, "Товарооблік і рахунки на оплату", "Рахунки на оплату, накладні, повернення, склад і товарні документи без банківських та касових операцій.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.SupplierMovement, "Рух за постачальником", "Продажі з урахуванням повернень у закупівельних цінах за період.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.FinanceExpensesCreate, "Внесення витрат", "Додавання операційних витрат за активними статтями поза касами без доступу до фінансового звіту.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.FinanceAccountsView, "Каси й рахунки: перегляд залишків", "Перегляд залишків у касах, банківських рахунках організацій (ФОП), руху коштів і нерозподілених оплат.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.FinanceExpensesView, "Витрати: перегляд звіту", "Перегляд звіту про витрати, планів місяця, валового прибутку, статей витрат і списань на власні потреби.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.FinanceExpensesManage, "Витрати: внесення, статті й плани", "Створення й редагування статей витрат, внесення та видалення витрат поза касами, призначення статей і зміна плану місяця.", "accounting", "Облік", PermissionRisk.High),
@@ -33,6 +37,8 @@ public static class PermissionCatalog
         new(PermissionKeys.RequestsView, "Заявки на послуги: перегляд", "Заявки з форми послуг на сайті.", "requests", "Заявки", PermissionRisk.Low),
         new(PermissionKeys.RequestsStatusChange, "Зміна статусу заявки", "Взяти в роботу, завершити, скасувати.", "requests", "Заявки", PermissionRisk.Low),
 
+        new(PermissionKeys.ProductPricesAdjust, "Коригування цін", "Ручне коригування роздрібних цін у картці товару й таблиці цін.", "catalog", "Каталог", PermissionRisk.High),
+        new(PermissionKeys.ProductHistoryView, "Історія товару", "Перегляд руху товару та змін цін з авторами.", "catalog", "Каталог", PermissionRisk.High),
         new(PermissionKeys.ProductsView, "Товари: перегляд", "Список товарів, залишки й картка товару.", "catalog", "Каталог", PermissionRisk.Low),
         new(PermissionKeys.ProductsDelete, "Товари: остаточне видалення", "Безповоротне видалення товарів без залишків та облікової історії, зокрема масово.", "catalog", "Каталог", PermissionRisk.High),
         new(PermissionKeys.ProductsEdit, "Товари: редагування, фото, видимість", "Назва для вітрини, опис, характеристики, бренд, мітки, SEO, фото, показ на сайті, також масово.", "catalog", "Каталог", PermissionRisk.Medium),
@@ -80,6 +86,12 @@ public static class PermissionCatalog
         PermissionKeys.AccountingEdit,
         PermissionKeys.AccountingPost,
         PermissionKeys.AccountingPay,
+        PermissionKeys.SupplierPurchasing,
+        PermissionKeys.Trade,
+        PermissionKeys.SupplierMovement,
+        PermissionKeys.FinanceExpensesCreate,
+        PermissionKeys.ProductPricesAdjust,
+        PermissionKeys.ProductHistoryView,
         PermissionKeys.FiscalRegistersSwitch,
     ];
 

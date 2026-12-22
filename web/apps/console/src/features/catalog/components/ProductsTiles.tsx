@@ -118,7 +118,7 @@ type ProductTileProps = {
 const ProductTile = memo(function ProductTile({ row, search, selected, selectionDisabled, onToggle }: ProductTileProps) {
   const name = productName(row)
   return (
-    <li className="catalog-tile" data-selected={selected || undefined} data-hidden={!row.isVisible || undefined}>
+    <li data-row-id={row.id} className="catalog-tile" data-selected={selected || undefined} data-hidden={!row.isVisible || undefined}>
       <div className="catalog-tile-photo">
         {row.imageUrl ? (
           <img {...sized(row.imageUrl, TILE_SIZES, 330)} alt="" loading="lazy" decoding="async" />

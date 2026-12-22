@@ -10,6 +10,35 @@ public sealed class ExpenseConstructorTests(ApiFactory api)
     private const string Root = "/api/v1/console/accounting";
 
     [Fact]
+    public async Task Manager_can_record_an_operating_expense_without_reading_plans_or_accessing_accounts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var admin = await Staff.AdminAsync(api);
+        using var manager = await Staff.ManagerAsync(api);
+        async Task<ExpenseCategoryRow> Category(bool owner) =>
+            await (await admin.PostAsJsonAsync(Root + "/expense-categories",
+                new UpsertExpenseCategoryRequest("Витрата " + Guid.NewGuid().ToString("N"), "Інші", owner, false, 100m, null, 10), ct))
+                .ReadAsync<ExpenseCategoryRow>();
+        var active = await Category(false);
+        var personal = await Category(true);
+        var options = await manager.ReadAsync<List<ExpenseEntryOption>>(Root + "/expenses/entry-options");
+        options.ShouldContain(o => o.Id == active.Id);
+        options.ShouldNotContain(o => o.Id == personal.Id);
+        var input = new CreateDirectExpenseRequest(Guid.NewGuid(), new DateOnly(2026, 11, 21), 13.45m, active.Id, null, null, "Доставка");
+        var path = Root + "/expenses/direct";
+        (await manager.PostAsJsonAsync(path, input with { ExpenseCategoryId = personal.Id }, ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await manager.PostAsJsonAsync(path, input with { OrgId = Guid.NewGuid() }, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.PostAsJsonAsync(path, input, ct)).EnsureSuccessStatusCode();
+        (await manager.PostAsJsonAsync(path, input, ct)).EnsureSuccessStatusCode();
+        (await manager.DeleteAsync(path + "/" + input.Id, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.GetAsync(Root + "/expense-categories", ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.GetAsync(Root + "/expenses/report", ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var other = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.AccountingView, PermissionKeys.AccountingPay);
+        (await other.GetAsync(Root + "/expenses/entry-options", ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await other.PostAsJsonAsync(path, input, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task Expense_constructor_separates_operating_and_owner_draw_and_tracks_month_plan()
     {
         var ct = TestContext.Current.CancellationToken;

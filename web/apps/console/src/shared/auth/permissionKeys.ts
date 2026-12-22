@@ -1,4 +1,4 @@
-export const PERMISSION_CATALOG_VERSION = '2026-12-17.1'
+export const PERMISSION_CATALOG_VERSION = '2026-12-21.1'
 
 export const PermissionKeys = {
   Accounting: {
@@ -6,12 +6,16 @@ export const PermissionKeys = {
     Edit: 'accounting.registers.edit',
     Post: 'accounting.invoices.post',
     Pay: 'accounting.payments.record',
+    SupplierPurchasing: 'accounting.suppliers.purchasing',
+    Trade: 'accounting.trade.manage',
+    SupplierMovement: 'accounting.suppliers.movement',
     Opening: 'accounting.stock.open',
     BalanceOpening: 'accounting.settlements.open',
     ManageOrganizations: 'accounting.organizations.manage',
   },
   Finance: {
     ViewAccounts: 'finance.accounts.view',
+    CreateExpenses: 'finance.expenses.create',
     ViewExpenses: 'finance.expenses.view',
     ManageExpenses: 'finance.expenses.manage',
   },
@@ -36,6 +40,8 @@ export const PermissionKeys = {
     ChangeStatus: 'requests.status.change',
   },
   Catalog: {
+    AdjustPrices: 'catalog.prices.adjust',
+    ViewHistory: 'catalog.products.history',
     ViewProducts: 'catalog.products.view',
     EditProducts: 'catalog.products.edit',
     DeleteProducts: 'catalog.products.delete',
@@ -95,6 +101,12 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'accounting.stock.open': 'Введення початкових залишків',
   'accounting.settlements.open': 'Підтвердження початкових боргів',
   'accounting.organizations.manage': 'Організації (ФОП): редагування реквізитів',
+  'accounting.suppliers.purchasing': 'Рекомендації до закупівлі',
+  'accounting.trade.manage': 'Товарооблік і рахунки на оплату',
+  'accounting.suppliers.movement': 'Рух за постачальником',
+  'finance.expenses.create': 'Внесення витрат',
+  'catalog.prices.adjust': 'Коригування цін',
+  'catalog.products.history': 'Історія товару',
   'finance.accounts.view': 'Каси й рахунки: перегляд залишків',
   'finance.expenses.view': 'Витрати: перегляд звіту',
   'finance.expenses.manage': 'Витрати: внесення, статті й плани',

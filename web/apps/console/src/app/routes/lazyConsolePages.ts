@@ -2,6 +2,7 @@ import { lazy } from 'react'
 export const AccountingPage = lazy(() => import('@/features/accounting/AccountingPage'))
 
 export const DashboardPage = lazy(() => import('@/features/dashboard/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })))
+export const SupplierMovementPage = lazy(() => import('@/features/dashboard/pages/SupplierMovementPage'))
 export const SuppliersPurchasingPage = lazy(() =>
   import('@/features/dashboard/pages/SuppliersPurchasingPage').then((m) => ({ default: m.SuppliersPurchasingPage })),
 )

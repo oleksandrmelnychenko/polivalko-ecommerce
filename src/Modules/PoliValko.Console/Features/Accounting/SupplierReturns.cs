@@ -39,16 +39,16 @@ internal static partial class SupplierReturns
         string Reason, string Revision, decimal Total, string CreatedBy, DateTimeOffset CreatedAt, string? PostedBy, DateTimeOffset? PostedAt,
         string? CancelledBy, DateTimeOffset? CancelledAt);
 
-    internal static void Map(RouteGroupBuilder group)
+    internal static void Map(RouteGroupBuilder group, RouteGroupBuilder admin)
     {
         group.MapGet("/documents/{receiptId:guid}/supplier-returns", Source).WithName("ConsoleSupplierReturnSource").Produces<SupplierReturnSource>();
         var returns = group.MapGroup("/supplier-returns");
         returns.MapGet("/{id:guid}", State).WithName("ConsoleSupplierReturnState").Produces<SupplierReturnState>();
         returns.MapPost("", Create).WithName("ConsoleCreateSupplierReturn").RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
         returns.MapPut("/{id:guid}", Edit).WithName("ConsoleEditSupplierReturn").RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
-        returns.MapDelete("/{id:guid}", Delete).WithName("ConsoleDeleteSupplierReturn").RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
+        admin.MapDelete("/supplier-returns/{id:guid}", Delete).WithName("ConsoleDeleteSupplierReturn").RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
         returns.MapPost("/{id:guid}/post", Post).WithName("ConsolePostSupplierReturn").RequirePermission(PermissionKeys.AccountingPost).Produces<Guid>();
-        returns.MapPost("/{id:guid}/unpost", Unpost).WithName("ConsoleUnpostSupplierReturn").RequirePermission(PermissionKeys.AccountingPost).Produces<Guid>();
+        admin.MapPost("/supplier-returns/{id:guid}/unpost", Unpost).WithName("ConsoleUnpostSupplierReturn").RequirePermission(PermissionKeys.AccountingPost).Produces<Guid>();
     }
 
     private static IResult Conflict(string detail) => Results.Problem(detail: detail, statusCode: StatusCodes.Status409Conflict);
@@ -96,11 +96,11 @@ internal static partial class SupplierReturns
             SELECT source_position AS position,quantity,amount FROM accounting.supplier_return_lines WHERE document_id={id} ORDER BY source_position
             """).ToListAsync(ct);
 
-    private static async Task<IResult> Source(Guid receiptId, PoliValkoDbContext db, CancellationToken ct)
+    private static async Task<IResult> Source(Guid receiptId, PoliValkoDbContext db, HttpContext http, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var s = await FindReceipt(db, receiptId, ct);
-        if (s is null) return Results.NotFound();
+        if (s is null || (s.Status != "posted" && !await http.IsStaffAdminAsync(ct))) return Results.NotFound();
         var lines = await SourceLines(db, receiptId, ct);
         var returns = await db.Database.SqlQuery<SupplierReturnSummary>($"""
             SELECT d.id,d.number,d.day,d.status,d.total,r.reason FROM accounting.supplier_returns r

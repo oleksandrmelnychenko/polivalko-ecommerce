@@ -11,10 +11,12 @@ public sealed class PaymentBillsApiTests(ApiFactory api)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task Creates_updates_prints_and_converts_payment_bill_to_outgoing_waybill()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Creates_updates_prints_and_converts_payment_bill_to_outgoing_waybill(bool manager)
     {
-        using var admin = await Staff.AdminAsync(api);
+        using var admin = manager ? await Staff.ManagerAsync(api) : await Staff.AdminAsync(api);
 
         var product = await api.AddProductAsync("ruchnyi-instrument", "Товар для рахунку контрагента", 450m, stock: 10);
         var (orgId, storeId, productId, productSku, partnerId) = await api.WithScopeAsync(async services =>

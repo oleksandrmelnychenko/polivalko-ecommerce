@@ -1,3 +1,5 @@
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { Table } from '@mantine/core'
 import { IconArrowBackUp, IconArrowsExchange, IconFileInvoice, IconListCheck, IconPackageExport, IconPackageImport, IconReceipt, IconTransferIn, IconTrashX } from '@tabler/icons-react'
 import { DocumentLink, PartnerDetailLink } from '@/shared/ui/DocumentLink'
@@ -7,9 +9,10 @@ import { isInteractiveClick, useRowNavigate } from './lib/rowNav'
 import { kindName, money, paymentNames, statusNames, type Doc } from './api'
 
 export function PartnerLink({ doc, chip = false }: { doc: Doc; chip?: boolean }) {
+  const { can } = usePermissions()
   const label = doc.partnerTitle || (doc.partnerId ? 'Контрагент' : '—')
   const content = chip && label !== '—' ? <TableChip tone="document" value={label} /> : label
-  return doc.partnerId
+  return doc.partnerId && can(PermissionKeys.Finance.ViewAccounts)
     ? <PartnerDetailLink id={doc.partnerId}>{content}</PartnerDetailLink>
     : <>{content}</>
 }

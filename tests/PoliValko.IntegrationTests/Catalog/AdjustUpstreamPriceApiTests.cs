@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Console.Products;
+using PoliValko.Console.Features.Accounting;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Ordering.Features.Checkout;
@@ -17,6 +18,24 @@ public sealed class AdjustUpstreamPriceApiTests(ApiFactory api)
     private const string Products = "/api/v1/console/catalog/products";
     private const string Prices = Products + "/price";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Manager_can_adjust_prices_and_read_only_the_requested_product_history()
+    {
+        using var manager = await Staff.ManagerAsync(api);
+        var first = await api.AddProductAsync("vse-dlia-polyvu", "Перевірка історії цін", 30m, stock: 9m);
+        var second = await api.AddProductAsync("vse-dlia-polyvu", "Інша позиція", 75m, stock: 1m);
+        var a = await manager.ReadAsync<ConsoleProductDto>($"{Products}/{first.Id}");
+        var b = await manager.ReadAsync<ConsoleProductDto>($"{Products}/{second.Id}");
+        var request = new AdjustUpstreamPriceRequest([Change(a, 31.25m), Change(b, 72m)]);
+        (await manager.PostAsJsonAsync(Prices, request, TestJson.Options, Ct)).EnsureSuccessStatusCode();
+        (await manager.PostAsJsonAsync(Prices, request, TestJson.Options, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var history = await manager.ReadAsync<RegisterPage<ProductChange>>($"/api/v1/console/accounting/product-changes/{first.Id}");
+        var row = history.Items.Single(x => x.Action == "catalog.upstream_price_adjusted");
+        row.Actor.ShouldNotBeNullOrWhiteSpace();
+        decimal.Parse(row.Before!, CultureInfo.InvariantCulture).ShouldBe(30m);
+        decimal.Parse(row.After!, CultureInfo.InvariantCulture).ShouldBe(31.25m);
+    }
 
     [Fact]
     public async Task Batch_only_updates_retail_preserves_reservation_and_sale_and_reprices_checkout_quote()

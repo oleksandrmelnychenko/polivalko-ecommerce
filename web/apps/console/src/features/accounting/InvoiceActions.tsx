@@ -109,6 +109,7 @@ export function InvoiceActions({
   const [error, setError] = useState('')
   const [stockShortageError, setStockShortageError] = useState(false)
   const { can } = usePermissions()
+  const fullRegister = can(PermissionKeys.Finance.ViewAccounts)
   const canEditAccounting = can(PermissionKeys.Accounting.Edit)
   const canLinkShop = can(PermissionKeys.Catalog.RunImport)
   const [linkUnlinkedToShop, setLinkUnlinkedToShop] = useState(true)
@@ -271,7 +272,7 @@ export function InvoiceActions({
   const returnBlocked = supplier && (futureHandover || !returnSelection || returnSelection.invalid || Boolean(returnSelection.shortage)
     || changedAmount !== null || !handed || reviewedRevision !== revision
     || source.isFetching || source.status !== 'ready' || source.data?.status !== 'posted')
-  const canReversePayment = posted && can(PermissionKeys.Accounting.Post)
+  const canReversePayment = fullRegister && posted && can(PermissionKeys.Accounting.Post)
   const supplierContext = recovery.data && <div>
     <DocumentLink id={recovery.data.receiptId}>Прибуткова накладна № {recovery.data.receiptNumber}</DocumentLink>
     <Text size="sm">Причина повернення · {recovery.data.reason}</Text>
@@ -364,9 +365,9 @@ export function InvoiceActions({
               <Button variant="default" onClick={() => setAction('edit')}>
                 Редагувати
               </Button>
-              <Button variant="light" color="red" leftSection={<IconTrash size={15} />} onClick={() => setAction('delete')}>
+              {(fullRegister || !supplier) && <Button variant="light" color="red" leftSection={<IconTrash size={15} />} onClick={() => setAction('delete')}>
                 Видалити чернетку
-              </Button>
+              </Button>}
             </>
           )}
           {draft && !purchase && !isReturn && !supplier && can(PermissionKeys.Accounting.Edit) && can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
@@ -387,17 +388,17 @@ export function InvoiceActions({
               Створити копію
             </Button>
           )}
-          {posted && can(PermissionKeys.Accounting.Post) && (
+          {fullRegister && posted && can(PermissionKeys.Accounting.Post) && (
             <Button variant="light" color="orange" leftSection={<IconRotateClockwise size={15} />} onClick={() => setAction('unpost')}>
               Скасувати проведення
             </Button>
           )}
-          {posted && Number(state.due) > 0 && can(PermissionKeys.Accounting.Pay) && (
+          {fullRegister && posted && Number(state.due) > 0 && can(PermissionKeys.Accounting.Pay) && (
             <Button onClick={() => setAction('pay')}>
               {supplier ? 'Зареєструвати надходження' : isReturn ? 'Зареєструвати повернення коштів' : purchase ? 'Зареєструвати виплату' : 'Зареєструвати оплату'}
             </Button>
           )}
-          {posted && supplier && Number(state.due) > 0 && doc.partnerId && can(PermissionKeys.Accounting.Pay) && (
+          {fullRegister && posted && supplier && Number(state.due) > 0 && doc.partnerId && can(PermissionKeys.Accounting.Pay) && (
             <Button
               component={Link}
               variant="light"

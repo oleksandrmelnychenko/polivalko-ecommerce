@@ -1,4 +1,5 @@
 import { DOCUMENTS_PATH, DocumentOverlayContext, OverlayRouteContext, PARTNERS_PATH } from '@/shared/ui/DocumentLink'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { matchPath, Route, Routes, useLocation } from 'react-router-dom'
 import { LoginPage, ProtectedRoute, useAuth } from '@/features/auth'
 import { ConsoleLayout } from './layout/ConsoleLayout'
@@ -21,7 +22,9 @@ export function App() {
     : undefined
   const overlayRoute = overlayMatch?.route
   const overlayId = overlayMatch?.match.params.id
-  const background = overlayRoute ? location.state?.documentBackground ?? overlayRoute.path.replace('/:id', '') : location
+  const fallback = overlayRoute?.path === DOCUMENTS_PATH + '/:id' && !hasPermission(PermissionKeys.Finance.ViewAccounts)
+    ? '/warehouse/stock' : overlayRoute?.path.replace('/:id', '')
+  const background = overlayRoute ? location.state?.documentBackground ?? fallback : location
   const overlayContent =
     overlayRoute && overlayId ? (
       <Routes location={location}>

@@ -179,6 +179,7 @@ internal static class UpdateProduct
 
         audit.Record("catalog.product_updated", "Product", product.Sku, new
         {
+            productId = product.Id,
             before,
             accounting = request.Accounting,
             after = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode, product.DeliveryRestriction },

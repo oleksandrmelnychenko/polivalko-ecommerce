@@ -49,6 +49,39 @@ public sealed class SupplierReturnsWorkflowTests(ApiFactory api)
     private static Task<HttpResponseMessage> Unpost(HttpClient admin, Guid id) => admin.PostAsync(Returns + "/" + id + "/unpost",null,Ct);
 
     [Fact]
+    public async Task Manager_can_find_a_posted_purchase_create_and_post_a_return_only()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var manager = await Staff.ManagerAsync(api);
+        var item = await api.AddProductAsync("ruchnyi-instrument", "Повернення менеджером", 50m, stock: 0);
+        var receipt = await Receipt(admin, new NewLine(item.Id, 3m, 12.35m));
+        var picker = await manager.ReadAsync<RegisterPage<DocumentRow>>(Root + "/documents?register=in&queue=postedPurchases");
+        picker.Items.ShouldContain(d => d.Id == receipt.Id);
+        picker.Items.ShouldAllBe(d => d.Kind == "in" && d.Status == "posted");
+        (await Source(manager, receipt.Id)).Lines.Single().Price.ShouldBe(12.35m);
+        foreach (var route in new[] { "/documents", "/documents?type=bankPayment", "/documents?type=cashOrder", "/accounts", "/money-transactions" })
+            (await manager.GetAsync(Root + route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.GetAsync(Doc(receipt.Id), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.ReadAsync<InvoiceState>(Doc(receipt.Id) + "/operations")).Payments.ShouldBeEmpty();
+
+        var state = await Create(manager, Draft(receipt, new SupplierReturnSelection(1, 2m)));
+        (await manager.ReadAsync<DocumentCard>(Doc(state.Id))).Parents.Single().Id.ShouldBe(receipt.Id);
+        (await manager.ReadAsync<InvoiceState>(Doc(state.Id) + "/operations")).Status.ShouldBe("draft");
+        var journal = await manager.ReadAsync<RegisterPage<DocumentRow>>(Root + "/documents?register=supplierReturn&status=draft");
+        journal.Items.ShouldContain(d => d.Id == state.Id);
+        (await manager.DeleteAsync(Returns + "/" + state.Id + "?expectedRevision=" + state.Revision, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await Post(manager, state)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Source(manager, receipt.Id)).Lines.Single().ReturnedQuantity.ShouldBe(2m);
+        (await Unpost(manager, state.Id)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var history = await manager.ReadAsync<RegisterPage<ProductMovement>>(Root + "/product-history?account=polivalko-native&productRef=" + item.Id);
+        history.Items.Single(x => x.DocumentId == receipt.Id).Author.ShouldNotBeNullOrWhiteSpace();
+        history.Items.Single(x => x.DocumentId == state.Id).Author.ShouldBe(state.CreatedBy);
+        foreach (var operation in new[] { "references", "partners", "products?search=test", "warehouse", "warehouse/suppliers",
+                     "documents?register=out", "documents?register=income", "documents?register=writeOff", "inventory-reports" })
+            (await manager.GetAsync(Root + "/" + operation, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK, operation);
+    }
+
+    [Fact]
     public async Task Original_line_limits_history_archived_catalog_and_distinct_staff_permissions()
     {
         using var admin = await Staff.AdminAsync(api);

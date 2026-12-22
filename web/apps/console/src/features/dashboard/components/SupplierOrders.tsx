@@ -13,7 +13,7 @@ const timingText = {
   'other-store': 'Інший склад або організація (не враховано)',
 }
 
-export function SupplierOrders({ supply, unit }: { supply: SupplierSupply; unit: string | null }) {
+export function SupplierOrders({ supply, unit, canOpen = true }: { supply: SupplierSupply; unit: string | null; canOpen?: boolean }) {
   if (!supply.orders.length) return null
   // What is still to arrive at this product's warehouse: orders for another warehouse and quantities
   // already received do not belong in the headline.
@@ -33,7 +33,8 @@ export function SupplierOrders({ supply, unit }: { supply: SupplierSupply; unit:
       : 'Є замовлення лише для іншого складу або організації'}</summary>
     <div>Підтверджено до отримання · {numberFormat.format(supply.confirmed)} {unit || 'од.'} · у дорозі {numberFormat.format(supply.inTransit)} {unit || 'од.'}</div>
     {supply.orders.map((o, index) => <div key={o.id + '-' + index}>
-      <DocumentLink id={o.id}>Замовлення №{o.number || '—'} від {dateLabel(o.day)}</DocumentLink>
+      {canOpen ? <DocumentLink id={o.id}>Замовлення №{o.number || '—'} від {dateLabel(o.day)}</DocumentLink>
+        : <span>Замовлення №{o.number || '—'} від {dateLabel(o.day)}</span>}
       <div>Замовлено {numberFormat.format(o.ordered)} {o.unit} · прийнято за прибутковими накладними {o.received == null ? '—' : numberFormat.format(o.received) + ' ' + o.unit} · залишилось {o.remaining == null ? '—' : numberFormat.format(o.remaining) + ' ' + o.unit}</div>
       <div>{o.eta ? 'Планове надходження ' + dateLabel(o.eta) : 'Планову дату не вказано'} · {timingText[o.timing]}</div>
     </div>)}

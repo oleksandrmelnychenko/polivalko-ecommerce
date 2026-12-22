@@ -2,13 +2,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Console.Features.Accounting;
 
 public static partial class AccountingRegisters
 {
-    private static async Task<IResult> Documents(PoliValkoDbContext db, [AsParameters] AccountingDocumentsQuery query, CancellationToken ct = default)
+    private static async Task<IResult> Documents(PoliValkoDbContext db, HttpContext http, [AsParameters] AccountingDocumentsQuery query, CancellationToken ct = default)
     {
         var register = AccountingSearch.NullIfBlank(query.Register);
         var partnerId = query.PartnerId;
@@ -27,6 +28,9 @@ public static partial class AccountingRegisters
         var maxAmount = query.MaxAmount;
         var type = AccountingSearch.NullIfBlank(query.Type);
         var sort = AccountingSearch.NullIfBlank(query.Sort)?.ToLowerInvariant();
+
+        // The unrestricted journal also includes cash orders, bank payments and debt adjustments.
+        if (register is null && !await http.IsStaffAdminAsync(ct)) return Results.Forbid();
 
         if (InvalidPage(page, q) || from > to || minAmount > maxAmount ||
             register is not (null or "in" or "out" or "customerReturn" or "supplierReturn" or "income" or "writeOff" or "recount" or "transfer") ||

@@ -418,7 +418,7 @@ public static partial class AccountingRegisters
         public ProductMovement ToDto() => new(DocumentId, Position, Day, Number, EntityType, Kind, Status, Title, Sku, Store, Quantity, Price, Total, Currency);
     }
 
-    private static async Task<IResult> ProductHistory(string? account, string? productRef, PoliValkoDbContext db,
+    private static async Task<IResult> ProductHistory(string? account, string? productRef, PoliValkoDbContext db, HttpContext http,
         string? q = null, DateOnly? from = null, DateOnly? to = null, string? status = null, string? sort = null,
         int page = 1, int? pageSize = null, CancellationToken ct = default)
     {
@@ -568,7 +568,7 @@ public static partial class AccountingRegisters
                 fastTotal = 0;
             }
 
-            return Results.Ok(new RegisterPage<ProductMovement>(fastRows.Select(r => r.ToDto()).ToList(), fastTotal));
+            return await WithAuthors(fastRows.Select(r => r.ToDto()).ToList(), fastTotal, db, http, ct);
         }
 
         IQueryable<ProductMovementRow> rows;
@@ -706,6 +706,6 @@ public static partial class AccountingRegisters
         var total = await rows.CountAsync(ct);
         var items = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
         await tx.CommitAsync(ct);
-        return Results.Ok(new RegisterPage<ProductMovement>(items, total));
+        return await WithAuthors(items, total, db, http, ct);
     }
 }

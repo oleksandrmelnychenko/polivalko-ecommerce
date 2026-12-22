@@ -213,7 +213,7 @@ export type SupplierStockReport = {
 }
 
 export const getSupplierStock = (params: URLSearchParams, signal?: AbortSignal) =>
-  readBusiness<SupplierStockReport>('documents', 'analysis=supplier-stock&' + params, signal)
+  readBusiness<SupplierStockReport>('supplier-stock', params.toString(), signal)
 
 export type ClientSuggestion = {
   id: string; name: string; sku: string; unit: string; quantity: number; available: number; price: number; amount: number

@@ -69,11 +69,11 @@ internal sealed record PairedDropshipReceipt(Guid Id, string Number, Guid Partne
 
 internal static class InvoiceWorkflow
 {
-    internal static void Map(RouteGroupBuilder group)
+    internal static void Map(RouteGroupBuilder group, RouteGroupBuilder trade)
     {
         group.MapGet("/work", Counts).WithName("ConsoleAccountingWork");
-        group.MapGet("/warehouse", Warehouse).WithName("ConsoleAccountingWarehouse").Produces<RegisterPage<WarehouseBalance>>();
-        group.MapGet("/warehouse/suppliers", WarehouseSuppliers).WithName("ConsoleAccountingWarehouseSuppliers").Produces<List<WarehouseSupplierOption>>();
+        trade.MapGet("/warehouse", Warehouse).WithName("ConsoleAccountingWarehouse").Produces<RegisterPage<WarehouseBalance>>();
+        trade.MapGet("/warehouse/suppliers", WarehouseSuppliers).WithName("ConsoleAccountingWarehouseSuppliers").Produces<List<WarehouseSupplierOption>>();
         group.MapPost("/warehouse/openings", OpenStock).WithName("ConsoleAccountingOpenStock")
             .RequirePermission(PermissionKeys.AccountingOpening).Produces<Guid>();
         group.MapPut("/warehouse/shop-source/{id:guid}", ShopStockSource.Connect).WithName("ConsoleConnectShopStock")
@@ -82,17 +82,16 @@ internal static class InvoiceWorkflow
             .RequirePermission(PermissionKeys.CatalogImportRun).Produces<BulkWarehouseConnection>();
         group.MapDelete("/warehouse/shop-source/{id:guid}", ShopStockSource.Disconnect).WithName("ConsoleDisconnectShopStock")
             .RequirePermission(PermissionKeys.CatalogImportRun).Produces<Guid>();
-        group.MapGet("/warehouse/default-shop-source", ShopStockSource.GetDefaultWarehouse).WithName("ConsoleGetDefaultShopWarehouse")
+        trade.MapGet("/warehouse/default-shop-source", ShopStockSource.GetDefaultWarehouse).WithName("ConsoleGetDefaultShopWarehouse")
             .Produces<DefaultWarehouseSetting?>();
         group.MapPut("/warehouse/default-shop-source", ShopStockSource.SetDefaultWarehouse).WithName("ConsoleSetDefaultShopWarehouse")
             .RequirePermission(PermissionKeys.CatalogImportRun).Produces<Guid>();
         group.MapPost("/warehouse/initialize-from-catalog", ShopStockSource.InitializeFromCatalog).WithName("ConsoleInitializeWarehouseFromCatalog")
             .RequirePermission(PermissionKeys.AccountingOpening).Produces<CatalogWarehouseInitResult>();
-        group.MapGet("/warehouse/{id:guid}/movements", ShopStockSource.Movements).WithName("ConsoleWarehouseMovements")
+        trade.MapGet("/warehouse/{id:guid}/movements", ShopStockSource.Movements).WithName("ConsoleWarehouseMovements")
             .Produces<RegisterPage<WarehouseMovement>>();
         group.MapGet("/partners/{id:guid}/positions", Positions).WithName("ConsoleAccountingPartnerPositions");
-        group.MapGet("/documents/{id:guid}/operations", State).WithName("ConsoleInvoiceState").Produces<InvoiceState>();
-        group.MapPost("/documents/{id:guid}/post", Post).WithName("ConsolePostInvoice")
+        trade.MapPost("/documents/{id:guid}/post", Post).WithName("ConsolePostInvoice")
             .RequirePermission(PermissionKeys.AccountingPost).Produces<Guid>();
         group.MapPost("/documents/{id:guid}/unpost", Unpost).WithName("ConsoleUnpostInvoice")
             .RequirePermission(PermissionKeys.AccountingPost).Produces<Guid>();
@@ -838,9 +837,10 @@ internal static class InvoiceWorkflow
             ORDER BY i.line_pos, i.product_id
             """).ToListAsync(ct);
 
-    private static async Task<IResult> State(Guid id, PoliValkoDbContext db, CancellationToken ct)
+    internal static async Task<IResult> State(Guid id, PoliValkoDbContext db, HttpContext http, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var admin = await http.IsStaffAdminAsync(ct);
         var invoice = await db.Database.SqlQuery<NativeInvoiceState>($"""
             SELECT id,status,kind,day,total,org_id,store_id,paid,due FROM accounting.invoice_operations WHERE id={id}
             """).SingleOrDefaultAsync(ct);
@@ -899,7 +899,7 @@ internal static class InvoiceWorkflow
             : null;
         return Results.Ok(new InvoiceState(invoice.Status, invoice.OrgId, invoice.StoreId, docMeta.Store, docMeta.Revision, Money(invoice.Total), Money(invoice.Paid),
             invoice.Due is { } dueValue ? Money(dueValue) : null, await Impact(id, db, ct),
-            payments.Select(p => new RecordedPayment(p.Id, p.Day, Money(p.Amount), p.Method, p.AccountTitle, p.Reference ?? "", p.AccountId)).ToList(),
+            admin ? payments.Select(p => new RecordedPayment(p.Id, p.Day, Money(p.Amount), p.Method, p.AccountTitle, p.Reference ?? "", p.AccountId)).ToList() : [],
             offer == null ? null : new InvoiceOfferReservation(offer.Quantity, offer.Unit),
             Money(offsetTotal), Money(automaticOffset), docMeta.Provisional, docMeta.Number, docMeta.Day,
             pairedDropshipCount, docMeta.HasFiscalReceipt, docMeta.LinkedOrderNumber, hasPostedCustomerReturns, pairedDropshipOutgoingNumber));

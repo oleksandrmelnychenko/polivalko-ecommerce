@@ -198,6 +198,7 @@ internal sealed partial class CatalogImporter
             throw new FormatException("Дані змінилися або є помилки. Повторіть перевірку файлу.");
         if (changes > 0)
         {
+            ProductFieldWriter.AuditPrices(db, audit, "catalog.price_imported");
             await db.SaveChangesAsync(ct);
             if (links.Count > 0) await AddLinksAsync(supplier!, links, ct);
             await CatalogDictionarySync.SyncAttributesAsync(db, ct);

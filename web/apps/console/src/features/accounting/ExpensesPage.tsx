@@ -300,6 +300,28 @@ function exportReportCsv(report: ExpenseReport) {
 
 export function ExpensesPage() {
   const { can } = usePermissions()
+  return can(PermissionKeys.Finance.ViewExpenses) ? <ExpenseReportPage /> : <ExpenseEntryPage />
+}
+
+function ExpenseEntryPage() {
+  const query = useRegister<Pick<ExpenseCategoryRow, 'id' | 'title'>[]>('expenses/entry-options')
+  return (
+    <Stack gap="sm" className="ledger-workspace doc-register exp-page">
+      <PageHeader title="Витрати" />
+      <Text size="sm" c="dimmed">Внесення витрат поза касою. Залишки на рахунках не зміняться.</Text>
+      {query.data?.length ? (
+        <QuickExpenseStrip categories={query.data} accounts={[]} defaultDay={todayKyiv()} onSaved={query.reload} />
+      ) : (
+        <PageState kind={query.status === 'ready' ? 'empty' : query.status}
+          title={query.status === 'ready' ? 'Немає активних статей витрат. Зверніться до адміністратора.' : undefined}
+          onRetry={query.reload} />
+      )}
+    </Stack>
+  )
+}
+
+function ExpenseReportPage() {
+  const { can } = usePermissions()
   const [params, setParams] = useSearchParams()
   const mode = params.get('tab') === 'builder' ? 'builder' : 'report'
   const defRange = useMemo(() => currentMonthRange(), [])
@@ -1323,7 +1345,7 @@ const QuickExpenseStrip = memo(function QuickExpenseStrip({
   defaultDay,
   onSaved,
 }: {
-  categories: ExpenseCategoryRow[]
+  categories: (Pick<ExpenseCategoryRow, 'id' | 'title'> & Partial<Pick<ExpenseCategoryRow, 'monthlyPlan' | 'defaultAccountId' | 'isOwnerDraw'>>)[]
   accounts: MoneyAccountRow[]
   defaultDay: string
   onSaved: () => void

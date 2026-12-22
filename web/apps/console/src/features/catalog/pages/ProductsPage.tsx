@@ -150,11 +150,14 @@ export function ProductsPage() {
   const canSelect = !state.archived || canDelete
   const handleListContextMenu = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
-      if (!canSelect || selected.size === 0) return
+      if (!canSelect) return
+      const target = (event.target as HTMLElement).closest<HTMLElement>('[data-row-id]')?.dataset.rowId
+      if (target && rowLabels.has(target) && !selected.has(target)) select(new Set([target]))
+      else if (!selected.size) return
       event.preventDefault()
       setContextMenu({ x: event.clientX, y: event.clientY })
     },
-    [canSelect, selected.size],
+    [canSelect, rowLabels, select, selected],
   )
   const [removal, setRemoval] = useState<{ action: RemovalAction; items: { id: string; label: string }[] } | null>(null)
   const tableSelection = useMemo(
@@ -433,6 +436,10 @@ export function ProductsPage() {
           canEdit={canEdit}
           canDelete={canDelete}
           onCopy={() => void copyProduct()}
+          onHistory={selected.size === 1 && can(PermissionKeys.Catalog.ViewHistory) && can(PermissionKeys.Accounting.View)
+            ? () => navigate('/warehouse/product-history?' + new URLSearchParams({ account: 'polivalko-native', productRef: [...selected][0] }),
+                { state: { backTo: '/catalog/products' + search, backLabel: 'Товари' } })
+            : undefined}
           onMerge={openMerge}
           onRemove={(action) => setRemoval({
             action,

@@ -2,6 +2,8 @@ using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,6 +19,11 @@ namespace PoliValko.Console.Features.Analytics;
 
 internal sealed record OrderWaybillDto(string Number, DateOnly Date);
 internal sealed record OrderWaybillsDto(string Status, IReadOnlyList<OrderWaybillDto>? Waybills);
+
+internal sealed record SupplierMovementRow(string Name, string? Code, string? Sku, decimal NetQuantity,
+    string? SalesUnit, decimal? Cost, decimal CoveredCost, int Lines, int CostedLines);
+internal sealed record SupplierMovementReport(DateOnly Start, DateOnly Through, List<SupplierMovementRow> Products,
+    int Excluded, int IncompleteProducts);
 
 internal sealed class BusinessAnalyticsClient(HttpClient http, PoliValko.Ordering.Contracts.INovaRegistryKey? nova = null) : PoliValko.Ordering.Contracts.IWaybillRegistry
 {
@@ -127,6 +134,31 @@ internal sealed class BusinessAnalyticsClient(HttpClient http, PoliValko.Orderin
             return client.Send("order-waybills/" + normalized, context, ct, forceRefresh ? "?refresh=true" : "");
         }).WithName("ConsoleOrderWaybills").WithSummary("ТТН з реєстру відправника за номером замовлення магазину")
             .Produces<OrderWaybillsDto>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        var suppliers = console.MapGroup("/business-analytics").WithTags("Console").RequireStaff(PermissionKeys.AccountingView)
+            .RequireAuthorization(PermissionRequirement.PolicyName([PermissionKeys.ProductsView]));
+        suppliers.MapGet("/supplier-stock", (BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
+            {
+                var query = context.Request.Query;
+                if (query.Keys.Any(key => key is not ("days" or "coverDays" or "seasonal" or "stock" or "sort"
+                    or "page" or "pageSize" or "supplier" or "search" or "refresh")) || query.Any(p => p.Value.Count != 1))
+                    return Task.FromResult<IResult>(Results.BadRequest());
+                var filters = NormalizeQuery(query);
+                return client.SupplierStock("?analysis=supplier-stock" +
+                    (filters.Length > 0 ? "&" + filters[1..] : ""), context, ct);
+            })
+            .RequirePermission(PermissionKeys.SupplierPurchasing)
+            .AddEndpointFilter(RequireAccountingEditForRefreshFilter)
+            .WithName("ConsoleSupplierPurchasing");
+        suppliers.MapGet("/supplier-options", (DateOnly to, BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
+            client.Send("documents", context, ct, $"?analysis=suppliers&to={to:yyyy-MM-dd}"))
+            .RequirePermission(PermissionKeys.SupplierMovement)
+            .WithName("ConsoleSupplierMovementOptions");
+        suppliers.MapGet("/supplier-movement", (string supplier, DateOnly from, DateOnly to,
+            BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
+            client.Movement(supplier, from, to, context, ct))
+            .RequirePermission(PermissionKeys.SupplierMovement)
+            .WithName("ConsoleSupplierMovement").Produces<SupplierMovementReport>();
 
         var group = console.MapGroup("/business-analytics").WithTags("Console").RequireStaff(PermissionKeys.ProductAnalyticsView);
         group.MapGet("/organic", async Task<IResult> (IConfiguration config, ISettingsStore settings,
@@ -242,6 +274,66 @@ internal sealed class BusinessAnalyticsClient(HttpClient http, PoliValko.Orderin
         HttpStatusCode.NotFound or
         HttpStatusCode.Conflict or
         HttpStatusCode.ServiceUnavailable;
+
+    private async Task<IResult> SupplierStock(string query, HttpContext context, CancellationToken ct)
+    {
+        if (await context.IsStaffAdminAsync(ct)) return await Send("documents", context, ct, query);
+        return await ReadSupplierData("documents" + query, context, stream =>
+        {
+            var report = JsonNode.Parse(stream) as JsonObject;
+            if (report?["suppliers"] is not JsonArray suppliers || report["products"] is not JsonArray products)
+                return Unavailable();
+            report.Remove("periodNet");
+            foreach (var supplier in suppliers.OfType<JsonObject>()) supplier.Remove("periodNet");
+            foreach (var row in products.OfType<JsonObject>())
+            {
+                row.Remove("net");
+                row.Remove("share");
+                row.Remove("margin");
+                row.Remove("priorityProfit");
+            }
+            return Results.Ok(report);
+        }, ct);
+    }
+
+    // Only project cost and quantities. Revenue, profit and unrelated dashboard totals stay private.
+    private async Task<IResult> Movement(string supplier, DateOnly from, DateOnly to, HttpContext context, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        if (string.IsNullOrWhiteSpace(supplier) || supplier.Length > 160 || from > to || to.DayNumber - from.DayNumber >= 366)
+            return Results.BadRequest(new { title = "Оберіть постачальника та період до 366 днів." });
+        if (http.BaseAddress is null) return Unavailable();
+        var path = $"documents?analysis=dashboard&supplier={Uri.EscapeDataString(supplier.Trim())}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}";
+        return await ReadSupplierData(path, context, stream =>
+        {
+            var report = JsonSerializer.Deserialize<SupplierMovementReport>(stream, JsonSerializerOptions.Web);
+            return report?.Products is null || report.Start != from || report.Through != to ? Unavailable() : Results.Ok(report);
+        }, ct);
+    }
+
+    private async Task<IResult> ReadSupplierData(string path, HttpContext context, Func<Stream, IResult> project, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        if (http.BaseAddress is null) return Unavailable();
+        try
+        {
+            using var response = await http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+                return Results.BadRequest(new { title = "Перевірте постачальника та дати звіту." });
+            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength is > MaxResponseBytes)
+                return Unavailable();
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var body = new MemoryStream();
+            if (!await CopyBoundedAsync(stream, body, MaxResponseBytes, ct)) return Unavailable();
+            body.Position = 0;
+            return project(body);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException ||
+            (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return Unavailable();
+        }
+    }
 
     internal async Task<IResult> Send(string path, HttpContext context, CancellationToken ct, string? query = null)
     {

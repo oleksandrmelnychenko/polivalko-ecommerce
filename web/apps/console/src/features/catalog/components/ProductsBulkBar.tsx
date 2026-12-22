@@ -1,4 +1,4 @@
-import { IconCopy, IconGitMerge, IconArchive, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconLink, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTrash, IconTruckDelivery, IconX } from '@tabler/icons-react'
+import { IconHistory, IconCopy, IconGitMerge, IconArchive, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconLink, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTrash, IconTruckDelivery, IconX } from '@tabler/icons-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { BulkAction } from './ProductsBulkDialog'
@@ -13,6 +13,7 @@ type ProductsBulkMenuProps = {
   canEdit: boolean
   canDelete: boolean
   onCopy: () => void
+  onHistory?: () => void
   onMerge?: () => void
   onRemove: (action: 'archive' | 'delete') => void
   canBrand: boolean
@@ -32,6 +33,7 @@ export function ProductsBulkMenu({
   canEdit,
   canDelete,
   onCopy,
+  onHistory,
   onMerge,
   onRemove,
   canBrand,
@@ -91,6 +93,13 @@ export function ProductsBulkMenu({
       <div className="catalog-context-header">
         <span>Вибрано: <b>{count}</b></span>
       </div>
+
+      {onHistory && (
+        <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(onHistory)}>
+          <IconHistory size={15} stroke={1.8} />
+          <span>Історія товару</span>
+        </button>
+      )}
 
       <button type="button" role="menuitem" className="catalog-context-item" disabled={busy} onClick={() => run(onPrintLabels)}>
         <IconPrinter size={15} stroke={1.8} />

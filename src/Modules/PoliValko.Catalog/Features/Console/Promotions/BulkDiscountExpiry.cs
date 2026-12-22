@@ -87,6 +87,7 @@ internal sealed class BulkDiscountExpiry(
 
         if (processed > 0)
         {
+            ProductFieldWriter.AuditPrices(db, audit, "catalog.price_expired");
             audit.Record("catalog.bulk_discount_expired", "Product", null, new { restored, skipped = processed - restored });
             if (restored > 0) outbox.Enqueue(new StockAvailabilityChanged());
             await settings.SaveAsync(ScheduleKey, schedule, "catalog.bulk-discount-expiry", ct);

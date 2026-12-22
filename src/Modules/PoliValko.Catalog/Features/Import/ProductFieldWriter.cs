@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.SharedKernel;
@@ -46,6 +49,23 @@ internal static class ProductFieldWriter
         }
 
         return changed;
+    }
+
+    // Capture tracked values before SaveChanges resets the originals. Only persist actual changes.
+    public static void AuditPrices(PoliValkoDbContext db, IAuditLog audit, string action)
+    {
+        var changes = db.ChangeTracker.Entries<ProductPrice>()
+            .Where(p => p.State == EntityState.Modified &&
+                (p.Property(x => x.Amount).IsModified || p.Property(x => x.OldAmount).IsModified || p.Property(x => x.SaleUntil).IsModified))
+            .Select(p => new
+            {
+                p.Entity.ProductId,
+                before = p.Property(x => x.Amount).OriginalValue,
+                after = p.Entity.Amount,
+                previousCompareAt = p.Property(x => x.OldAmount).OriginalValue,
+                compareAt = p.Entity.OldAmount,
+            }).ToArray();
+        if (changes.Length > 0) audit.Record(action, "Product", null, new { changes });
     }
 
     public static bool SetPrice(Product product, decimal amount, decimal? oldAmount, DateTimeOffset now, bool skipWarehouseManaged = false)

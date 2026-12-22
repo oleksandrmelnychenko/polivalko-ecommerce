@@ -14,7 +14,8 @@ import {
 } from '@tabler/icons-react'
 import { useCallback, useMemo, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useAuth } from '@/features/auth'
+import { useAuth, usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { dateLabel, formatPrice, formatUnitLabel } from '@/shared/lib/salesFormat'
@@ -88,6 +89,7 @@ export function SuppliersPurchasingPage() {
 }
 
 function SuppliersWorkspace({ account }: { account: string }) {
+  const { can } = usePermissions()
   const [params, setParams] = useSearchParams()
   const days = readPeriod(params)
   const cover = ['7', '14', '30'].includes(params.get('cover') ?? '') ? (params.get('cover') as string) : '14'
@@ -322,7 +324,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                         name,
                         purchase,
                         item.unpriced ? `Без ціни · ${numberFormat.format(item.unpriced)} поз.` : null,
-                        `Продажі за ${report.days} дн. · ${formatPrice(item.periodNet)}`,
+                        item.periodNet == null ? null : `Продажі за ${report.days} дн. · ${formatPrice(item.periodNet)}`,
                         `Товарів ${numberFormat.format(item.productCount)} · У наявності ${numberFormat.format(item.inStockCount)}`,
                         `Мало ${numberFormat.format(item.lowCount)} · Немає ${numberFormat.format(item.outCount)}`,
                         item.lastReceiptDay ? `Остання поставка · ${dateLabel(item.lastReceiptDay)}` : null,
@@ -357,8 +359,13 @@ function SuppliersWorkspace({ account }: { account: string }) {
                     <div>
                       <h2>{activeSupplier.name || 'Товари без постачальника'}</h2>
                       <div className="sup-detail-sub">
+                        {can(PermissionKeys.Accounting.SupplierMovement) && (
+                          <Link to={'/warehouse/supplier-movement?' + new URLSearchParams({ supplier: activeSupplier.id, days: String(days) })}>
+                            Рух у цінах закупівлі
+                          </Link>
+                        )}
                         <span>Позицій · {numberFormat.format(activeSupplier.productCount)}</span>
-                        <span>Продажі клієнтам ({days} дн.) · {formatPrice(activeSupplier.periodNet)}</span>
+                        {activeSupplier.periodNet != null && <span>Продажі клієнтам ({days} дн.) · {formatPrice(activeSupplier.periodNet)}</span>}
                         {activeSupplier.buyCount > 0 && (
                           <span>
                             До закупівлі · <b>{numberFormat.format(activeSupplier.buyCount)} поз.</b> ({purchaseAmount(activeSupplier)})
@@ -461,7 +468,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                       {item.name}
                                     </Link>
                                     <ProductMeta id={item.id} sku={item.sku} />
-                                    <SupplierOrders supply={item.supply} unit={item.unit} />
+                                    <SupplierOrders supply={item.supply} unit={item.unit} canOpen={can(PermissionKeys.Accounting.Trade)} />
                                   </td>
 
                                   <td className="sup-measure" data-label="Ціна закупівлі">
@@ -480,7 +487,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                         {tablePrice(item.net)}
                                       </span>
                                     ) : (
-                                      <span className="sup-cell-sub">—</span>
+                                      item.soldQty == null && <span className="sup-cell-sub">—</span>
                                     )}
                                     {item.soldQty != null && (
                                       <span className="sup-cell-sub">{numberFormat.format(item.soldQty)} {unit}</span>

@@ -20,15 +20,17 @@ public static partial class AccountingRegisters
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             return next(context);
         });
-        // The till needs printable details and payment choices, never the accounting registers.
+        // Shared till lookups. Additional operations below have their own role checks.
         OrganizationRequisites.Map(operations);
         MoneyAccounts.MapOptions(operations);
+        var trade = operations.MapGroup(string.Empty)
+            .RequireAuthorization(PermissionRequirement.PolicyName([PermissionKeys.Trade]));
         var group = operations.MapGroup(string.Empty).RequireAuthorization(StaffPolicies.Admin);
-        group.MapGet("/partners", Partners).WithName("ConsoleAccountingPartners").Produces<RegisterPage<PartnerRow>>();
+        trade.MapGet("/partners", Partners).WithName("ConsoleAccountingPartners").Produces<RegisterPage<PartnerRow>>();
         group.MapGet("/partners/{id:guid}", PartnerDetail).WithName("ConsoleAccountingPartner").Produces<PartnerCard>();
         group.MapGet("/partners/{id:guid}/reconciliation", PartnerReconciliation)
             .WithName("ConsoleAccountingPartnerReconciliation").Produces<PartnerReconciliationDto>();
-        group.MapGet("/references", async (PoliValkoDbContext db, CancellationToken ct) => new {
+        trade.MapGet("/references", async (PoliValkoDbContext db, CancellationToken ct) => new {
             Organizations = await AccountingEntry.Organizations(db).OrderBy(x => x.Title).ThenBy(x => x.Id).ToListAsync(ct),
             Stores = await AccountingEntry.Stores(db).OrderBy(x => x.Title).ThenBy(x => x.Id).ToListAsync(ct)
         }).WithName("ConsoleAccountingReferences");
@@ -40,10 +42,14 @@ public static partial class AccountingRegisters
             .WithName("ConsoleCreateAccountingStore").RequirePermission(PermissionKeys.AccountingEdit).Produces<RegisterReference>();
         group.MapPut("/references/stores/{id:guid}", AccountingEntry.UpdateStore)
             .WithName("ConsoleUpdateAccountingStore").RequirePermission(PermissionKeys.AccountingEdit).Produces<RegisterReference>();
-        group.MapGet("/documents", Documents).WithName("ConsoleAccountingDocuments").Produces<RegisterPage<DocumentRow>>();
-        group.MapGet("/documents/{id:guid}", Card).WithName("ConsoleAccountingDocument").Produces<DocumentCard>();
-        group.MapGet("/products", Products).WithName("ConsoleAccountingProducts").Produces<List<AccountingProductLookupDto>>();
-        group.MapGet("/product-history", ProductHistory).WithName("ConsoleAccountingProductHistory").Produces<RegisterPage<ProductMovement>>();
+        trade.MapGet("/documents", Documents).WithName("ConsoleAccountingDocuments").Produces<RegisterPage<DocumentRow>>();
+        trade.MapGet("/documents/{id:guid}", Card).WithName("ConsoleAccountingDocument").Produces<DocumentCard>();
+        trade.MapGet("/products", Products).WithName("ConsoleAccountingProducts").Produces<List<AccountingProductLookupDto>>();
+        var history = operations.MapGroup(string.Empty)
+            .RequireAuthorization(PermissionRequirement.PolicyName([PermissionKeys.ProductHistoryView]))
+            .RequireAuthorization(PermissionRequirement.PolicyName([PermissionKeys.ProductsView]));
+        history.MapGet("/product-changes/{id:guid}", ProductChanges).WithName("ConsoleProductChanges").Produces<RegisterPage<ProductChange>>();
+        history.MapGet("/product-history", ProductHistory).WithName("ConsoleAccountingProductHistory").Produces<RegisterPage<ProductMovement>>();
         group.MapGet("/balance-reports", Reports).WithName("ConsoleAccountingBalanceReports");
         group.MapGet("/balance-reports/{id:guid}", Balances).WithName("ConsoleAccountingBalances").Produces<List<BalanceRow>>();
         group.MapPut("/balance-reports/{id:guid}/partner", AccountingEntry.LinkPartner)
@@ -52,36 +58,37 @@ public static partial class AccountingRegisters
             .WithName("ConsoleLinkBalanceRowPartner").RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
         group.MapPost("/balance-reports/{id:guid}/partner-links", AccountingEntry.LinkAllCandidates)
             .WithName("ConsoleLinkBalanceCandidates").RequirePermission(PermissionKeys.AccountingEdit).Produces<int>();
-        group.MapPost("/partners", AccountingEntry.CreatePartner).WithName("ConsoleCreateAccountingPartner").RequirePermission(PermissionKeys.AccountingEdit);
+        trade.MapPost("/partners", AccountingEntry.CreatePartner).WithName("ConsoleCreateAccountingPartner").RequirePermission(PermissionKeys.AccountingEdit);
         group.MapPut("/partners/{id:guid}/profile", AccountingEntry.UpdatePartnerProfile).WithName("ConsoleUpdateAccountingPartnerProfile")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
         group.MapPost("/partners/names", AccountingEntry.RenamePartners).WithName("ConsoleRenameAccountingPartners")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<int>();
-        group.MapPost("/drafts", AccountingEntry.CreateDraft).WithName("ConsoleCreateInvoiceDraft").RequirePermission(PermissionKeys.AccountingEdit);
-        group.MapPut("/drafts/{id:guid}", AccountingEntry.UpdateDraft).WithName("ConsoleUpdateInvoiceDraft").RequirePermission(PermissionKeys.AccountingEdit);
-        group.MapDelete("/drafts/{id:guid}", AccountingEntry.DeleteDraft).WithName("ConsoleDeleteInvoiceDraft")
+        trade.MapPost("/drafts", AccountingEntry.CreateDraft).WithName("ConsoleCreateInvoiceDraft").RequirePermission(PermissionKeys.AccountingEdit);
+        trade.MapPut("/drafts/{id:guid}", AccountingEntry.UpdateDraft).WithName("ConsoleUpdateInvoiceDraft").RequirePermission(PermissionKeys.AccountingEdit);
+        trade.MapDelete("/drafts/{id:guid}", AccountingEntry.DeleteDraft).WithName("ConsoleDeleteInvoiceDraft")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
-        InvoiceWorkflow.Map(group);
-        LateSupplierInvoices.Map(group);
-        SupplierReturns.Map(group);
+        InvoiceWorkflow.Map(group, trade);
+        LateSupplierInvoices.Map(trade);
+        trade.MapGet("/documents/{id:guid}/operations", InvoiceWorkflow.State).WithName("ConsoleInvoiceState").Produces<InvoiceState>();
+        SupplierReturns.Map(trade, group);
         SalesOffers.Map(group);
         RecommendationOfferWorkflow.Map(group);
-        InventoryReview.Map(group);
+        InventoryReview.Map(trade);
         PartnerOpenings.Map(group);
-        StockOperations.Map(group);
+        StockOperations.Map(trade);
         PartnerMerges.Map(group);
         PartnerCleanup.Map(group);
         MoneyAccounts.Map(group);
-        ExpenseConstructor.Map(group);
+        ExpenseConstructor.Map(group, operations);
         AcquiringStatements.Map(group);
         OrganizationTaxProfiles.Map(group);
         TaxIncomeRegister.Map(group);
         SettlementOffsets.Map(group);
-        SupplierOffers.Map(group);
+        SupplierOffers.Map(group, trade);
         SupplierLinks.Map(group);
-        DropshipWorkflow.Map(group);
-        CrossdockWorkflow.Map(group);
-        PaymentBills.Map(group);
+        DropshipWorkflow.Map(trade);
+        CrossdockWorkflow.Map(trade);
+        PaymentBills.Map(trade);
     }
 
     private static IQueryable<DocumentRow> AllDocuments(PoliValkoDbContext db) =>
@@ -127,9 +134,14 @@ public static partial class AccountingRegisters
         return Results.Ok(new RegisterPage<T>(items, total));
     }
 
-    private static async Task<IResult> Card(Guid id, PoliValkoDbContext db, CancellationToken ct)
+    private static async Task<IResult> Card(Guid id, PoliValkoDbContext db, HttpContext http, CancellationToken ct)
     {
-        var doc = await AllDocuments(db).SingleOrDefaultAsync(x => x.Id == id, ct);
+        var admin = await http.IsStaffAdminAsync(ct);
+        var visible = AllDocuments(db);
+        if (!admin)
+            visible = visible.Where(x => x.EntityType == "invoice" || x.EntityType == "customerReturn" ||
+                x.EntityType == "supplierReturn" || x.EntityType == "stockOperation" || x.EntityType == "order" || x.EntityType == "receipt");
+        var doc = await visible.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (doc == null) return Results.NotFound();
         var barcodeAttrNames = SearchBarcodeParser.BarcodeAttributeNames;
         var unitAttrNames = AccountingSearch.UnitAttributeNames;
@@ -146,7 +158,7 @@ public static partial class AccountingRegisters
             LEFT JOIN catalog.product_prices pp ON pp.product_id=l.catalog_id
             WHERE l.document_id={id} ORDER BY l.position
             """).ToListAsync(ct);
-        var documents = AllDocuments(db).Where(x => x.SourceAccount == doc.SourceAccount);
+        var documents = visible.Where(x => x.SourceAccount == doc.SourceAccount);
         List<DocumentRow> parents = [];
         if (doc.ParentRef is { } parent && doc.ParentKind != null)
         {

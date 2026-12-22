@@ -5,6 +5,7 @@ using PoliValko.Catalog.Configuration;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Persistence;
+using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Storefront;
 using PoliValko.Infrastructure.Sync;
@@ -18,6 +19,7 @@ internal sealed partial class CatalogImporter(
     IRichTextSanitizer sanitizer,
     IStorefrontCache storefront,
     TimeProvider time,
+    IAuditLog audit,
     ICatalogReservations reservations) : ICatalogImporter
 {
     private const int BatchSize = 500;
@@ -131,11 +133,13 @@ internal sealed partial class CatalogImporter(
 
             if (++pending >= BatchSize)
             {
+                ProductFieldWriter.AuditPrices(db, audit, "catalog.price_imported");
                 await db.SaveChangesAsync(ct);
                 pending = 0;
             }
         }
 
+        ProductFieldWriter.AuditPrices(db, audit, "catalog.price_imported");
         await db.SaveChangesAsync(ct);
         if (created + updated > 0)
         {
@@ -217,6 +221,7 @@ internal sealed partial class CatalogImporter(
             }
         }
 
+        ProductFieldWriter.AuditPrices(db, audit, "catalog.price_imported");
         await db.SaveChangesAsync(ct);
         if (transaction is not null)
         {

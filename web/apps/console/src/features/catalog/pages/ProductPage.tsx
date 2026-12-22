@@ -1,5 +1,5 @@
 import { Alert, Button, Group } from '@mantine/core'
-import { IconArchive, IconCheck, IconCircleCheck, IconDeviceFloppy, IconEditOff, IconLock, IconPackage } from '@tabler/icons-react'
+import { IconHistory, IconArchive, IconCheck, IconCircleCheck, IconDeviceFloppy, IconEditOff, IconLock, IconPackage } from '@tabler/icons-react'
 import { formatDateTime } from '@polivalko/shared/lib/format'
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -115,6 +115,13 @@ export function ProductPage() {
         onExitTransitionEnd={onExitTransitionEnd}
         footer={data && (
           <Group gap="xs" w="100%" justify="space-between">
+            {can(PermissionKeys.Catalog.ViewHistory) && can(PermissionKeys.Accounting.View) && (
+              <Button variant="default" disabled={dirty || busy} leftSection={<IconHistory size={16} />}
+                onClick={() => navigate('/warehouse/product-history?' + new URLSearchParams({ account: 'polivalko-native', productRef: data.id }),
+                  { state: { backTo: location.pathname + location.search, backLabel: 'Картка товару' } })}>
+                Історія
+              </Button>
+            )}
             <Can permission={PermissionKeys.Catalog.EditProducts}>
               <Button variant="subtle" color="gray" disabled={dirty || busy} onClick={() => setConfirmArchive(true)} leftSection={<IconArchive size={16} />}>
                 {data.isArchived ? 'Відновити з архіву' : 'До архіву'}
@@ -205,7 +212,7 @@ export function ProductPage() {
           <ProductEditorNavkolo
             key={data.id}
             product={data}
-            canUpdatePrice={!data.isArchived && can(PermissionKeys.Catalog.RunImport)}
+            canUpdatePrice={!data.isArchived && (can(PermissionKeys.Catalog.AdjustPrices) || can(PermissionKeys.Catalog.RunImport))}
             priceLoading={product.isFetching || busy}
             onReload={product.reload}
             onPriceSaved={product.setData}

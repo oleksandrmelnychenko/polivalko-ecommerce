@@ -21,7 +21,8 @@ public sealed record BalanceRow(long Position, bool Footer, string? PartnerTitle
 public sealed record AgreementRow(string? Id, string? Title, string? Currency);
 public sealed record PartnerCard(PartnerRow Partner, List<AgreementRow> Agreements, List<PartnerRow> Merged, List<PartnerRow> DistinctFrom, bool Archived = false);
 public sealed record ProductMovement(Guid DocumentId, int Position, DateOnly? Day, string? Number, string? EntityType,
-    string? Kind,string? Status,string? Title,string? Sku,string? Store,string? Quantity,string? Price,string? Total,string? Currency);
+    string? Kind,string? Status,string? Title,string? Sku,string? Store,string? Quantity,string? Price,string? Total,string? Currency,
+    string? Author = null, string? CreatedBy = null);
 public sealed record PartnerReconciliationRow(DateOnly Day, string Title, string Debit, string Credit);
 public sealed record PartnerReconciliationSection(Guid? OrgId, string Organization, string Currency,
     string OpeningBalance, string TotalDebit, string TotalCredit, string ClosingBalance, List<PartnerReconciliationRow> Rows);

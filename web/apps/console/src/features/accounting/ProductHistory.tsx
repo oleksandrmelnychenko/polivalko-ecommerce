@@ -1,6 +1,9 @@
+import { formatDateTime } from '@polivalko/shared/lib/format'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { ProductCode } from '@/shared/ui/ProductCode'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
-import { ActionIcon, Button, CloseButton, Group, Loader, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, CloseButton, Group, Loader, SegmentedControl, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { IconArrowLeft, IconArrowsSort, IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { useCallback, useMemo } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -59,6 +62,10 @@ export function buildProductHistoryQueryParams(params: URLSearchParams): URLSear
 
 export function ProductHistory() {
   const [params, setParams] = useSearchParams()
+  const { can } = usePermissions()
+  const trade = can(PermissionKeys.Accounting.Trade)
+  const changesTab = params.get('tab') === 'changes'
+  const catalogId = params.get('productRef')?.match(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)?.[0]
   const location = useLocation()
   const navigate = useNavigate()
   const { openDocument } = useRowNavigate()
@@ -93,7 +100,7 @@ export function ProductHistory() {
 
   const data = useRegister<Page<components['schemas']['ProductMovement']>>(
     'product-history?' + apiParams,
-    hasTarget,
+    hasTarget && !(changesTab && catalogId),
   )
 
   const searchProducts = useCallback(async (q: string, signal: AbortSignal) => {
@@ -104,7 +111,7 @@ export function ProductHistory() {
     search: searchProducts,
     minLength: 2,
     debounceMs: 250,
-    enabled: !hasTarget,
+    enabled: trade && !hasTarget,
   })
   const pickerOptions = useMemo(
     () =>
@@ -192,6 +199,17 @@ export function ProductHistory() {
       }
     />
   )
+  const tabs = catalogId && (
+    <SegmentedControl size="sm" w="fit-content" aria-label="Вид історії" value={changesTab ? 'changes' : 'moves'}
+      data={[{ value: 'moves', label: 'Рух товару' }, { value: 'changes', label: 'Ціни та зміни' }]}
+      onChange={v => updateParams({ tab: v === 'changes' ? 'changes' : null })} />
+  )
+  if (changesTab && catalogId)
+    return <Stack gap="sm" className="ledger-workspace">{header}{tabs}
+      <ProductChanges id={catalogId} from={dateRange.from} to={dateRange.to} page={page} changeDate={changeDate}
+        changePage={p => updateParams({ page: String(p) }, false)} />
+    </Stack>
+  if (!hasTarget && !trade) return <Button component={Link} to="/catalog/products">Оберіть товар у каталозі</Button>
   if (!hasTarget) {
     return (
       <Stack gap="sm" className="ledger-workspace">
@@ -245,6 +263,7 @@ export function ProductHistory() {
     return (
       <>
         {header}
+        {tabs}
         <PageState kind={data.status === 'ready' ? 'empty' : data.status} onRetry={data.reload} />
       </>
     )
@@ -264,6 +283,7 @@ export function ProductHistory() {
   return (
     <Stack gap="sm" className="ledger-workspace">
       {header}
+      {tabs}
       <section className="ledger-card product-history-card">
         <header className="ledger-card-head">
           <Title order={2}>{result.items[0]?.title || 'Історія товару'}</Title>
@@ -352,26 +372,29 @@ export function ProductHistory() {
         </FilterBar>
         {items.length ? (
           <>
-            <Grid columns={['Дата', 'Документ', 'Сума', 'Кількість', 'Ціна', 'Статус', 'Товар у документі', 'Склад']}>
+            <Grid columns={['Дата', 'Документ', 'Сума', 'Кількість', 'Ціна', 'Статус', 'Автор', 'Товар у документі', 'Склад']}>
               {items.map((r) => (
                 <Table.Tr
                   key={r.documentId + ':' + r.position}
-                  className="app-row-clickable"
+                  className={trade ? "app-row-clickable" : undefined}
                   onClick={(e) => {
-                    if (isInteractiveClick(e)) return
+                    if (!trade || isInteractiveClick(e)) return
                     openDocument(r.documentId)
                   }}
                 >
                   <Table.Td className="ledger-number">{r.day || '—'}</Table.Td>
                   <Table.Td>
-                    <DocumentLink id={r.documentId}>
-                      {kindName(r)} № {r.number || '—'}
-                    </DocumentLink>
+                    {trade ? <DocumentLink id={r.documentId}>{kindName(r)} № {r.number || '—'}</DocumentLink>
+                      : <span>{kindName(r)} № {r.number || '—'}</span>}
                   </Table.Td>
                   <Table.Td className="register-money">{money(r.total, r.currency)}</Table.Td>
                   <Table.Td className="ledger-number" style={{ textAlign: 'right' }}>{r.quantity ?? '—'}</Table.Td>
                   <Table.Td className="ledger-number" style={{ textAlign: 'right' }}>{money(r.price)}</Table.Td>
                   <Table.Td>{statusNames[r.status ?? ''] ?? r.status ?? '—'}</Table.Td>
+                  <Table.Td>
+                    {r.author || r.createdBy || 'Не вказано'}
+                    {r.createdBy && r.author && r.createdBy !== r.author && <Text size="xs" c="dimmed">Створив(ла) {r.createdBy}</Text>}
+                  </Table.Td>
                   <Table.Td>
                     <ProductCode id={productRef} code={account === 'polivalko-native' ? null : productRef} />{r.title} {r.sku}
                   </Table.Td>
@@ -387,4 +410,54 @@ export function ProductHistory() {
       </section>
     </Stack>
   )
+}
+
+const changeNames: Record<string, string> = {
+  'catalog.upstream_price_adjusted': 'Коригування ціни',
+  'catalog.upstream_stock_adjusted': 'Коригування залишку',
+  'catalog.price_imported': 'Імпорт ціни',
+  'catalog.price_discounted': 'Застосовано знижку',
+  'catalog.price_restored': 'Знижку скасовано',
+  'catalog.price_expired': 'Акція завершилася',
+  'catalog.product_created': 'Товар створено',
+  'catalog.product_archived': 'Перенесено до архіву',
+  'catalog.product_restored': 'Відновлено з архіву',
+  'catalog.product_updated': 'Картку відредаговано',
+}
+
+function ProductChanges({ id, from, to, page, changeDate, changePage }: {
+  id: string; from: string; to: string; page: number
+  changeDate: (field: 'from' | 'to', value: string) => void
+  changePage: (page: number) => void
+}) {
+  const params = new URLSearchParams({ page: String(page) })
+  if (from) params.set('from', from)
+  if (to) params.set('to', to)
+  const query = useRegister<Page<components['schemas']['ProductChange']>>('product-changes/' + id + '?' + params)
+  return <section className="ledger-card product-history-card">
+    <Stack gap="sm">
+      <Group align="end" gap="xs">
+        <ProductCode id={id} />
+        <AppDateInput label="З дати" value={from} max={to || undefined} onChange={v => changeDate('from', v)} />
+        <AppDateInput label="До дати" value={to} min={from || undefined} onChange={v => changeDate('to', v)} />
+        <Paginator page={page} pageSize={50} totalPages={Math.max(1, Math.ceil((query.data?.total ?? 0) / 50))}
+          onPageChange={changePage} onRefresh={query.reload} isLoading={query.isFetching} />
+      </Group>
+      {!query.data ? <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
+        : !query.data.items.length ? <PageState kind="empty" title="За цей період немає записів про зміни" />
+        : <Grid columns={['Дата й час', 'Подія', 'Було', 'Стало', 'Автор']}>
+          {query.data.items.map((r, i) => {
+            const amount = (value?: string | null) => value == null ? '—' :
+              r.action === 'catalog.upstream_stock_adjusted' ? value : money(value)
+            return <Table.Tr key={r.at + ':' + i}>
+              <Table.Td>{formatDateTime(r.at)}</Table.Td>
+              <Table.Td>{changeNames[r.action] ?? r.action}</Table.Td>
+              <Table.Td>{amount(r.before)}{r.previousCompareAt && <Text size="xs" c="dimmed">До знижки {money(r.previousCompareAt)}</Text>}</Table.Td>
+              <Table.Td>{amount(r.after)}{r.compareAt && <Text size="xs" c="dimmed">До знижки {money(r.compareAt)}</Text>}</Table.Td>
+              <Table.Td>{r.actor || 'Не вказано'}</Table.Td>
+            </Table.Tr>
+          })}
+        </Grid>}
+    </Stack>
+  </section>
 }
