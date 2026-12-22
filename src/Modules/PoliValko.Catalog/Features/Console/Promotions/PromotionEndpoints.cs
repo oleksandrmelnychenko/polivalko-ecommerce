@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Storefront;
+using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
@@ -110,7 +111,7 @@ internal static class PromotionEndpoints
         var today = KyivTime.Today(time);
 
         var baseQuery = PromotionsSettingsStore.ApplySaleFilter(
-            db.Set<Product>().AsNoTracking().Where(p => !p.IsArchived),
+            await CatalogVisibility.ProductsAsync(db, ct),
             scope);
 
         var catCountsRaw = await baseQuery

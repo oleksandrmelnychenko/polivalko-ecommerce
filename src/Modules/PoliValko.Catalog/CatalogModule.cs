@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PoliValko.Catalog.Configuration;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Features.Console;
+using PoliValko.Catalog.Features.Console.Promotions;
 using PoliValko.Catalog.Features.Favorites;
 using PoliValko.Catalog.Features.Import;
 using PoliValko.Catalog.Features.Pricing;
@@ -30,6 +31,7 @@ public static class CatalogModule
             .AddSingleton<SeasonalMerchandising>()
             .AddSingleton<CatalogSearchIndex>()
             .AddModelConfigurator<CatalogModelConfigurator>()
+            .AddScoped<BulkDiscountExpiry>()
             .AddScoped<ICatalogPricing, CatalogPricing>()
             .AddScoped<ICatalogReservations, CatalogReservations>()
             .AddScoped<ICatalogWarehouseSource, CatalogWarehouseSource>()
@@ -49,7 +51,7 @@ public static class CatalogModule
         services.AddHostedService<StorefrontSearchWarmup>().AddHostedService<StorefrontSearchRefresh>();
 
     public static IServiceCollection AddCatalogJobs(this IServiceCollection services) =>
-        services.AddHostedService<SupplierOfferFreshnessJob>();
+        services.AddHostedService<SupplierOfferFreshnessJob>().AddHostedService<BulkDiscountExpiryJob>();
 
     public static RouteGroupBuilder MapConsoleCatalogEndpoints(this RouteGroupBuilder console) =>
         ConsoleCatalogEndpoints.Map(console);

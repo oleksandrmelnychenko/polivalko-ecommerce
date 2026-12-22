@@ -107,7 +107,7 @@ export function PromotionsPage() {
   const [rulesModalOpen, setRulesModalOpen] = useState(false)
   const [discountModalOpen, setDiscountModalOpen] = useState(false)
   const [discountTargetSelectedOnly, setDiscountTargetSelectedOnly] = useState(false)
-  const [revertModalOpen, setRevertModalOpen] = useState(false)
+  const [revertScope, setRevertScope] = useState<'selected' | 'groups' | 'all' | null>(null)
   const [reverting, setReverting] = useState(false)
 
   useEffect(() => {
@@ -158,6 +158,13 @@ export function PromotionsPage() {
     setDirty(true)
   }
 
+  function closeRules() {
+    if (saving) return
+    setDraft(overview?.settings ?? null)
+    setDirty(false)
+    setRulesModalOpen(false)
+  }
+
   async function handleSaveRules() {
     if (!draft) return
     setSaving(true)
@@ -176,24 +183,26 @@ export function PromotionsPage() {
     }
   }
 
-  async function handleRevert(allDiscounted: boolean) {
-    if (!draft) return
+  const rules = overview?.settings
+  const hasGroups = rules && rules.mode !== 'auto_only' && (rules.categories.length > 0 || rules.productIds.length > 0)
+
+  async function handleRevert() {
+    if (!rules || !revertScope || reverting) return
+    const request = revertScope === 'selected'
+      ? { productIds: Array.from(selectedIds) }
+      : revertScope === 'groups'
+        ? { categories: rules.categories, productIds: rules.productIds, excludedProductIds: rules.excludedProductIds }
+        : { allDiscounted: true }
     setReverting(true)
     try {
-      const res = await withCsrf((headers) =>
-        revertBulkDiscount(headers, {
-          categories: allDiscounted ? undefined : draft.categories,
-          productIds: allDiscounted ? undefined : draft.productIds,
-          excludedProductIds: allDiscounted ? undefined : draft.excludedProductIds,
-          allDiscounted,
-        }),
-      )
+      const res = await withCsrf((headers) => revertBulkDiscount(headers, request))
       if (res.error || !res.data) {
         notifyError(problemMessage(res.error, 'Не вдалося скасувати знижки'))
         return
       }
       notifySuccess(`Скасовано знижки для ${res.data.reverted} товарів`)
-      setRevertModalOpen(false)
+      setRevertScope(null)
+      setSelectedIds(new Set())
       await loadOverview()
     } finally {
       setReverting(false)
@@ -225,28 +234,6 @@ export function PromotionsPage() {
     })
   }
 
-  async function handleRevertSelected() {
-    if (selectedIds.size === 0) return
-    setReverting(true)
-    try {
-      const res = await withCsrf((headers) =>
-        revertBulkDiscount(headers, {
-          productIds: Array.from(selectedIds),
-          allDiscounted: false,
-        }),
-      )
-      if (res.error || !res.data) {
-        notifyError(problemMessage(res.error, 'Не вдалося скасувати знижки'))
-        return
-      }
-      notifySuccess(`Скасовано знижки для ${res.data.reverted} вибраних товарів`)
-      setSelectedIds(new Set())
-      await loadOverview()
-    } finally {
-      setReverting(false)
-    }
-  }
-
   function excludeSelectedFromPromotions() {
     if (!draft || selectedIds.size === 0) return
     const idsToExclude = Array.from(selectedIds)
@@ -269,6 +256,7 @@ export function PromotionsPage() {
       excludedProductIds: Array.from(new Set([...p.excludedProductIds, ...idsToExclude])),
     }))
     setSelectedIds(new Set())
+    setRulesModalOpen(true)
   }
 
   const totalPages = overview ? Math.max(1, Math.ceil(overview.totalItems / overview.pageSize)) : 1
@@ -286,14 +274,15 @@ export function PromotionsPage() {
                 onClick={() => setRulesModalOpen(true)}
               >
                 Налаштувати вибірку
-                {draft && (draft.categories.length > 0 || draft.productIds.length > 0)
-                  ? ` (${draft.categories.length + draft.productIds.length})`
+                {hasGroups
+                  ? ` (${rules.categories.length + rules.productIds.length})`
                   : ''}
               </Button>
             ) : null}
             {canAdjustPrices ? (
               <>
                 <Button
+                  disabled={!rules || loading}
                   leftSection={<IconPercentage size={15} />}
                   onClick={() => {
                     setDiscountTargetSelectedOnly(false)
@@ -305,7 +294,8 @@ export function PromotionsPage() {
                 <Button
                   variant="default"
                   leftSection={<IconRotate2 size={14} />}
-                  onClick={() => setRevertModalOpen(true)}
+                  disabled={!rules || loading}
+                  onClick={() => setRevertScope(hasGroups ? 'groups' : 'all')}
                 >
                   Скасувати знижки
                 </Button>
@@ -408,7 +398,7 @@ export function PromotionsPage() {
                     variant="default"
                     leftSection={<IconRotate2 size={13} />}
                     loading={reverting}
-                    onClick={() => void handleRevertSelected()}
+                    onClick={() => setRevertScope('selected')}
                   >
                     Скасувати знижку
                   </Button>
@@ -543,6 +533,7 @@ export function PromotionsPage() {
                                     ? p.excludedProductIds
                                     : [...p.excludedProductIds, item.id],
                                 }))
+                                setRulesModalOpen(true)
                               }}
                             >
                               <IconEyeOff size={14} />
@@ -579,7 +570,7 @@ export function PromotionsPage() {
       {/* Rules configuration modal */}
       <AppModal
         opened={rulesModalOpen}
-        onClose={() => setRulesModalOpen(false)}
+        onClose={closeRules}
         size="90vw"
         className="promo-wide-modal"
         title={
@@ -741,7 +732,7 @@ export function PromotionsPage() {
             ) : null}
 
             <AppModalFooter>
-              <Button variant="default" size="xs" onClick={() => setRulesModalOpen(false)} disabled={saving}>
+              <Button variant="default" size="xs" onClick={closeRules} disabled={saving}>
                 Закрити
               </Button>
               <Button
@@ -763,9 +754,9 @@ export function PromotionsPage() {
         opened={discountModalOpen}
         onClose={() => setDiscountModalOpen(false)}
         categories={categories}
-        initialCategories={discountTargetSelectedOnly ? [] : (draft?.categories ?? [])}
-        initialProductIds={discountTargetSelectedOnly ? Array.from(selectedIds) : (draft?.productIds ?? [])}
-        initialExcludedProductIds={discountTargetSelectedOnly ? [] : (draft?.excludedProductIds ?? [])}
+        initialCategories={!discountTargetSelectedOnly && hasGroups ? rules.categories : []}
+        initialProductIds={discountTargetSelectedOnly ? Array.from(selectedIds) : hasGroups ? rules.productIds : []}
+        initialExcludedProductIds={discountTargetSelectedOnly ? [] : (rules?.excludedProductIds ?? [])}
         onApplied={() => {
           setSelectedIds(new Set())
           void loadOverview()
@@ -773,26 +764,46 @@ export function PromotionsPage() {
       />
 
       <AppModal
-        opened={revertModalOpen}
-        onClose={() => setRevertModalOpen(false)}
-        size="sm"
+        opened={revertScope !== null}
+        onClose={() => { if (!reverting) setRevertScope(null) }}
+        size="md"
         title="Скасувати акційні знижки"
       >
         <Stack gap="sm">
+          {revertScope === 'selected' ? (
+            <Text size="sm">Вибрано товарів на всіх сторінках — {selectedIds.size}.</Text>
+          ) : hasGroups ? (
+            <SegmentedControl
+              size="xs"
+              disabled={reverting}
+              value={revertScope ?? 'groups'}
+              data={[
+                { value: 'groups', label: 'За збереженими правилами' },
+                { value: 'all', label: 'Увесь каталог' },
+              ]}
+              onChange={(value) => setRevertScope(value === 'groups' ? 'groups' : 'all')}
+            />
+          ) : null}
           <Text size="sm">
-            Повернемо поточну ціну до значення «Стара ціна» (перекресленої) та приберемо позначку акції.
+            Для товарів із чинною знижкою повернемо перекреслену ціну та приберемо позначку акції.
           </Text>
+          {revertScope === 'all' ? (
+            <Alert color="red" variant="light">
+              Зміняться ціни в усьому каталозі, включно з прихованими товарами й товарами поза розділом «Акції».
+              Фільтри таблиці не діють.
+            </Alert>
+          ) : revertScope === 'groups' && rules ? (
+            <Text size="sm">
+              Групи та підгрупи — {rules.categories.length}, окремі товари — {rules.productIds.length}.
+              Винятки збережуть свої ціни.
+            </Text>
+          ) : null}
           <AppModalFooter>
-            <Button variant="default" size="xs" onClick={() => setRevertModalOpen(false)} disabled={reverting}>
-              Скасувати
+            <Button variant="default" size="xs" onClick={() => setRevertScope(null)} disabled={reverting}>
+              Закрити
             </Button>
-            {draft && (draft.categories.length > 0 || draft.productIds.length > 0) ? (
-              <Button size="xs" variant="light" color="orange" loading={reverting} onClick={() => void handleRevert(false)}>
-                Лише вибрані групи/товари
-              </Button>
-            ) : null}
-            <Button size="xs" color="red" loading={reverting} onClick={() => void handleRevert(true)}>
-              Усі акційні товари
+            <Button size="xs" color="red" loading={reverting} onClick={() => void handleRevert()}>
+              {revertScope === 'all' ? 'Повернути ціни в усьому каталозі' : 'Підтвердити скасування'}
             </Button>
           </AppModalFooter>
         </Stack>

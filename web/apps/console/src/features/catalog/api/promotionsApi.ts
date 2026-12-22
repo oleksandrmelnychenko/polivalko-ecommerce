@@ -78,11 +78,12 @@ export type BulkDiscountRequest = {
   floorMode?: 'none' | 'markup' | 'margin'
   floorPercent?: number | null
   floorAction?: 'clamp' | 'skip'
-  missingCostAction?: 'skip' | 'apply'
+  missingCostAction?: 'skip'
   rounding?: 'none' | 'int' | '5' | '10' | '9'
   saleUntil?: string | null
   onlyVisible?: boolean
   onlyInStock?: boolean
+  /** Exact selected preview prices for server-side confirmation on apply. */
   customPrices?: Record<string, number>
 }
 

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Import;
+using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
@@ -67,15 +68,13 @@ public sealed record BulkDiscountRevertResult(int Reverted);
 
 internal static class BulkDiscountService
 {
-    private const int PreviewItemCap = 400;
-
     public static async Task<Results<Ok<BulkDiscountPreviewDto>, ValidationProblem>> PreviewAsync(
         BulkDiscountRequest request,
         PoliValkoDbContext db,
         TimeProvider time,
         CancellationToken ct)
     {
-        var validation = ValidateRequest(request);
+        var validation = ValidateRequest(request, time);
         if (validation is not null) return validation;
 
         var evaluated = await EvaluateTargetsAsync(request, db, time, ct);
@@ -99,9 +98,7 @@ internal static class BulkDiscountService
             .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
-        var truncated = ordered.Count > PreviewItemCap;
         var items = ordered
-            .Take(PreviewItemCap)
             .Select(x => new BulkDiscountPreviewItemDto(
                 x.ProductId,
                 x.Sku,
@@ -128,7 +125,7 @@ internal static class BulkDiscountService
             skipZero,
             skipUnchanged,
             full + clamped,
-            truncated,
+            false,
             items));
     }
 
@@ -136,39 +133,47 @@ internal static class BulkDiscountService
         BulkDiscountRequest request,
         PoliValkoDbContext db,
         ICatalogReservations reservations,
+        BulkDiscountExpiry expiry,
         IAuditLog audit,
         IOutbox outbox,
         TimeProvider time,
         CancellationToken ct)
     {
-        var validation = ValidateRequest(request);
+        var validation = ValidateRequest(request, time);
         if (validation is not null) return validation;
 
+        var ids = request.CustomPrices?.Keys.Order().ToArray() ?? [];
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await BulkDiscountExpiry.LockProductsAsync(db, reservations, ids, ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM accounting.product_last_costs WHERE product_id = ANY({ids}) ORDER BY product_id FOR SHARE", ct);
         var evaluated = await EvaluateTargetsAsync(request, db, time, ct);
         var actionable = evaluated.Where(x => x.Status is "apply" or "clamped").ToList();
         var skipped = evaluated.Count - actionable.Count;
+
+        // The legacy customPrices field is confirmation of the preview, never an override.
+        var confirmed = request.CustomPrices;
+        if (confirmed is null || confirmed.Count != actionable.Count ||
+            actionable.Any(x => !confirmed.TryGetValue(x.ProductId, out var price) || price != x.ProposedPrice))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["preview"] = ["Склад вибірки або ціни змінилися. Перерахуйте знижки та перевірте суми."],
+            });
+        }
 
         if (actionable.Count == 0)
         {
             return TypedResults.Ok(new BulkDiscountApplyResult(0, 0, skipped));
         }
 
-        var ids = actionable.Select(x => x.ProductId).Distinct().ToArray();
         var byId = actionable.ToDictionary(x => x.ProductId);
-
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.inventory-sync"}, 0))", ct);
-        await reservations.LockAsync(ids, ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.products WHERE id = ANY({ids}) ORDER BY id FOR UPDATE", ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.product_prices WHERE product_id = ANY({ids}) ORDER BY product_id FOR UPDATE", ct);
-
         var products = await db.Set<Product>()
             .Include(p => p.Price)
             .Where(p => ids.Contains(p.Id) && !p.IsArchived)
             .ToListAsync(ct);
 
         var now = time.GetUtcNow();
-        var updated = 0;
+        var changedPrices = new List<ProductPrice>();
         var clampedCount = 0;
         foreach (var product in products)
         {
@@ -179,11 +184,12 @@ internal static class BulkDiscountService
             if (changed || endChanged)
             {
                 product.Price.UpdatedAt = now;
-                updated++;
+                changedPrices.Add(product.Price);
                 if (plan.Status == "clamped") clampedCount++;
             }
         }
 
+        var updated = changedPrices.Count;
         if (updated > 0)
         {
             audit.Record("catalog.bulk_discount_applied", "Product", null, new
@@ -199,6 +205,7 @@ internal static class BulkDiscountService
             });
             outbox.Enqueue(new StockAvailabilityChanged());
             await db.SaveChangesAsync(ct);
+            await expiry.RecordAsync(changedPrices, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -209,6 +216,7 @@ internal static class BulkDiscountService
         BulkDiscountRevertRequest request,
         PoliValkoDbContext db,
         ICatalogReservations reservations,
+        BulkDiscountExpiry expiry,
         IAuditLog audit,
         IOutbox outbox,
         TimeProvider time,
@@ -230,55 +238,53 @@ internal static class BulkDiscountService
 
         var query = db.Set<Product>()
             .AsNoTracking()
-            .Where(p => !p.IsArchived && p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount);
+            .Where(p => !p.IsArchived && !exclIds.Contains(p.Id))
+            .Where(PromotionsSettingsStore.HasActiveDiscount());
 
         if (!request.AllDiscounted)
         {
-            query = query.Where(p =>
-                (expandedCatIds.Contains(p.CategoryId) || prodIds.Contains(p.Id))
-                && !exclIds.Contains(p.Id));
+            query = query.Where(p => expandedCatIds.Contains(p.CategoryId) || prodIds.Contains(p.Id));
         }
 
-        var ids = await query.Select(p => p.Id).ToArrayAsync(ct);
+        var expected = await query.Select(p => new { p.Id, p.Price.UpdatedAt })
+            .ToDictionaryAsync(p => p.Id, p => p.UpdatedAt, ct);
+        var ids = expected.Keys.ToArray();
         if (ids.Length == 0)
         {
             return TypedResults.Ok(new BulkDiscountRevertResult(0));
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.inventory-sync"}, 0))", ct);
-        await reservations.LockAsync(ids, ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.products WHERE id = ANY({ids}) ORDER BY id FOR UPDATE", ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.product_prices WHERE product_id = ANY({ids}) ORDER BY product_id FOR UPDATE", ct);
+        await BulkDiscountExpiry.LockProductsAsync(db, reservations, ids, ct);
 
-        var products = await db.Set<Product>()
-            .Include(p => p.Price)
-            .Where(p => ids.Contains(p.Id) && !p.IsArchived)
-            .ToListAsync(ct);
+        var products = await query.AsTracking().Include(p => p.Price)
+            .Where(p => ids.Contains(p.Id)).ToListAsync(ct);
 
         var now = time.GetUtcNow();
-        var reverted = 0;
+        var changedPrices = new List<ProductPrice>();
         foreach (var product in products)
         {
-            if (product.Price?.OldAmount is not { } oldAmount || oldAmount <= product.Price.Amount) continue;
+            if (product.Price?.OldAmount is not { } oldAmount || product.Price.UpdatedAt != expected[product.Id]) continue;
             ProductFieldWriter.SetPrice(product, oldAmount, null, now);
             product.Price.SaleUntil = null;
             product.Price.UpdatedAt = now;
-            reverted++;
+            changedPrices.Add(product.Price);
         }
 
+        var reverted = changedPrices.Count;
         if (reverted > 0)
         {
             audit.Record("catalog.bulk_discount_reverted", "Product", null, new { reverted, allDiscounted = request.AllDiscounted });
             outbox.Enqueue(new StockAvailabilityChanged());
             await db.SaveChangesAsync(ct);
+            await expiry.RecordAsync(changedPrices, ct);
         }
 
         await transaction.CommitAsync(ct);
         return TypedResults.Ok(new BulkDiscountRevertResult(reverted));
     }
 
-    private static ValidationProblem? ValidateRequest(BulkDiscountRequest request)
+    private static ValidationProblem? ValidateRequest(BulkDiscountRequest request, TimeProvider time)
     {
         var errors = new Dictionary<string, string[]>();
         var hasCategories = (request.Categories ?? []).Any(c => c is not null && c.CategoryId != Guid.Empty);
@@ -288,17 +294,29 @@ internal static class BulkDiscountService
             errors["scope"] = ["Оберіть хоча б одну групу/підгрупу або окремі товари."];
         }
 
-        if (request.DiscountPercent is <= 0m or > 95m)
+        if (request.DiscountPercent is < 0.1m or > 95m)
         {
             errors["discountPercent"] = ["Знижка має бути в межах від 0.1% до 95%."];
         }
 
-        var floorMode = NormalizeFloorMode(request.FloorMode);
-        if (floorMode == "markup" && request.FloorPercent is < 0m or > 1000m)
+        if (request.SaleUntil < KyivTime.Today(time))
+        {
+            errors["saleUntil"] = ["Дата завершення акції не може бути в минулому."];
+        }
+        if (request.FloorMode is not ("markup" or "margin" or "none")
+            || request.FloorAction is not ("skip" or "clamp")
+            || request.BaseMode is not ("compare_or_current" or "current")
+            || request.Rounding is not ("none" or "int" or "5" or "10" or "9"))
+        {
+            errors["options"] = ["Перевірте базу, поріг та округлення знижки."];
+        }
+
+        var floorMode = request.FloorMode;
+        if (floorMode == "markup" && request.FloorPercent is null or < 0m or > 1000m)
         {
             errors["floorPercent"] = ["Мінімальна націнка має бути від 0% до 1000%."];
         }
-        else if (floorMode == "margin" && request.FloorPercent is < 0m or >= 99m)
+        else if (floorMode == "margin" && request.FloorPercent is null or < 0m or > 98.9m)
         {
             errors["floorPercent"] = ["Мінімальна маржа має бути від 0% до 98.9%."];
         }
@@ -316,16 +334,11 @@ internal static class BulkDiscountService
         var prodIds = (request.ProductIds ?? []).Where(id => id != Guid.Empty).Distinct().ToArray();
         var exclIds = (request.ExcludedProductIds ?? []).Where(id => id != Guid.Empty).Distinct().ToArray();
 
-        var query = db.Set<Product>()
-            .AsNoTracking()
-            .Where(p => !p.IsArchived)
-            .Where(p => (expandedCatIds.Contains(p.CategoryId) || prodIds.Contains(p.Id))
-                && !exclIds.Contains(p.Id));
-
-        if (request.OnlyVisible)
-        {
-            query = query.Where(p => p.IsVisible);
-        }
+        var products = request.OnlyVisible
+            ? await CatalogVisibility.ProductsAsync(db, ct)
+            : db.Set<Product>().AsNoTracking().Where(p => !p.IsArchived);
+        var query = products.Where(p => (expandedCatIds.Contains(p.CategoryId) || prodIds.Contains(p.Id))
+            && !exclIds.Contains(p.Id));
 
         if (request.OnlyInStock)
         {
@@ -354,12 +367,9 @@ internal static class BulkDiscountService
             .ToDictionaryAsync(c => c.ProductId, c => c.Price, ct);
 
         var today = KyivTime.Today(time);
-        var baseMode = (request.BaseMode ?? "compare_or_current").Trim().ToLowerInvariant();
-        var floorMode = NormalizeFloorMode(request.FloorMode);
+        var floorMode = request.FloorMode;
         var floorPct = request.FloorPercent ?? 25m;
-        var floorAction = (request.FloorAction ?? "clamp").Trim().ToLowerInvariant();
-        var missingCostAction = (request.MissingCostAction ?? "skip").Trim().ToLowerInvariant();
-        var rounding = (request.Rounding ?? "int").Trim().ToLowerInvariant();
+        var rounding = request.Rounding!;
 
         var result = new List<EvaluatedItem>(rows.Count);
         foreach (var row in rows)
@@ -371,11 +381,11 @@ internal static class BulkDiscountService
             var activeOld = row.OldAmount is { } oa && oa > row.Amount && (row.SaleUntil is null || row.SaleUntil >= today)
                 ? oa
                 : (decimal?)null;
-            var basePrice = baseMode == "compare_or_current" && activeOld is { } existingBase
+            var basePrice = request.BaseMode == "compare_or_current" && activeOld is { } existingBase
                 ? existingBase
                 : row.Amount;
 
-            if (basePrice <= 0m)
+            if (row.Amount <= 0m)
             {
                 result.Add(new EvaluatedItem(
                     row.Id, row.Sku, row.Name, categoryName,
@@ -385,103 +395,71 @@ internal static class BulkDiscountService
                 continue;
             }
 
-            // Optional manual override from preview
-            if (request.CustomPrices is not null && request.CustomPrices.TryGetValue(row.Id, out var customPrice) && customPrice > 0m && customPrice < basePrice)
-            {
-                var roundedCustom = decimal.Round(customPrice, 2, MidpointRounding.AwayFromZero);
-                var effDisc = decimal.Round((basePrice - roundedCustom) / basePrice * 100m, 1);
-                result.Add(new EvaluatedItem(
-                    row.Id, row.Sku, row.Name, categoryName,
-                    row.Amount, activeOld, cost, roundedCustom, basePrice,
-                    effDisc, ComputeMarkup(roundedCustom, cost), ComputeMargin(roundedCustom, cost),
-                    "apply", null));
-                continue;
-            }
-
             var rawDiscounted = basePrice * (1m - request.DiscountPercent / 100m);
             var targetPrice = RoundPrice(rawDiscounted, rounding, roundUp: false);
 
+            string? warning = null;
+            var status = "apply";
             if (floorMode != "none")
             {
                 if (cost is null)
                 {
-                    if (missingCostAction == "skip")
-                    {
-                        result.Add(new EvaluatedItem(
-                            row.Id, row.Sku, row.Name, categoryName,
-                            row.Amount, activeOld, null, row.Amount, activeOld,
-                            null, null, null,
-                            "skipped_no_cost", "Немає закупівельної ціни — пропущено для захисту маржі"));
-                        continue;
-                    }
+                    result.Add(new EvaluatedItem(
+                        row.Id, row.Sku, row.Name, categoryName,
+                        row.Amount, activeOld, null, row.Amount, activeOld,
+                        null, null, null, "skipped_no_cost", "Немає закупівельної ціни — пропущено"));
+                    continue;
                 }
-                else
+
+                var minAllowedRaw = floorMode == "margin"
+                    ? cost.Value / (1m - floorPct / 100m)
+                    : cost.Value * (1m + floorPct / 100m);
+                var minAllowed = RoundPrice(minAllowedRaw, rounding, roundUp: true);
+                if (targetPrice < minAllowed)
                 {
-                    var minAllowedRaw = floorMode == "margin"
-                        ? cost.Value / (1m - floorPct / 100m)
-                        : cost.Value * (1m + floorPct / 100m);
-                    var minAllowed = RoundPrice(minAllowedRaw, rounding, roundUp: true);
                     var floorLabel = floorMode == "margin" ? $"маржі ≥ {floorPct:0.#}%" : $"націнки ≥ {floorPct:0.#}%";
-
-                    if (targetPrice < minAllowed)
+                    if (request.FloorAction == "skip" || minAllowed >= basePrice || minAllowed > row.Amount)
                     {
-                        if (floorAction == "skip" || minAllowed >= basePrice)
-                        {
-                            var reason = minAllowed >= basePrice
-                                ? $"Поточна ціна вже на рівні або нижче порогу {floorLabel} (мін. {minAllowed:0.##} ₴ при закупці {cost.Value:0.##} ₴)"
-                                : $"Повна знижка -{request.DiscountPercent:0.#}% ({targetPrice:0.##} ₴) пробиває поріг {floorLabel} (мін. {minAllowed:0.##} ₴) — пропущено";
-                            result.Add(new EvaluatedItem(
-                                row.Id, row.Sku, row.Name, categoryName,
-                                row.Amount, activeOld, cost, row.Amount, activeOld,
-                                null, ComputeMarkup(row.Amount, cost), ComputeMargin(row.Amount, cost),
-                                "skipped_floor", reason));
-                            continue;
-                        }
-
-                        // Clamp to floor price
-                        var clampedDisc = decimal.Round((basePrice - minAllowed) / basePrice * 100m, 1);
                         result.Add(new EvaluatedItem(
                             row.Id, row.Sku, row.Name, categoryName,
-                            row.Amount, activeOld, cost, minAllowed, basePrice,
-                            clampedDisc, ComputeMarkup(minAllowed, cost), ComputeMargin(minAllowed, cost),
-                            "clamped", $"Знижку обмежено до -{clampedDisc:0.#}% ({minAllowed:0.##} ₴), щоб зберегти поріг {floorLabel}"));
+                            row.Amount, activeOld, cost, row.Amount, activeOld,
+                            null, ComputeMarkup(row.Amount, cost), ComputeMargin(row.Amount, cost),
+                            "skipped_floor", $"Пропущено. Для {floorLabel} потрібна ціна від {minAllowed:0.##} ₴"));
                         continue;
                     }
+
+                    status = "clamped";
+                    targetPrice = minAllowed;
+                    warning = $"Знижку обмежено для збереження {floorLabel}";
                 }
             }
 
-            if (targetPrice >= basePrice || (targetPrice == row.Amount && activeOld == basePrice))
+            var dateOnly = targetPrice == row.Amount && activeOld == basePrice
+                && request.SaleUntil.HasValue && request.SaleUntil != row.SaleUntil;
+            if (targetPrice <= 0m || targetPrice > row.Amount || (targetPrice == row.Amount && !dateOnly))
             {
+                var reason = targetPrice <= 0m ? "Після округлення ціна нульова — пропущено"
+                    : targetPrice > row.Amount ? "Знижка підвищила б поточну ціну — пропущено"
+                    : "Ціна не змінюється";
                 result.Add(new EvaluatedItem(
                     row.Id, row.Sku, row.Name, categoryName,
                     row.Amount, activeOld, cost, row.Amount, activeOld,
-                    activeOld is not null ? decimal.Round((activeOld.Value - row.Amount) / activeOld.Value * 100m, 1) : null,
-                    ComputeMarkup(row.Amount, cost), ComputeMargin(row.Amount, cost),
-                    "skipped_unchanged", "Ціна не змінюється"));
+                    null, ComputeMarkup(row.Amount, cost), ComputeMargin(row.Amount, cost),
+                    targetPrice <= 0m ? "skipped_zero_price" : "skipped_unchanged", reason));
                 continue;
             }
 
+            if (dateOnly) warning = $"Зміниться лише дата завершення на {request.SaleUntil:dd.MM.yyyy}";
             var appliedDisc = decimal.Round((basePrice - targetPrice) / basePrice * 100m, 1);
-            var warning = cost is null && floorMode != "none"
-                ? "Закупівельна ціна відсутня — знижку застосовано без перевірки порогу"
-                : null;
             result.Add(new EvaluatedItem(
                 row.Id, row.Sku, row.Name, categoryName,
                 row.Amount, activeOld, cost, targetPrice, basePrice,
                 appliedDisc, ComputeMarkup(targetPrice, cost), ComputeMargin(targetPrice, cost),
-                "apply", warning));
+                status, warning));
         }
 
         return result;
     }
-
-    private static string NormalizeFloorMode(string? mode) =>
-        mode?.Trim().ToLowerInvariant() switch
-        {
-            "margin" => "margin",
-            "none" => "none",
-            _ => "markup",
-        };
 
     private static decimal RoundPrice(decimal value, string mode, bool roundUp)
     {

@@ -5,6 +5,7 @@ import {
   Checkbox,
   Group,
   NumberInput,
+  Pagination,
   SegmentedControl,
   Select,
   SimpleGrid,
@@ -26,6 +27,7 @@ import {
   applyBulkDiscount,
   previewBulkDiscount,
   type BulkDiscountPreview,
+  type BulkDiscountPreviewItem,
   type BulkDiscountRequest,
   type PromotionCategoryRule,
 } from '../api/promotionsApi'
@@ -40,6 +42,12 @@ type Props = {
   initialProductIds?: string[]
   initialExcludedProductIds?: string[]
   onApplied?: () => void
+}
+
+const PAGE_SIZE = 100
+
+function isEligible(item: BulkDiscountPreviewItem) {
+  return item.status === 'apply' || item.status === 'clamped'
 }
 
 const ROUNDING_OPTIONS = [
@@ -71,7 +79,6 @@ export function BulkDiscountModal({
   const [floorMode, setFloorMode] = useState<'markup' | 'margin' | 'none'>('markup')
   const [floorPercent, setFloorPercent] = useState<number | string>(25)
   const [floorAction, setFloorAction] = useState<'clamp' | 'skip'>('clamp')
-  const [missingCostAction, setMissingCostAction] = useState<'skip' | 'apply'>('skip')
   const [rounding, setRounding] = useState<'none' | 'int' | '5' | '10' | '9'>('int')
   const [saleUntil, setSaleUntil] = useState<string>('')
   const [onlyVisible, setOnlyVisible] = useState(true)
@@ -79,7 +86,7 @@ export function BulkDiscountModal({
 
   const [preview, setPreview] = useState<BulkDiscountPreview | null>(null)
   const [excludedInPreview, setExcludedInPreview] = useState<Set<string>>(new Set())
-  const [customPrices, setCustomPrices] = useState<Record<string, number>>({})
+  const [previewPage, setPreviewPage] = useState(1)
   const [loadingPreview, setLoadingPreview] = useState(false)
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -92,7 +99,7 @@ export function BulkDiscountModal({
       setSelectedCats(initialCategories)
       setPreview(null)
       setExcludedInPreview(new Set())
-      setCustomPrices({})
+      setPreviewPage(1)
       setError(null)
     }
   }
@@ -105,33 +112,41 @@ export function BulkDiscountModal({
   function buildRequest(override?: Partial<BulkDiscountRequest>): BulkDiscountRequest {
     const disc = Number(discountPercent)
     const floor = Number(floorPercent)
-    const mergedExcl = Array.from(new Set([...initialExcludedProductIds, ...Array.from(excludedInPreview)]))
     return {
       categories: selectedCats,
       productIds: initialProductIds,
-      excludedProductIds: mergedExcl,
+      excludedProductIds: initialExcludedProductIds,
       discountPercent: Number.isFinite(disc) ? disc : 0,
       baseMode,
       floorMode,
-      floorPercent: floorMode === 'none' ? null : Number.isFinite(floor) ? floor : 25,
+      floorPercent: floorMode === 'none' ? null : floor,
       floorAction,
-      missingCostAction,
+      missingCostAction: 'skip',
       rounding,
       saleUntil: saleUntil.trim() || null,
       onlyVisible,
       onlyInStock,
-      customPrices: Object.keys(customPrices).length > 0 ? customPrices : undefined,
       ...override,
     }
   }
 
   async function runPreview(override?: Partial<BulkDiscountRequest>) {
+    setPreview(null)
+    setPreviewPage(1)
+    if (floorMode !== 'none' && (String(floorPercent).trim() === '' || !Number.isFinite(Number(floorPercent)))) {
+      setError('Укажіть мінімальну маржу або націнку.')
+      return
+    }
     setLoadingPreview(true)
     setError(null)
     try {
       const res = await withCsrf((headers) => previewBulkDiscount(headers, buildRequest(override)))
       if (res.error || !res.data) {
         setError(problemMessage(res.error, 'Не вдалося розрахувати знижки.'))
+        return
+      }
+      if (res.data.truncated || res.data.items.length !== res.data.totalMatched) {
+        setError('Отримано неповний розрахунок. Звузьте вибірку й повторіть перевірку.')
         return
       }
       setPreview(res.data)
@@ -141,11 +156,17 @@ export function BulkDiscountModal({
   }
 
   async function handleApply() {
+    if (busy || !preview || !selected.length) return
     setApplying(true)
     setError(null)
     try {
-      const res = await withCsrf((headers) => applyBulkDiscount(headers, buildRequest()))
+      const request = buildRequest({
+        excludedProductIds: Array.from(new Set([...initialExcludedProductIds, ...excludedInPreview])),
+        customPrices: Object.fromEntries(selected.map((item) => [item.productId, item.proposedPrice])),
+      })
+      const res = await withCsrf((headers) => applyBulkDiscount(headers, request))
       if (res.error || !res.data) {
+        setPreview(null)
         setError(problemMessage(res.error, 'Не вдалося застосувати знижки.'))
         notifyError('Не вдалося застосувати знижки')
         return
@@ -166,42 +187,15 @@ export function BulkDiscountModal({
   const warningCount = preview
     ? preview.willClampToFloor + preview.willSkipFloor + preview.willSkipNoCost
     : 0
-  const forcedCount = preview
-    ? preview.items.filter((i) => i.status !== 'apply' && i.status !== 'clamped' && customPrices[i.productId] != null).length
-    : 0
-  const effectiveApplyCount = preview
-    ? Math.max(
-        0,
-        preview.willApplyTotal
-          - preview.items.filter((i) => excludedInPreview.has(i.productId) && (i.status === 'apply' || i.status === 'clamped')).length
-          + forcedCount,
-      )
-    : 0
-
-  function computeManualDiscountedPrice(base: number): number {
-    const disc = Number(discountPercent)
-    const raw = base * (1 - (Number.isFinite(disc) ? disc : 0) / 100)
-    const clamped = Math.max(0.01, raw)
-    switch (rounding) {
-      case 'int':
-        return Math.round(clamped)
-      case '5':
-        return Math.max(1, Math.round(clamped / 5) * 5)
-      case '10':
-        return Math.max(1, Math.round(clamped / 10) * 10)
-      case '9': {
-        const r10 = Math.round(clamped / 10) * 10
-        return r10 >= 10 ? r10 - 1 : Math.max(1, Math.round(clamped))
-      }
-      default:
-        return Math.round(clamped * 100) / 100
-    }
-  }
+  const busy = loadingPreview || applying
+  const eligible = preview?.items.filter(isEligible) ?? []
+  const selected = eligible.filter((item) => !excludedInPreview.has(item.productId))
+  const effectiveApplyCount = selected.length
 
   return (
     <AppModal
       opened={opened}
-      onClose={onClose}
+      onClose={() => { if (!busy) onClose() }}
       size="94vw"
       className="promo-wide-modal"
       title={
@@ -212,7 +206,7 @@ export function BulkDiscountModal({
       }
     >
       <Stack gap="sm">
-        <div className="promo-wizard-top-grid">
+        <div className="promo-wizard-top-grid" inert={busy}>
           {/* Scope selection */}
           <div className="promo-wizard-block">
             <CategoryTreePicker
@@ -258,9 +252,12 @@ export function BulkDiscountModal({
                 }}
               />
               <AppDateInput
-                label="Акція діє до (необов’язково)"
+                label="До дати включно (за Києвом)"
                 value={saleUntil}
-                onChange={(v) => setSaleUntil(v)}
+                onChange={(v) => {
+                  setSaleUntil(v)
+                  setPreview(null)
+                }}
               />
             </SimpleGrid>
 
@@ -289,7 +286,7 @@ export function BulkDiscountModal({
                   disabled={floorMode === 'none'}
                   value={floorPercent}
                   min={0}
-                  max={floorMode === 'margin' ? 98 : 1000}
+                  max={floorMode === 'margin' ? 98.9 : 1000}
                   decimalScale={1}
                   suffix="%"
                   onChange={(v) => {
@@ -316,22 +313,11 @@ export function BulkDiscountModal({
               </SimpleGrid>
 
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mt="xs">
-                <Select
-                  size="xs"
-                  label="Якщо немає закупівельної ціни"
-                  disabled={floorMode === 'none'}
-                  value={missingCostAction}
-                  data={[
-                    { value: 'skip', label: 'Пропустити (безпечно)' },
-                    { value: 'apply', label: 'Застосувати без перевірки' },
-                  ]}
-                  onChange={(v) => {
-                    if (v) {
-                      setMissingCostAction(v as 'skip' | 'apply')
-                      if (preview) void runPreview({ missingCostAction: v as 'skip' | 'apply' })
-                    }
-                  }}
-                />
+                <Text size="xs" c={floorMode === 'none' ? 'red' : 'dimmed'}>
+                  {floorMode === 'none'
+                    ? 'Поріг вимкнено. Ціна може бути нижчою за закупівельну.'
+                    : 'Товари без закупівельної ціни буде пропущено.'}
+                </Text>
                 <Select
                   size="xs"
                   label="База для розрахунку знижки"
@@ -390,7 +376,10 @@ export function BulkDiscountModal({
                 <Badge variant="light" color="red" size="sm">Пропущено (поріг): {preview.willSkipFloor}</Badge>
               ) : null}
               {preview.willSkipNoCost > 0 ? (
-                <Badge variant="light" color="yellow" size="sm">Без закупки: {preview.willSkipNoCost}</Badge>
+                <Badge variant="light" color="yellow" size="sm">Без закупівельної ціни: {preview.willSkipNoCost}</Badge>
+              ) : null}
+              {preview.willSkipUnchanged + preview.willSkipZeroPrice > 0 ? (
+                <Badge variant="default" size="sm">Без змін: {preview.willSkipUnchanged + preview.willSkipZeroPrice}</Badge>
               ) : null}
             </Group>
 
@@ -399,10 +388,10 @@ export function BulkDiscountModal({
                 <div className="promo-warn-bar-text">
                   <IconAlertTriangle size={15} stroke={2} />
                   <span>
-                    Попередження по <strong>{warningCount}</strong> позиціях ({floorMode === 'margin' ? 'маржа' : 'націнка'} ≥ {floorPercent}%)
+                    Потребують уваги <strong>{warningCount}</strong> ({floorMode === 'margin' ? 'маржа' : 'націнка'} ≥ {floorPercent}%)
                   </span>
                 </div>
-                <div className="promo-warn-bar-actions">
+                <div className="promo-warn-bar-actions" inert={busy}>
                   <Button
                     size="compact-xs"
                     variant={floorAction === 'clamp' ? 'filled' : 'default'}
@@ -423,76 +412,45 @@ export function BulkDiscountModal({
                   >
                     Пропустити
                   </Button>
-                  {preview.willSkipNoCost > 0 ? (
-                    <Button
-                      size="compact-xs"
-                      variant="default"
-                      onClick={() => {
-                        setMissingCostAction('apply')
-                        setCustomPrices({})
-                        void runPreview({ missingCostAction: 'apply', customPrices: undefined })
-                      }}
-                    >
-                      Застосувати без закупки ({preview.willSkipNoCost})
-                    </Button>
-                  ) : null}
                 </div>
               </div>
             ) : null}
 
-            <div className="promo-preview-scroll">
+            <Group justify="space-between" gap="xs">
+              <Text size="xs" fw={600}>
+                Вибрано {selected.length} з {eligible.length} доступних на всіх сторінках
+              </Text>
+              {preview.items.length > PAGE_SIZE ? (
+                <Pagination
+                  size="xs"
+                  total={Math.ceil(preview.items.length / PAGE_SIZE)}
+                  value={previewPage}
+                  onChange={setPreviewPage}
+                  disabled={busy}
+                />
+              ) : null}
+            </Group>
+            <div key={previewPage} className="promo-preview-scroll" inert={busy}>
               <Table className="promo-table" striped={false} highlightOnHover>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th style={{ width: 28 }}>
                       <Checkbox
                         size="xs"
-                        aria-label="Вибрати всі в прев’ю"
-                        checked={
-                          preview.items.some((i) => i.status !== 'skipped_zero_price') &&
-                          preview.items
-                            .filter((i) => i.status !== 'skipped_zero_price')
-                            .every((i) =>
-                              i.status === 'apply' || i.status === 'clamped'
-                                ? !excludedInPreview.has(i.productId)
-                                : customPrices[i.productId] != null,
-                            )
-                        }
-                        indeterminate={(() => {
-                          const selectable = preview.items.filter((i) => i.status !== 'skipped_zero_price')
-                          const checkedCnt = selectable.filter((i) =>
-                            i.status === 'apply' || i.status === 'clamped'
-                              ? !excludedInPreview.has(i.productId)
-                              : customPrices[i.productId] != null,
-                          ).length
-                          return checkedCnt > 0 && checkedCnt < selectable.length
-                        })()}
-                        onChange={(e) => {
-                          const checkAll = e.currentTarget.checked
-                          const selectable = preview.items.filter((i) => i.status !== 'skipped_zero_price')
-                          if (checkAll) {
-                            setExcludedInPreview(new Set())
-                            const nextCustom: Record<string, number> = { ...customPrices }
-                            for (const item of selectable) {
-                              if (item.status !== 'apply' && item.status !== 'clamped') {
-                                const base = item.proposedOldPrice ?? item.currentPrice
-                                if (base > 0) nextCustom[item.productId] = computeManualDiscountedPrice(base)
-                              }
-                            }
-                            setCustomPrices(nextCustom)
-                          } else {
-                            const actionableIds = selectable
-                              .filter((i) => i.status === 'apply' || i.status === 'clamped')
-                              .map((i) => i.productId)
-                            setExcludedInPreview(new Set(actionableIds))
-                            setCustomPrices({})
-                          }
+                        aria-label="Вибрати всі доступні товари на всіх сторінках"
+                        disabled={!eligible.length}
+                        checked={eligible.length > 0 && selected.length === eligible.length}
+                        indeterminate={selected.length > 0 && selected.length < eligible.length}
+                        onChange={(event) => {
+                          setExcludedInPreview(event.currentTarget.checked
+                            ? new Set()
+                            : new Set(eligible.map((item) => item.productId)))
                         }}
                       />
                     </Table.Th>
                     <Table.Th>Товар</Table.Th>
                     <Table.Th style={{ textAlign: 'right' }}>Закупка</Table.Th>
-                    <Table.Th style={{ textAlign: 'right' }}>Було</Table.Th>
+                    <Table.Th style={{ textAlign: 'right' }}>Зараз</Table.Th>
                     <Table.Th style={{ textAlign: 'right' }}>Стане</Table.Th>
                     <Table.Th style={{ textAlign: 'right' }}>Знижка</Table.Th>
                     <Table.Th style={{ textAlign: 'right' }}>{floorMode === 'margin' ? 'Маржа' : 'Націнка'}</Table.Th>
@@ -500,45 +458,24 @@ export function BulkDiscountModal({
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {preview.items.map((item) => {
-                    const isDefaultActionable = item.status === 'apply' || item.status === 'clamped'
-                    const canToggle = item.status !== 'skipped_zero_price'
-                    const forcedPrice = customPrices[item.productId]
-                    const checked = isDefaultActionable
-                      ? !excludedInPreview.has(item.productId)
-                      : forcedPrice != null
-                    const basePrice = item.proposedOldPrice ?? item.currentPrice
-                    const shownNextPrice = forcedPrice ?? item.proposedPrice
-                    const shownDiscPct =
-                      forcedPrice != null && basePrice > 0
-                        ? Math.round(((basePrice - forcedPrice) / basePrice) * 1000) / 10
-                        : item.effectiveDiscountPct
+                  {preview.items.slice((previewPage - 1) * PAGE_SIZE, previewPage * PAGE_SIZE).map((item) => {
+                    const canToggle = isEligible(item)
+                    const checked = canToggle && !excludedInPreview.has(item.productId)
+                    const shownDiscPct = item.effectiveDiscountPct
                     const profitPct = floorMode === 'margin' ? item.resultMarginPct : item.resultMarkupPct
                     return (
-                      <Table.Tr key={item.productId} data-warn={item.warning && forcedPrice == null ? 'true' : undefined}>
+                      <Table.Tr key={item.productId} data-warn={item.warning ? 'true' : undefined}>
                         <Table.Td>
                           <Checkbox
                             size="xs"
+                            aria-label={`Вибрати ${item.name}`}
                             disabled={!canToggle}
                             checked={checked}
                             onChange={(e) => {
-                              const nextChecked = e.currentTarget.checked
-                              if (isDefaultActionable) {
-                                const next = new Set(excludedInPreview)
-                                if (nextChecked) next.delete(item.productId)
-                                else next.add(item.productId)
-                                setExcludedInPreview(next)
-                              } else {
-                                setCustomPrices((prev) => {
-                                  const next = { ...prev }
-                                  if (nextChecked && basePrice > 0) {
-                                    next[item.productId] = computeManualDiscountedPrice(basePrice)
-                                  } else {
-                                    delete next[item.productId]
-                                  }
-                                  return next
-                                })
-                              }
+                              const next = new Set(excludedInPreview)
+                              if (e.currentTarget.checked) next.delete(item.productId)
+                              else next.add(item.productId)
+                              setExcludedInPreview(next)
                             }}
                           />
                         </Table.Td>
@@ -547,9 +484,14 @@ export function BulkDiscountModal({
                           <div className="promo-prod-sub">{item.sku}{item.categoryName ? ` · ${item.categoryName}` : ''}</div>
                         </Table.Td>
                         <Table.Td className="promo-num">{fmtMoney(item.lastPurchasePrice)}</Table.Td>
-                        <Table.Td className="promo-num">{fmtMoney(basePrice)}</Table.Td>
                         <Table.Td className="promo-num">
-                          <strong>{fmtMoney(shownNextPrice)}</strong>
+                          {fmtMoney(item.currentPrice)}
+                          {item.currentOldPrice != null && (
+                            <div className="promo-prod-sub"><s>{fmtMoney(item.currentOldPrice)}</s></div>
+                          )}
+                        </Table.Td>
+                        <Table.Td className="promo-num">
+                          <strong>{fmtMoney(item.proposedPrice)}</strong>
                         </Table.Td>
                         <Table.Td className="promo-num">
                           {shownDiscPct != null ? (
@@ -562,9 +504,7 @@ export function BulkDiscountModal({
                           {profitPct != null ? `${profitPct}%` : '—'}
                         </Table.Td>
                         <Table.Td>
-                          {forcedPrice != null ? (
-                            <Badge size="xs" variant="light" color="teal">Обрано вручну</Badge>
-                          ) : item.warning ? (
+                          {item.warning ? (
                             <Tooltip label={item.warning} multiline maw={320}>
                               <span className="promo-warn-text">{item.warning}</span>
                             </Tooltip>
@@ -578,22 +518,17 @@ export function BulkDiscountModal({
                 </Table.Tbody>
               </Table>
             </div>
-            {preview.truncated ? (
-              <Text size="xs" c="dimmed">
-                У таблиці показано перші {preview.items.length} позицій із {preview.totalMatched} (проблемні показані вгорі). Застосування охопить усі {effectiveApplyCount} позицій.
-              </Text>
-            ) : null}
           </Stack>
         ) : null}
 
         <AppModalFooter>
-          <Button variant="default" size="xs" onClick={onClose} disabled={applying}>
+          <Button variant="default" size="xs" onClick={onClose} disabled={busy}>
             Закрити
           </Button>
           <Button
             variant={preview ? 'default' : 'filled'}
             size="xs"
-            disabled={!hasScope || applying}
+            disabled={!hasScope || busy}
             loading={loadingPreview}
             onClick={() => void runPreview()}
           >
@@ -602,6 +537,7 @@ export function BulkDiscountModal({
           {preview && effectiveApplyCount > 0 ? (
             <Button
               size="xs"
+              disabled={busy}
               color="green"
               leftSection={<IconCheck size={14} />}
               loading={applying}

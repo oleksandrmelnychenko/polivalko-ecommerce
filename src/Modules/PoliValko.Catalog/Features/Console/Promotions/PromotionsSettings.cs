@@ -77,7 +77,7 @@ internal static class PromotionsSettingsStore
         var recursiveRoots = new HashSet<Guid>();
         foreach (var rule in rules)
         {
-            if (rule.CategoryId == Guid.Empty) continue;
+            if (rule is null || rule.CategoryId == Guid.Empty) continue;
             directIds.Add(rule.CategoryId);
             if (rule.IncludeSubcategories) recursiveRoots.Add(rule.CategoryId);
         }
@@ -100,7 +100,8 @@ internal static class PromotionsSettingsStore
             if (!childrenByParent.TryGetValue(current, out var children)) continue;
             foreach (var child in children)
             {
-                if (directIds.Add(child))
+                directIds.Add(child);
+                if (recursiveRoots.Add(child))
                 {
                     queue.Enqueue(child);
                 }
@@ -133,7 +134,7 @@ internal static class PromotionsSettingsStore
 
         if (scope.Mode == "auto_only")
         {
-            return products.Where(HasActiveDiscount());
+            return products.Where(HasActiveDiscount()).Where(p => !exclIds.Contains(p.Id));
         }
 
         if (scope.Mode == "curated_only")
@@ -182,10 +183,9 @@ internal static class PromotionsSettingsStore
         Guid categoryId,
         bool hasActiveDiscount)
     {
-        if (scope.Mode == "auto_only") return hasActiveDiscount;
-
         var isExcluded = scope.ExcludedProductIds.Contains(productId);
         if (isExcluded) return false;
+        if (scope.Mode == "auto_only") return hasActiveDiscount;
 
         var isCurated = scope.ProductIds.Contains(productId) || scope.ExpandedCategoryIds.Contains(categoryId);
 
