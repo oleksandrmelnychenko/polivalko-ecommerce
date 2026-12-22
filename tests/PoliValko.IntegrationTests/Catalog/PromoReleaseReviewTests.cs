@@ -10,8 +10,39 @@ using PoliValko.SharedKernel;
 
 namespace PoliValko.IntegrationTests;
 
-public sealed class PromoReleaseReviewTests(ApiFactory api)
+public sealed class PromoReleaseReviewTests(ApiFactory api) : IAsyncDisposable
 {
+    private readonly List<Guid> testGroups = [];
+
+    private async Task<(Category Root, Category Child, Category Leaf)> CreateGroupsAsync()
+    {
+        return await api.WithDbAsync(async db =>
+        {
+            var parentId = await db.Set<Category>().Where(c => c.Slug == "ruchnyi-instrument")
+                .Select(c => c.Id).SingleAsync(Ct);
+            Category Group(Guid parent) => new() { Id = Guid.NewGuid(), ParentId = parent, Name = Token(), Slug = Token() };
+            var root = Group(parentId);
+            var child = Group(root.Id);
+            var leaf = Group(child.Id);
+            db.AddRange(root, child, leaf);
+            await db.SaveChangesAsync(Ct);
+            testGroups.AddRange([leaf.Id, child.Id, root.Id]);
+            return (root, child, leaf);
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (testGroups.Count == 0) return;
+        await api.WithDbAsync(async db =>
+        {
+            await db.Set<Product>().Where(p => testGroups.Contains(p.CategoryId)).ExecuteDeleteAsync(Ct);
+            foreach (var id in testGroups)
+                await db.Set<Category>().Where(c => c.Id == id).ExecuteDeleteAsync(Ct);
+            return true;
+        });
+    }
+
     const string Root = "/api/v1/console/catalog/promotions";
     static CancellationToken Ct => TestContext.Current.CancellationToken;
     static string Token() => "test" + Guid.NewGuid().ToString("N")[..8];
@@ -214,9 +245,7 @@ public sealed class PromoReleaseReviewTests(ApiFactory api)
     {
         using var a = await Staff.AdminAsync(api);
         var token = Token();
-        Category Group(Category? parent = null) => new() { Id = Guid.NewGuid(), ParentId = parent?.Id, Name = Token(), Slug = Token() };
-        var root = Group(); var child = Group(root); var leaf = Group(child);
-        await api.WithDbAsync(async db => { db.AddRange(root, child, leaf); return await db.SaveChangesAsync(Ct); });
+        var (root, child, leaf) = await CreateGroupsAsync();
         var p = await api.AddProductAsync(root.Slug, token + " parent", 200);
         var sub = await api.AddProductAsync(child.Slug, token + " child", 200);
         var grand = await api.AddProductAsync(leaf.Slug, token + " leaf", 200);
@@ -365,9 +394,7 @@ public sealed class PromoReleaseReviewTests(ApiFactory api)
     public async Task Base_and_child_selection_does_not_lose_grandchildren()
     {
         using var a = await Staff.AdminAsync(api);
-        Category Group(Category? parent = null) => new() { Id = Guid.NewGuid(), ParentId = parent?.Id, Name = Token(), Slug = Token() };
-        var root = Group(); var sub = Group(root); var leaf = Group(sub);
-        await api.WithDbAsync(async db => { db.AddRange(root, sub, leaf); return await db.SaveChangesAsync(Ct); });
+        var (root, sub, leaf) = await CreateGroupsAsync();
         await api.AddProductAsync(leaf.Slug, Token(), 200);
         var r = new BulkDiscountRequest([new(root.Id, true)], null, null, 10, FloorMode: "none");
         var parent = await Preview(a, r);

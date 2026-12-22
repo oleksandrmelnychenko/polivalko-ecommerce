@@ -166,7 +166,8 @@ export function CategoryTreePicker({
           <TextInput
             size="xs"
             radius="xl"
-            placeholder="Пошук групи або підгрупи…"
+            aria-label="Пошук групи або підгрупи"
+            placeholder="Пошук"
             leftSection={<IconSearch size={13} />}
             rightSection={search ? <CloseButton size="xs" onClick={() => setSearch('')} /> : null}
             value={search}
@@ -256,7 +257,7 @@ export function CategoryTreePicker({
             <span key={id} className="promo-scope-chip">
               <span className="promo-scope-chip-name">{byId.get(id)?.name ?? id}</span>
               {!disabled ? (
-                <ActionIcon size={18} variant="subtle" color="gray" onClick={() => removeOne(id)} aria-label="Прибрати">
+                <ActionIcon size={22} variant="subtle" color="gray" onClick={() => removeOne(id)} aria-label={`Прибрати ${byId.get(id)?.name ?? id}`}>
                   <IconX size={12} />
                 </ActionIcon>
               ) : null}
